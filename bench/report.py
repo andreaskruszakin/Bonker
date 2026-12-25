@@ -386,23 +386,26 @@ def session_results(names):
 
 
 def parallel_results(names):
-    runs = rows("parallel")
     expected = {(key, trial) for key in names for trial in range(5)}
-    if len(runs) != len(expected) or {(r["driver"], r["trial"]) for r in runs} != expected:
-        raise ValueError("Expected five complete parallel rounds")
-    if any(
-        r["agents"] != 3 or r["actions"] != 24 or r["simultaneous"] or not r["png_bytes"]
-        for r in runs
-    ):
-        raise ValueError("Mixed parallel workflows")
-    for saved, title in [
-        (False, "Three agents checking eight page switches each"),
-        (True, "Same run through the last of three verified screenshots"),
+    for source, title in [
+        ("parallel", "Three agents, 24 checks, final screenshots one at a time"),
+        ("simultaneous", "Three agents, 24 checks, final screenshots together"),
     ]:
+        runs = rows(source)
+        if len(runs) != len(expected) or {(r["driver"], r["trial"]) for r in runs} != expected:
+            raise ValueError("Expected five complete parallel rounds")
+        if any(
+            r["agents"] != 3
+            or r["actions"] != 24
+            or r["simultaneous"] != (source == "simultaneous")
+            or not r["png_bytes"]
+            for r in runs
+        ):
+            raise ValueError("Mixed parallel workflows")
         for r in runs:
-            r["total_ms"] = r["ready_ms"] + r["checked_ms"] + (r["saved_ms"] if saved else 0)
-            r["cpu_ms"] = r["checked_cpu_ms"] + (r["saved_cpu_ms"] if saved else 0)
-            r["pss_mib"] = r["saved_pss_mib"] if saved else r["checked_pss_mib"]
+            r["total_ms"] = r["ready_ms"] + r["checked_ms"] + r["saved_ms"]
+            r["cpu_ms"] = r["checked_cpu_ms"] + r["saved_cpu_ms"]
+            r["pss_mib"] = r["saved_pss_mib"]
         yield title, [[r for r in runs if r["driver"] == key] for key in names]
 
 

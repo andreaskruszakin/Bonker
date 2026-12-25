@@ -16,11 +16,13 @@ These measurements use the same 1280 × 720 CSS viewport, 2× scale and normal m
 
 ## When three agents work together
 
-Three agents holding the same documentation site open changed the memory result. Playwright shared a browser across three isolated contexts. Cruncher started one worker per session. Low-memory Cruncher used 845 MiB after the checks, down from 1,088 MiB by default. Standard Chromium used 514 MiB.
+Use shared Chromium when RAM limits the number of agents you can run together. Three agents each switched between two documentation pages eight times. Playwright shared one browser across three isolated contexts. Bonker started a separate worker per session. Before taking their screenshots, the three agents used 846 MiB in low-memory Bonker and 514 MiB in standard Chromium in the simultaneous run.
 
 ![Combined time, CPU and session memory for three agents](../assets/parallel.svg)
 
-The three agents clicked through eight pages each at the same time, then took turns saving their final screenshots. Tuned Chromium finished first at 1.34 seconds. Low-memory Cruncher took 1.51 seconds and used the least CPU after startup, 1.90 seconds against tuned Chromium's 2.71. Use shared Chromium if the memory budget limits parallelism. [Reproduce the comparison](../bench/README.md#three-agents-on-the-same-site).
+With all three screenshots requested together, tuned Chromium finished first at 1.10 seconds. Low-memory Bonker took 1.20 seconds and used 2.16 seconds of CPU after startup against 2.62 seconds for tuned Chromium. Standard Chromium used about the same CPU as low-memory Bonker and wrote the smallest set of PNGs, 433 KB against 463 KB. The single-agent launch figures do not predict this workload.
+
+When the agents took turns capturing, tuned Chromium also finished first. The schedules ran at different times on a shared host. Even the stages before the screenshots varied, so the difference between schedules cannot be attributed to capture order alone. [Reproduce both runs](../bench/README.md#three-agents-on-the-same-site).
 
 ## What changed on a real app
 
