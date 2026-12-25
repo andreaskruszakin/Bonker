@@ -14,6 +14,14 @@ The [second run](../bench/memory-verified.jsonl) added a full settled PNG after 
 
 These measurements use the same 1280 × 720 CSS viewport, 2× scale and normal motion. RAM is process-tree proportional memory immediately after eight switches. Action CPU excludes startup. Each time total adds readiness and the eight timed actions before taking the median across runs. [Reproduce the two runs](../bench/README.md#compare-session-memory).
 
+## When three agents work together
+
+Three agents holding the same documentation site open changed the memory result. Playwright shared a browser across three isolated contexts. Cruncher started one worker per session. Low-memory Cruncher used 845 MiB after the checks, down from 1,088 MiB by default. Standard Chromium used 514 MiB.
+
+![Combined time, CPU and session memory for three agents](../assets/parallel.svg)
+
+The three agents clicked through eight pages each at the same time, then took turns saving their final screenshots. Tuned Chromium finished first at 1.34 seconds. Low-memory Cruncher took 1.51 seconds and used the least CPU after startup, 1.90 seconds against tuned Chromium's 2.71. Use shared Chromium if the memory budget limits parallelism. [Reproduce the comparison](../bench/README.md#three-agents-on-the-same-site).
+
 ## What changed on a real app
 
 A private documentation site has two pages that an agent can switch between. One has a grid of drawings, the other a colour reference. Each step locates the next control, clicks it, waits for the selected link, heading and page content, then saves a verified 2560 × 1440 PNG. Normal motion stays on.

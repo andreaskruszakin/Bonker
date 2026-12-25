@@ -361,25 +361,12 @@ def live_chart(*, together=False):
     return "\n".join([*parts, "</g></svg>", ""])
 
 
-def memory_chart():
-    names = {
-        "current": "Bonker",
-        "low-memory": "Low memory",
-        "chromium": "Chromium",
-        "chromium-fast": "Tuned Chromium",
-        "webkit": "Playwright WebKit",
-    }
-    parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-label="Memory and time for five Linux drivers">',
-        '<rect width="920" height="612" rx="18" fill="#fafafa"/>',
-        '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
-    ]
-    for source, title, top, rounds in [
-        ("memory-state", "Eight switches with three state checks each", 38, 10),
+def session_results(names):
+    for source, title, rounds in [
+        ("memory-state", "Eight switches with three state checks each", 10),
         (
             "memory-verified",
             "Same checks plus a settled 2560 × 1440 PNG after every switch",
-            318,
             5,
         ),
     ]:
@@ -393,18 +380,56 @@ def memory_chart():
             for r in runs
         ):
             raise ValueError("Incomplete or mixed memory study")
+        for r in runs:
+            r["total_ms"] = r["ready_ms"] + sum(r["switch_ms"])
+        yield title, groups
+
+
+def parallel_results(names):
+    runs = rows("parallel")
+    expected = {(key, trial) for key in names for trial in range(5)}
+    if len(runs) != len(expected) or {(r["driver"], r["trial"]) for r in runs} != expected:
+        raise ValueError("Expected five complete parallel rounds")
+    if any(
+        r["agents"] != 3 or r["actions"] != 24 or r["simultaneous"] or not r["png_bytes"]
+        for r in runs
+    ):
+        raise ValueError("Mixed parallel workflows")
+    for saved, title in [
+        (False, "Three agents checking eight page switches each"),
+        (True, "Same run through the last of three verified screenshots"),
+    ]:
+        for r in runs:
+            r["total_ms"] = r["ready_ms"] + r["checked_ms"] + (r["saved_ms"] if saved else 0)
+            r["cpu_ms"] = r["checked_cpu_ms"] + (r["saved_cpu_ms"] if saved else 0)
+            r["pss_mib"] = r["saved_pss_mib"] if saved else r["checked_pss_mib"]
+        yield title, [[r for r in runs if r["driver"] == key] for key in names]
+
+
+def memory_chart(results=session_results):
+    names = {
+        "current": "Bonker",
+        "low-memory": "Low memory",
+        "chromium": "Chromium",
+        "chromium-fast": "Tuned Chromium",
+        "webkit": "Playwright WebKit",
+    }
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-label="Memory and time for five Linux drivers">',
+        '<rect width="920" height="612" rx="18" fill="#fafafa"/>',
+        '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
+    ]
+    for row, (title, groups) in enumerate(results(names)):
+        top = 38 + row * 280
         parts.append(f'<text x="22" y="{top}" font-size="20" font-weight="600">{title}</text>')
         for index, (key, heading, unit) in enumerate(
             [
-                ("switch_ms", "Ready + actions", "ms"),
+                ("total_ms", "Ready + actions", "ms"),
                 ("cpu_ms", "Action CPU", "ms"),
                 ("pss_mib", "Active RAM", "MiB"),
             ]
         ):
-            values = [
-                median(r["ready_ms"] + sum(r[key]) if key == "switch_ms" else r[key] for r in group)
-                for group in groups
-            ]
+            values = [median(r[key] for r in group) for group in groups]
             x = 185 + index * 242
             change = values[1] / values[0] - 1
             parts.append(
@@ -440,3 +465,4 @@ if __name__ == "__main__":
     Path("assets/joint-agent.svg").write_text(agent_chart())
     Path("assets/diff.svg").write_text(diff_chart())
     Path("assets/memory.svg").write_text(memory_chart())
+    Path("assets/parallel.svg").write_text(memory_chart(parallel_results))
