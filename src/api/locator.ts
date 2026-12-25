@@ -6,7 +6,7 @@ import type { MouseButton, Rect } from '../engine/driver.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
-import { deadline, isGone, isRegExp, packMatch, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
+import { deadline, isGone, isRegExp, packMatch, patience, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
 import type { FilePayload } from './network.ts'
 import type { ElementHandle, JSHandle } from './handle.ts'
 import type { Frame } from './frame.ts'
@@ -136,7 +136,7 @@ export class Locator extends LocatorOwner {
 
   // ---- plumbing
 
-  private limit(timeout: number | undefined) { return deadline(timeout, this.page()._timeout()) }
+  private limit(timeout: number | undefined) { return deadline(timeout, this.page()._timeout(), this.page()._chosen()) }
   /** Walks into the iframes on the way, waiting for each to be there.
    * @internal */
   async _enter(limit: Deadline): Promise<Frame> {
@@ -162,7 +162,7 @@ export class Locator extends LocatorOwner {
   }
   /** One question to the page about this locator. Follows it into frames that get replaced.
    * @internal */
-  async _ask<T>(method: string, rest: (left: number) => any[], limit: Deadline): Promise<{ value: T; frame: Frame }> {
+  async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline): Promise<{ value: T; frame: Frame }> {
     for (;;) {
       const frame = await this._enter(limit)
       try { return { value: await frame._ask<T>(method, this._steps, rest, { handles: this._handles, limit }), frame } } catch (error) {
@@ -171,23 +171,38 @@ export class Locator extends LocatorOwner {
       }
     }
   }
-  private fail(action: string, limit: Deadline, log = ''): Error {
+  private async fail(action: string, limit: Deadline, log = '', still = false): Promise<Error> {
     const lines = [`waiting for ${this._text}`, ...log.split('\n').filter(Boolean)]
-    return new TimeoutError(`${action}: Timeout ${limit.limit}ms exceeded.\nCall log:\n${lines.map((line) => `  - ${line}`).join('\n')}\n`)
+    const near = log || limit.limit < 1000 ? '' : await this._nearest()
+    const why = still ? `Timeout ${limit.limit}ms cut short after ${(limit.spent() / 1000).toFixed(1)} s. The page had stopped changing and nothing was loading.` : `Timeout ${limit.limit}ms exceeded.`
+    return new TimeoutError(`${action}: ${why}\nCall log:\n${lines.map((line) => `  - ${line}`).join('\n')}\n${near && `\n${near}\n`}`)
+  }
+  /** What to say when nothing matched: where the page is, which part of the locator fails and what comes closest.
+   * @internal */
+  async _nearest(): Promise<string> {
+    const limit = deadline(1500, 1500)
+    try {
+      const { value: { why, near, title, blank }, frame } = await this._ask<{ why: string; near: string[]; title: string; blank: boolean }>('nearest', () => [], limit)
+      const where = `${frame.url()}${title ? ` ("${title}")` : ''}`
+      if (blank) return `The page is blank: ${where}`
+      const elsewhere: string[] = []
+      for (const other of this.page().frames()) if (other !== frame && !this._path.length && !limit.over()) { const count = await other._ask<number>('count', this._steps, () => [], { limit }).catch(() => 0); if (count) elsewhere.push(`It is in the frame ${other.url()}. Reach it with ${other.name() ? `frameLocator('[name="${other.name()}"]')` : 'frameLocator()'}.`) }
+      return [`Nothing matches on ${where}.${why && ` ${why}`}`, ...elsewhere, ...(near.length && !elsewhere.length ? ['Closest:', ...near.map((line) => `  - ${line}`)] : [])].join('\n')
+    } catch { return '' }
   }
   /** Asks, and turns a refusal into the error a test author can act on. */
-  private async must<T>(action: string, method: string, rest: (left: number) => any[], limit: Deadline): Promise<{ done: T; frame: Frame }> {
+  private async must<T>(action: string, method: string, rest: (left: any) => any[], limit: Deadline): Promise<{ done: T; frame: Frame }> {
     try {
       const { value, frame } = await this._ask<any>(method, rest, limit)
       if ('done' in value) return { done: value.done, frame }
-      if (value.failed === 'timeout') throw this.fail(action, limit, value.log)
+      if (value.failed === 'timeout' || value.failed === 'still') throw await this.fail(action, limit, value.log, value.failed === 'still')
       throw new Error(`${action}: ${value.failed === 'strict' ? 'Error: ' : ''}${String(value.log).replace('%LOCATOR%', this._text)}`)
     } catch (error) {
-      if (error instanceof TimeoutError && error.message === 'hung') throw this.fail(action, limit, 'the page did not answer')
+      if (error instanceof TimeoutError && error.message === 'hung') throw await this.fail(action, limit, 'the page did not answer')
       throw error
     }
   }
-  private read<T>(action: string, what: string, arg: any, timeout: number | undefined) { const limit = this.limit(timeout); return this.must<T>(`locator.${action}`, 'read', (left) => [what, arg, left], limit).then(({ done }) => done) }
+  private async read<T>(action: string, what: string, arg: any, timeout: number | undefined) { await this.page().beforeRead(); const limit = this.limit(timeout); return this.must<T>(`locator.${action}`, 'read', (left) => [what, arg, left], limit).then(({ done }) => done) }
 
   // ---- reading
 
@@ -212,6 +227,7 @@ export class Locator extends LocatorOwner {
   async allTextContents(): Promise<string[]> { return (await this._ask<string[]>('allTexts', () => [false], deadline(0, 0))).value }
   async allInnerTexts(): Promise<string[]> { return (await this._ask<string[]>('allTexts', () => [true], deadline(0, 0))).value }
   async boundingBox(options: { timeout?: number } = {}): Promise<Rect | null> {
+    await this.page().beforeRead()
     const limit = this.limit(options.timeout)
     const { done, frame } = await this.must<Rect | null>('locator.boundingBox', 'read', (left) => ['box', undefined, left], limit)
     if (!done || !frame._parent) return done
@@ -224,25 +240,27 @@ export class Locator extends LocatorOwner {
       const frame = await this._enter(limit)
       try {
         const result = await frame._evaluate(fn, arg, false, { steps: this._steps, all, limit, handles: this._handles })
-        if (result?.failed === 'timeout') throw this.fail('locator.evaluate', limit)
+        if (result?.failed === 'still' && this.page()._loading(patience.ms) && !limit.over()) continue
+        if (result?.failed === 'timeout' || result?.failed === 'still') throw await this.fail('locator.evaluate', limit, '', result.failed === 'still')
         if (result?.failed) throw new Error(`locator.evaluate: ${result.failed === 'strict' ? 'Error: ' : ''}${String(result.log).replace('%LOCATOR%', this._text)}`)
         return result
       } catch (error) {
-        if (error instanceof TimeoutError && error.message === 'hung') throw this.fail('locator.evaluate', limit)
+        if (error instanceof TimeoutError && error.message === 'hung') throw await this.fail('locator.evaluate', limit, 'the page did not answer')
         // Nothing ran yet when the document was already gone, so asking again is safe.
         if (isGone(error) && !this.page().isClosed() && !limit.over() && /Cannot find context|Missing injected|Could not find object|Cannot find object/.test((error as Error).message)) { await sleep(1); continue }
         throw error
       }
     }
   }
-  async evaluate<R, E extends SVGElement | HTMLElement = SVGElement | HTMLElement, A = any>(fn: string | ((element: E, arg: A) => R), arg?: A, options: { timeout?: number } = {}): Promise<Awaited<R>> { return this.evaluateSteps(fn, arg, false, this.limit(options.timeout)) }
+  async evaluate<R, E extends SVGElement | HTMLElement = SVGElement | HTMLElement, A = any>(fn: string | ((element: E, arg: A) => R), arg?: A, options: { timeout?: number } = {}): Promise<Awaited<R>> { await this.page().beforeRead(); return this.evaluateSteps(fn, arg, false, this.limit(options.timeout)) }
   async evaluateAll<R, E extends SVGElement | HTMLElement = SVGElement | HTMLElement, A = any>(fn: string | ((elements: E[], arg: A) => R), arg?: A): Promise<Awaited<R>> { return this.evaluateSteps(fn, arg, true, deadline(0, 0)) }
   async evaluateHandle(fn: string | ((element: any, arg: any) => any), arg?: unknown, options: { timeout?: number } = {}): Promise<JSHandle> { return (await this.elementHandle(options)).evaluateHandle(fn, arg) }
   async elementHandle(options: { timeout?: number } = {}): Promise<ElementHandle> {
+    await this.page().beforeRead()
     const limit = this.limit(options.timeout)
     const frame = await this._enter(limit)
-    const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._steps }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch((error) => {
-      if (/__bonker_timeout__/.test(error.message)) throw this.fail('locator.elementHandle', limit)
+    const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._steps }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch(async (error) => {
+      if (/__bonker_timeout__/.test(error.message)) throw await this.fail('locator.elementHandle', limit)
       throw new Error(`locator.elementHandle: ${error.message.replace('%LOCATOR%', this._text)}`)
     })
     return frame._handle(remote) as ElementHandle
@@ -290,7 +308,7 @@ export class Locator extends LocatorOwner {
         if (options.force) break
         const landed = await frame._call('function() { return this.landed() }', [], true, deadline(5000, 5000)).then(({ value }) => value, (error) => { if (isGone(error) || frame._detached || error instanceof TimeoutError) return true; throw error })
         if (landed === true) break
-        if (limit.over()) throw this.fail(`locator.${action}`, limit, landed)
+        if (limit.over()) throw await this.fail(`locator.${action}`, limit, landed)
         await sleep(20)
       }
     } finally { if (before) await page.keyboard.hold(before) }
