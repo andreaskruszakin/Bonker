@@ -2,37 +2,38 @@ import json
 import unittest
 from pathlib import Path
 
-from launch import live_results, results
+from launch import job_results, results
+
+
+def rows(name):
+    return [json.loads(line) for line in Path(f"bench/{name}.jsonl").read_text().splitlines()]
 
 
 class LaunchTests(unittest.TestCase):
-    def setUp(self):
-        self.live = [
-            json.loads(line)
-            for line in Path("bench/memory-verified.jsonl").read_text().splitlines()
-        ]
-
     def test_film_uses_the_measured_medians(self):
-        rows = [json.loads(line) for line in Path("bench/launch.jsonl").read_text().splitlines()]
-        values = results(rows, self.live)
+        dashboard, checkout = rows("launch"), rows("job-checkout")
+        values = results(dashboard, checkout)
         script = Path("film/results.js").read_text()
         self.assertEqual(json.loads(script.split("const results = ")[1].rstrip(";\n")), values)
-        self.assertEqual(values["ratio"], 6.2)
-        self.assertEqual(values["smaller"], 33)
-        self.assertEqual(values["live"]["cpu"], {"bonker": 2830, "tuned": 5450, "reduction": 48})
-        self.assertEqual(
-            values["live"]["elapsed"], {"bonker": 3137.43, "tuned": 3376.42, "reduction": 7}
-        )
         with self.assertRaises(ValueError):
-            results(rows[:-1], self.live)
-        rows[0]["dashboard_sha256"] = "different pixels"
+            results(dashboard[:-1], checkout)
+        dashboard[0]["dashboard_sha256"] = "different pixels"
         with self.assertRaises(ValueError):
-            results(rows, self.live)
+            results(dashboard, checkout)
 
-    def test_live_claims_require_tuned_chromium_and_all_eight_screenshots(self):
+    def test_readme_quotes_the_measured_medians(self):
+        values = results(rows("launch"), rows("job-checkout"))
+        readme = Path("README.md").read_text()
+        self.assertIn(f"{values['ratio']}×", readme)
+        for metric in ("elapsed", "cpu"):
+            self.assertIn(f"{values['job'][metric]['reduction']}%", readme)
+
+    def test_checkout_claims_need_every_round_and_a_settled_receipt(self):
+        checkout = rows("job-checkout")
         with self.assertRaises(ValueError):
-            live_results([r for r in self.live if r.get("build") != "chromium-fast"])
-        sample = next(r for r in self.live if r.get("build") == "current")
-        sample["switch_ms"].pop()
+            job_results([r for r in checkout if r["driver"] != "chromium"])
         with self.assertRaises(ValueError):
-            live_results(self.live)
+            job_results(checkout[4:])
+        next(r for r in checkout if r["driver"] == "chromium")["moved"] = [2.5]
+        with self.assertRaises(ValueError):
+            job_results(checkout)

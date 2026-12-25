@@ -15,33 +15,65 @@ python bench/changes.py 10 > out/patches.jsonl
 python bench/film.py 5 > out/film.jsonl
 ```
 
+## Whole jobs
+
+`python bench/job.py` answers a simple question. Does a check finish sooner than it would with Playwright? The script starts the browser, opens the page, acts, checks the text, saves a 2560 × 1440 PNG per step and exits. The clock covers all of it. [job.cjs](job.cjs) is ordinary Playwright code with role locators and `page.screenshot()`, launched with default options.
+
+Bonker runs twice. Instant mode saves the page as soon as the checks pass, which is what Playwright does. The default also waits for motion to end and compares two exports.
+
+```sh
+python bench/job.py checkout --rounds 20 > out/job-checkout.jsonl
+python bench/job.py counter --rounds 12 > out/job-counter.jsonl
+python bench/job.py my-app.json --rounds 10 > out/job-docs.jsonl
+```
+
+The drivers take turns and a different one starts each round. CPU and memory come from a systemd scope that holds every process a job starts. Chromium can move itself out of that scope, so the script hides the session bus from all drivers. The host was busy during these runs, with a load of about 45 on 12 logical CPUs. Compare drivers within a table, and expect lower times on a quiet machine.
+
+For the last column, each driver first runs the job once with a 1.5 second rest before every picture. A picture counts as mid-motion when more than 0.1% of its pixels differ from that reference.
+
+[Checkout](job-checkout.jsonl), one picture, 20 rounds. Medians.
+
+| Driver | Launch to exit | CPU | Memory | PNG | Faster than Chromium | Pictures mid-motion |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bonker, instant | 0.53 s | 0.59 s | 256 MiB | 42 KB | 20 of 20 | 0 of 20 |
+| Bonker, default | 0.70 s | 0.79 s | 315 MiB | 42 KB | 20 of 20 | 0 of 20 |
+| Playwright Chromium | 0.95 s | 1.11 s | 273 MiB | 41 KB |  | 0 of 20 |
+| Playwright WebKit | 1.44 s | 1.87 s | 426 MiB | 49 KB | 0 of 20 | 0 of 20 |
+
+[Counter](job-counter.jsonl), ten steps and ten pictures, 12 rounds.
+
+| Driver | Launch to exit | CPU | Memory | PNG | Faster than Chromium | Pictures mid-motion |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bonker, instant | 0.82 s | 1.05 s | 310 MiB | 22 KB | 12 of 12 | 0 of 120 |
+| Bonker, default | 1.52 s | 1.35 s | 301 MiB | 22 KB | 12 of 12 | 0 of 120 |
+| Playwright Chromium | 2.25 s | 2.21 s | 276 MiB | 22 KB |  | 0 of 120 |
+| Playwright WebKit | 3.19 s | 3.29 s | 418 MiB | 27 KB | 0 of 12 | 0 of 120 |
+
+[Documentation app](job-docs.jsonl), eight page changes and eight pictures, 10 rounds. The app is private, so its address and images are not in the log.
+
+| Driver | Launch to exit | CPU | Memory | PNG | Faster than Chromium | Pictures mid-motion |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bonker, instant | 2.24 s | 3.83 s | 408 MiB | 166 KB | 10 of 10 | 76 of 80 |
+| Bonker, default | 4.97 s | 5.76 s | 394 MiB | 166 KB | 0 of 10 | 0 of 80 |
+| Playwright Chromium | 3.07 s | 3.64 s | 388 MiB | 157 KB |  | 71 of 80 |
+| Playwright WebKit | 6.83 s | 13.09 s | 574 MiB | 201 KB | 0 of 10 | 72 of 80 |
+
+The docs app fades and slides between pages. That is where waiting costs time and where a quick picture can catch the page halfway.
+
 ## Bonker announcement
 
-The [announcement run](launch.jsonl) used the installed Bonker 0.1.0 Linux wheel. Each driver ran first three times across 12 rounds. After the initial capture, each process made eight fresh instant PNGs of the same static dashboard. We took the median within each process, then the median of those 12 times. `python bench/launch.py` checks the 384 samples and regenerates the numbers in the [announcement](../film/index.html). To rerun locally, use `env -u BONKER_BASELINE -u DORMER_SCENE python bench/compare.py 12 > out/launch.jsonl`.
+The [announcement run](launch.jsonl) times one thing, a fresh instant PNG of a static dashboard that is already open. Four drivers took turns across 12 rounds. Each process made eight timed pictures after its first. We took the median within each process, then the median of those 12. `python bench/launch.py` checks the 384 samples and writes the numbers the [film](../film/index.html) shows. To rerun, use `env -u BONKER_BASELINE -u DORMER_SCENE python bench/compare.py 12 > out/launch.jsonl`.
 
 | Driver | Warm PNG | PNG bytes |
 | --- | ---: | ---: |
-| Bonker | 16.4 ms | 213,011 |
-| Tuned Chromium | 50.0 ms | 680,926 |
-| Playwright WebKit | 74.2 ms | 233,997 |
-| Playwright Chromium | 101.3 ms | 315,699 |
+| Bonker | 26.1 ms | 213,011 |
+| Tuned Chromium | 69.1 ms | 680,926 |
+| Playwright WebKit | 116.2 ms | 233,997 |
+| Playwright Chromium | 145.9 ms | 315,699 |
 
-The 6.2× speed ratio and 33% PNG reduction use unrounded medians against **standard Playwright Chromium**. Against tuned Chromium, the speed ratio is 3.0×. These figures exclude startup and waiting for motion. Every repeat matched its own driver's initial pixels. Different engines draw different pixels. See [screenshot fidelity](#screenshot-fidelity) before using one to validate another.
+Bonker was 5.6× faster than standard Playwright Chromium and 2.7× faster than tuned Chromium. Two earlier runs gave 5.9× and 2.7×, and on a quieter machine 6.2× and 3.0×. Startup and waiting for motion are left out. Every repeat matched its own driver's first image. Different engines draw different pixels, so see [screenshot fidelity](#screenshot-fidelity) before using one to validate another.
 
-The 15-second announcement shows the original checkout at normal speed as an illustration. The measured page for the first comparison is `bench/dashboard.html`. The [film benchmark](#production-film) still uses `film/reference.html`, the unmodified eight-second animation. Historical logs retain the engine key `cruncher`.
-
-### Live app comparison
-
-The second comparison uses the [verified navigation measurements](memory-verified.jsonl). An agent switched between two live documentation pages eight times. Each action checked the heading, selected link and content together, then saved a settled 2560 × 1440 screenshot. Both drivers used normal motion. Only the moving theme indicator was excluded from repeat pixel comparisons. See [the setup and commands](#compare-session-memory).
-
-`bench/launch.py` compares default Bonker (`current`) with tuned Chromium (`chromium-fast`). It takes the median of five runs per driver. CPU is the process tree's CPU time during the eight actions. Elapsed time adds readiness to the eight action times **within each run** before taking the median.
-
-| Measurement | Tuned Chromium | Bonker | Reduction |
-| --- | ---: | ---: | ---: |
-| Action CPU time | 5,450 ms | 2,830 ms | 48.1% |
-| Elapsed time including startup | 3,376.42 ms | 3,137.43 ms | 7.1% |
-
-The film rounds these reductions to 48% and 7%. Bonker used less CPU in all five paired rounds and finished sooner in four. Against standard Chromium the corresponding medians were 3,560 ms of action CPU and 4,682.15 ms elapsed. The page and its data are private. The numbers describe this job on this host.
+The film's second comparison is the checkout table above, in instant mode against Playwright Chromium. The checkout animation before it is an illustration at normal speed. The [recording benchmark](#production-film) still uses `film/reference.html`, the unmodified eight-second animation. Historical logs keep the engine key `cruncher`.
 
 ## Add the Linux Scene reference
 
@@ -82,7 +114,7 @@ All 48 processes returned the expected exit code, count and bounds. The twelve 7
 
 Run `python bench/agent.py --rounds 12`. Set `BONKER_BASELINE` to the absolute path of the older executable for paired runs. The driver starts a new MCP process each time, initializes it, lists tools, inspects the counter and clicks ten times. It checks the expected count after every click. When the server offers `release`, the driver releases the view, pings the connection and checks that no worker remains.
 
-Across [12 pairs](agent.jsonl) on the devbox, tool discovery fell from 74 to 25 ms and from 42.9 to 7.5 MiB of proportional memory. The first inspection still needs WebKit. Launch through all ten checked actions took 206 ms against 207 ms, with about 241 MiB in use while active. `release` returned the open connection to 7.5 MiB. The earlier build was `260d0fd`. CPU and PSS sampling time is excluded from elapsed results.
+Across [12 pairs](agent.jsonl) on the Linux host, tool discovery fell from 74 to 25 ms and from 42.9 to 7.5 MiB of proportional memory. The first inspection still needs WebKit. Launch through all ten checked actions took 206 ms against 207 ms, with about 241 MiB in use while active. `release` returned the open connection to 7.5 MiB. The earlier build was `260d0fd`. CPU and PSS sampling time is excluded from elapsed results.
 
 `park` keeps the document and its memory. `release` discards it. Measure a working browser against another working browser, and a connection waiting for its first tool against another idle connection.
 
@@ -146,7 +178,7 @@ From left to right: Playwright WebKit, Bonker and Linux Scene at revision `9f6e5
 
 ![WebKit and Bonker centre the checkout with a name field. Scene puts it at the top and leaves out the field.](../assets/checkout-comparison.png)
 
-On the [devbox run](stills.jsonl), Bonker matched all 1,440,000 pixels on both checkout and counter against WebKit. The dashboard differed in four pixels at the top left. Scene matched the layout tolerance on all 15 geometry fixtures, but the checkout shows why a rectangle check alone misses rendering differences.
+On the [Linux run](stills.jsonl), Bonker matched all 1,440,000 pixels on both checkout and counter against WebKit. The dashboard differed in four pixels at the top left. Scene matched the layout tolerance on all 15 geometry fixtures, but the checkout shows why a rectangle check alone misses rendering differences.
 
 Chromium draws the dashboard differently. Its tuned and default captures matched exactly, while Bonker's dashboard scored 0.908 against Chromium and 0.999994 against WebKit. Use Chromium to verify Chromium-specific output. These three fixtures do not establish fidelity for an arbitrary site.
 
@@ -184,7 +216,7 @@ PSS and timing vary with other processes. The two builds produced the same 213,0
 
 ![Original and adaptive encoder CPU and PNG size, with the percentage change](../assets/encoder.svg)
 
-`python bench/encoder.py out/*.png` measures process CPU on already captured images. The [five samples](encoder.jsonl) cover the dashboard, counter, checkout, Cheval Tokens page and launch film. Twenty alternating pairs per image gave 200 encodes. Every decoded image matched its source. Encoder CPU fell 33% to 70% and PNG sizes fell 1% to 26%. Those figures exclude WebKit, disk writes and image verification.
+`python bench/encoder.py out/*.png` measures process CPU on already captured images. The [five samples](encoder.jsonl) cover the dashboard, counter, checkout, a documentation page and launch film. Twenty alternating pairs per image gave 200 encodes. Every decoded image matched its source. Encoder CPU fell 33% to 70% and PNG sizes fell 1% to 26%. Those figures exclude WebKit, disk writes and image verification.
 
 In six rotating rounds on a busy host, the warm dashboard median fell from 42.6 to 32.4 ms and the settled median from 171 to 156 ms. The ten-click run with ten screenshots fell from 608 to 384 ms. Cold startup went the other way, from 640 to 729 ms, and memory rose from 211 to 213 MiB. Load exceeded 40 on 12 logical CPUs during the run. Repeat on an idle machine before attributing the cold-start difference to the encoder. Scene still used less memory and rendered its dashboard faster.
 

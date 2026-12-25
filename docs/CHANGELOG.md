@@ -2,6 +2,8 @@
 
 ## 25-12-2026
 
+- `bench/job.py` and `bench/job.cjs` time whole jobs from launch to exit against ordinary Playwright. The README, film and benchmark notes now quote those numbers. The earlier 48% CPU and 7% time reductions were measured against Chromium with extra flags, and the 33% smaller PNGs came from one flat dashboard, so they no longer lead. `bench/test_launch.py` fails when the README and the data disagree.
+- The repo is public. Removed the quote-post draft from `docs/launch-posts/`.
 - The page now keeps running while the client is idle. `View.run_until_readable` drives WebKit's loop between commands. Before this, a transition froze after a click and an instant screenshot a second later still showed its first frame. `tests/test_flows.py` covers it.
 - Checks and screenshots now follow a page that moves by itself. `View._arrive` waits for a started navigation to commit, and `Browser.handle` retries reads on the new page inside one time budget, so a login redirect or a form post no longer breaks the next `wait`. `tests/test_flows.py` runs these against a real server.
 - A checked screenshot fails when the checked text is covered, clipped, off screen or faded out. `shown` and `holders` in `page.js` look at what a person can see. Before this, "Paid" under an error panel passed.

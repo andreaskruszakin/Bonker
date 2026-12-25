@@ -105,7 +105,7 @@ def encoder_chart():
         "base": "Dashboard",
         "counter": "Counter",
         "checkout": "Checkout",
-        "lab": "Cheval",
+        "lab": "Docs page",
         "launch": "Film still",
     }
     parts = [
@@ -455,7 +455,49 @@ def memory_chart(results=session_results):
     return "\n".join([*parts, "</g></svg>", ""])
 
 
+def job_chart():
+    drivers = {
+        "bonker-instant": ("Bonker, instant", "#1859de"),
+        "bonker": ("Bonker, default", "#7ea6f2"),
+        "chromium": ("Playwright Chromium", "#b9bdc6"),
+    }
+    jobs = {
+        "job-checkout": ("Checkout, one picture", 20, 1),
+        "job-counter": ("Counter, ten steps and ten pictures", 12, 10),
+        "job-docs": ("Real documentation app, eight pages and pictures", 10, 8),
+    }
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 552" role="img" aria-label="Time and CPU for three whole jobs. Shorter bars are better.">',
+        '<rect width="800" height="552" rx="18" fill="#fafafa"/>',
+        '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
+        '<text x="234" y="40" font-weight="600">Launch to exit</text>',
+        '<text x="522" y="40" font-weight="600">CPU</text>',
+    ]
+    for index, (source, (title, rounds, pictures)) in enumerate(jobs.items()):
+        groups = [[r for r in rows(source) if r["driver"] == key] for key in drivers]
+        if any(len(g) != rounds or any(len(r["bytes"]) != pictures for r in g) for g in groups):
+            raise ValueError(f"Incomplete rounds in {source}")
+        top = 78 + index * 162
+        parts.append(f'<text x="24" y="{top}" font-size="18" font-weight="600">{title}</text>')
+        for column, key in enumerate(("job_ms", "cpu_ms")):
+            values = [median(r[key] for r in g) for g in groups]
+            x = 234 + column * 288
+            for i, ((label, color), value) in enumerate(zip(drivers.values(), values, strict=True)):
+                y = top + 36 + i * 32
+                if not column:
+                    parts.append(f'<text x="24" y="{y}">{label}</text>')
+                width = 176 * value / max(values)
+                parts.append(
+                    f'<rect x="{x}" y="{y - 12}" width="{width:.1f}" height="12" rx="3" fill="{color}"/>'
+                )
+                parts.append(
+                    f'<text x="{x + 250}" y="{y}" text-anchor="end">{value / 1000:.2f} s</text>'
+                )
+    return "\n".join([*parts, "</g></svg>", ""])
+
+
 if __name__ == "__main__":
+    Path("assets/jobs.svg").write_text(job_chart())
     Path("assets/benchmarks.svg").write_text(draw())
     Path("assets/encoder.svg").write_text(encoder_chart())
     Path("assets/idle.svg").write_text(idle_chart())
