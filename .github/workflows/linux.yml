@@ -19,7 +19,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
       PYTHONSAFEPATH: '1'
-      COMPARE: ${{ matrix.image == 'ubuntu:24.04' && (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/')) }}
+      COMPARE: ${{ matrix.image == 'ubuntu:24.04' && (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/') || startsWith(github.head_ref, 'test/')) }}
     steps:
       - name: Install the distro Python and FFmpeg
         run: |
@@ -62,6 +62,7 @@ jobs:
           bench/node_modules/.bin/playwright-core install --with-deps chromium
           export CRUNCHER_BASELINE="$PWD/out/original/bin/cruncher"
           export PATH="$PWD/.venv/bin:$PATH"
+          python bench/layout.py
           python bench/compare.py 5 > out/measurements.jsonl
       - uses: actions/upload-artifact@v4
         if: env.COMPARE == 'true'

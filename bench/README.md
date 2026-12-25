@@ -24,11 +24,19 @@ export DORMER_SCENE="$PWD/engine/target/release/libdormer_scene.so"
 
 Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` draws the charts from the checked-in measurements under `bench/`.
 
+## Layout accuracy
+
+Run `python bench/layout.py` after the browser setup above. Set `DORMER_SCENE` to include Scene. The [14 CSS cases](layout_cases.json) come from [Daniel White's layout benchmark](https://github.com/danielwh2/native-kit/blob/9f6e52d673bb3bee769047de2f847af66205a40d/bench/layout.py) under [his MIT license](LICENSE.dashboard). The dashboard is case 15. The script uses local fixture data and needs no upstream Python or network access.
+
+At 800 × 450 CSS pixels and 2× scale, it measures x, y, width and height for 110 elements, including a sticky header after scrolling 110 CSS pixels. Cruncher uses `Session.wait` bounds. Scene uses `scene_query`. The independent references are `getBoundingClientRect()` in Playwright Chromium and WebKit. Missing IDs, incomplete sets or a Cruncher difference above one CSS pixel fail the check. The same run tests a trusted click through a `pointer-events:none` layer and rejects two covered buttons.
+
+In the [Linux results](layout.jsonl), Cruncher matched both references exactly for all 110 boxes. Scene matched 50 exactly. All 60 fractional differences came from one grid, the dashboard. Its largest error was 0.796875 CSS pixels. **Both engines passed the upstream tolerance.** These numbers measure layout geometry. They say nothing about glyph rasterization, paint quality or arbitrary websites.
+
 ## Compare two installations
 
 Set `CRUNCHER_BASELINE` to the absolute path of the earlier `cruncher` executable. `compare.py` rotates it through the same measurements as the current executable on `PATH`. Both start from a temporary directory so each worker imports its own package. For each installation the driver checks four extra settled screenshots against the first instant capture. It compares the dashboard and the full ordered sequence of ten counter images across the two builds.
 
-On `perf/` pull requests and manual runs, the Ubuntu job runs five rounds against the original Linux alpha, Playwright Chromium, tuned Chromium and Playwright WebKit. Download `linux-capture-measurements` for the JSON lines. `settled_cpu_ms` is average process-tree CPU per settled capture. `settled_pss_mib` is memory after the fourth capture. Raw timings stay in the log. Only incorrect output fails the comparison because CI runner speeds vary.
+On `perf/` and `test/` pull requests and manual runs, the Ubuntu job checks geometry against both browsers and runs five rounds against the original Linux alpha, Playwright Chromium, tuned Chromium and Playwright WebKit. Download `linux-capture-measurements` for the JSON lines. `settled_cpu_ms` is average process-tree CPU per settled capture. `settled_pss_mib` is memory after the fourth capture. Raw timings stay in the log. Only incorrect output fails the comparison because CI runner speeds vary.
 
 The adaptive encoder samples neighbouring pixels before picking a compression strategy. If at least two thirds of the sampled pairs match on a large full frame, it sends RGB rows without a predictor to zlib-ng. It keeps the original PNG Up predictor and libdeflate for small crops and detailed frames. The sample never determines whether two screenshots match. Both encoders still read every pixel.
 

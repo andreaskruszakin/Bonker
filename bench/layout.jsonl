@@ -1,0 +1,4 @@
+{"engine": "scene", "reference": "chromium", "boxes": 110, "exact": 50, "max_css_px": 0.796875, "over_one_px": 0, "nonexact_by_case": {"dashboard": 60}}
+{"engine": "scene", "reference": "webkit", "boxes": 110, "exact": 50, "max_css_px": 0.796875, "over_one_px": 0, "nonexact_by_case": {"dashboard": 60}}
+{"engine": "cruncher", "reference": "chromium", "boxes": 110, "exact": 110, "max_css_px": 0, "over_one_px": 0, "nonexact_by_case": {}}
+{"engine": "cruncher", "reference": "webkit", "boxes": 110, "exact": 110, "max_css_px": 0, "over_one_px": 0, "nonexact_by_case": {}}
