@@ -70,12 +70,15 @@ const said = ({ level, text, parameters = [], type, stackTrace, url, line, colum
 class WebKitWorker implements WorkerDriver {
   readonly ready = Promise.resolve()
   readonly client: Line
+  /** Settles once the worker runs its own code, or is gone. */
+  readonly started: Promise<unknown>
   constructor(target: Target, readonly id: string, readonly url: string, heard: (message: ConsoleInfo) => void) {
     this.client = new Line(id, (message) => target.send('Worker.sendMessageToWorker', { workerId: id, message }))
     this.client.on('Console.messageAdded', ({ message }) => heard({ ...said(message), worker: this }))
     this.client.post('Runtime.enable')
     this.client.post('Console.enable')
     target.post('Worker.initialized', { workerId: id })
+    this.started = this.client.send('Runtime.evaluate', { expression: '0' }).catch(() => {})
   }
   evaluate(expression: string) { return run(this.client, 'Runtime.evaluate', { expression, returnByValue: false }) }
   call(objectId: string, functionDeclaration: string, args: RemoteArg[], returnByValue: boolean) { return run(this.client, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, awaitPromise: true }) }
@@ -435,14 +438,21 @@ class WebKitPage implements PageDriver {
   }
   release(objectId: string) { this.target.post('Runtime.releaseObject', { objectId }) }
 
+  /** WebKit crashes about once in 50 times when a page leaves while a worker is still starting, so that is waited for. A worker with no script yet gets half a second. */
+  private async workersUp() {
+    const { crew } = this.target
+    if (crew.size) await Promise.race([Promise.all([...crew.values()].map((worker) => worker.started)), new Promise((resolve) => setTimeout(resolve, 500).unref())])
+  }
   async navigate(frameId: string, url: string, referrer?: string) {
+    await this.workersUp()
     try {
       const { loaderId } = await this.browser.pipe.send('Playwright.navigate', { url, pageProxyId: this.id, frameId, referrer })
       return { loaderId: loaderId || undefined }
     } catch (error) { return { error: (error as Error).message.replace(/^Playwright\.navigate: /, '') } }
   }
-  async reload() { await this.target.send('Page.reload') }
+  async reload() { await this.workersUp(); await this.target.send('Page.reload') }
   async history(delta: number) {
+    await this.workersUp()
     try { await this.target.send(delta < 0 ? 'Page.goBack' : 'Page.goForward'); return true } catch (error) {
       if (/Failed to go/.test((error as Error).message)) return false
       throw error

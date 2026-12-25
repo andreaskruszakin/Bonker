@@ -56,6 +56,8 @@ test('a worker that ends says so', async ({ page }) => {
 test('a navigation ends every worker', async ({ page }) => {
   await page.goto(base)
   const [second] = await Promise.all([page.waitForEvent('worker'), page.evaluate(start)])
+  // Playwright's WebKit crashes about once in 50 times when the page leaves a worker that is still starting.
+  await second.evaluate(() => 1)
   const gone = new Promise((resolve) => { second.once('close', resolve) })
   await page.goto(`${base}/next`)
   await gone
