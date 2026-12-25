@@ -593,7 +593,6 @@ class Engine extends Values {
 
   snapshot(options: SnapshotOptions) { return cached(() => snapshot(document.body ?? document.documentElement, options)) }
   refFor(steps: Step[], handles: Element[]) { const element = one(steps, handles, true); return element ? refOf(element) : null }
-  storage() { try { return Object.entries({ ...localStorage }).map(([name, value]) => ({ name, value: String(value) })) } catch { return [] } }
   hideCaret(on: boolean, css = '', stopMotion = false) {
     document.getElementById('__bonker_shot')?.remove()
     this.restoreMotion?.()
@@ -659,7 +658,8 @@ class Engine extends Values {
   track = (steps: Step[], handles: Element[], options: any) => track(() => query(steps, document, handles), options)
   film = filmControl
   /** How a test would name this element: the shortest description that finds it and nothing else. */
-  naming(steps: Step[], handles: Element[]) {
+  naming(steps: Step[], handles: Element[]) { return this.named(steps, handles)?.[0] ?? null }
+  named(steps: Step[], handles: Element[]): [string, Step[]] | null {
     const element = one(steps, handles, true)
     if (!element) return null
     const root = document
@@ -676,14 +676,14 @@ class Engine extends Values {
     if (element.id && !/\d{3,}|^:|«/.test(element.id)) { const css = `#${CSS.escape(element.id)}`; code.push([`locator(${js(css)})`, [{ css }]]) }
     const text = squash(textOf(element).full)
     if (text && text.length < 80) code.push([`getByText(${js(text)}, { exact: true })`, [{ text: { text, exact: true } }]])
-    for (const [line, found] of code) { try { if (only(found)) return line } catch {} }
+    for (const entry of code) { try { if (only(entry[1])) return entry } catch {} }
     let css = ''
     for (let node: Element | null = element; node && node !== document.documentElement; node = node.parentElement) {
       const part = node.id && !/\d{3,}|^:|«/.test(node.id) ? `#${CSS.escape(node.id)}` : `${node.localName}:nth-of-type(${[...(node.parentElement?.children ?? [])].filter((other) => other.localName === node!.localName).indexOf(node) + 1})`
       css = css ? `${part} > ${css}` : part
       if (only([{ css }])) break
     }
-    return `locator(${js(css)})`
+    return [`locator(${js(css)})`, [{ css }]]
   }
   /** Role and name of each match, for comparing against another tool. */
   audit(steps: Step[], handles: Element[]) { return cached(() => query(steps, document, handles).map((element) => [roleOf(element), nameOf(element), isAriaHidden(element), isVisible(element)])) }

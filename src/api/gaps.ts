@@ -12,11 +12,12 @@ import { FrameLocator, Locator } from './locator.ts'
 import { APIRequestContext, APIResponse, Request, Response, Route, WebSocket } from './network.ts'
 import { ConsoleMessage, Dialog, FileChooser, Page } from './page.ts'
 import { Video } from './video.ts'
+import { Worker } from './worker.ts'
 import { Keyboard, Mouse, Touchscreen } from './input.ts'
 import { refuse, type Gap } from './refuse.ts'
 
 const missing = table as Record<string, Gap | undefined>
-const classes = { Page, Frame, Locator, FrameLocator, ElementHandle, JSHandle, BrowserContext, Browser, BrowserType, Request, Response, Route, WebSocket, APIRequestContext, APIResponse, ConsoleMessage, Dialog, FileChooser, Download, Video, Clock, Keyboard, Mouse, Touchscreen }
+const classes = { Page, Frame, Locator, FrameLocator, ElementHandle, JSHandle, BrowserContext, Browser, BrowserType, Request, Response, Route, WebSocket, APIRequestContext, APIResponse, ConsoleMessage, Dialog, FileChooser, Download, Video, Clock, Keyboard, Mouse, Touchscreen, Worker }
 
 for (const [name, type] of Object.entries(classes)) {
   const gap = missing[name]

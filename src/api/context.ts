@@ -1,10 +1,11 @@
+import KEEP from 'injected:keep'
 import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { ConsoleInfo, ContextDriver, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size, WorkerDriver } from '../engine/driver.ts'
 import type { LaunchOptions } from '../engine/launch.ts'
-import { Emitter, deadline, resolveUrl, type EventOptions, type UrlMatch } from './util.ts'
+import { Emitter, deadline, resolveUrl, within, type EventOptions, type UrlMatch } from './util.ts'
 import { APIRequestContext, logins, routeEntry, stopRoutes, type RouteEntry, type RouteHandler, type StopBehavior } from './network.ts'
 import { CDPSession } from './cdp.ts'
 import { HarPlayer, HarRecorder, type RecordHar, type RouteFromHar } from './har.ts'
@@ -16,8 +17,10 @@ import type { Frame } from './frame.ts'
 import type { Browser } from './browser.ts'
 import { socketScript, type SocketEntry } from './sockets.ts'
 import { Video } from './video.ts'
+import type { Kept } from '../page/keep.ts'
 
-export type StorageState = { cookies: Cookie[]; origins: { origin: string; localStorage: { name: string; value: string }[] }[] }
+export type StorageState = { cookies: Cookie[]; origins: ({ origin: string } & Kept)[] }
+const originOf = (url: string) => { try { const { origin, protocol } = new URL(url); return /^https?:$/.test(protocol) ? origin : undefined } catch { return undefined } }
 export type ContextOptions = {
   acceptDownloads?: boolean; baseURL?: string; bypassCSP?: boolean; colorScheme?: Emulation['colorScheme']; contrast?: Emulation['contrast']; deviceScaleFactor?: number; extraHTTPHeaders?: Record<string, string>; forcedColors?: Emulation['forcedColors']
   geolocation?: { latitude: number; longitude: number; accuracy?: number }; hasTouch?: boolean; httpCredentials?: Login | Login[]; ignoreHTTPSErrors?: boolean; isMobile?: boolean; javaScriptEnabled?: boolean; locale?: string
@@ -129,8 +132,7 @@ export class BrowserContext implements ContextHost {
     if (options.storageState) {
       const state: StorageState = typeof options.storageState === 'string' ? JSON.parse(await readFile(options.storageState, 'utf8')) : options.storageState
       if (state.cookies?.length) await driver.setCookies(state.cookies)
-      const origins = state.origins?.filter((entry) => entry.localStorage?.length)
-      if (origins?.length) context.userScripts.push(`(() => { try { if (sessionStorage.__bonkerSeeded) return; const all = ${JSON.stringify(origins)}; const mine = all.find((entry) => entry.origin === location.origin); if (mine) { for (const { name, value } of mine.localStorage) if (localStorage.getItem(name) === null) localStorage.setItem(name, value); sessionStorage.__bonkerSeeded = '1' } } catch {} })()`)
+      await context.give(state.origins ?? [])
     }
     return context
   }
@@ -205,6 +207,77 @@ export class BrowserContext implements ContextHost {
 
   browser(): Browser | null { return this._browser }
   pages() { return [...this.open] }
+
+  // ---- what sites keep
+
+  /** Every site a page has been to. */
+  private readonly visited = new Set<string>()
+  /** What a site is given the moment a page first gets there, which costs nothing before that. */
+  private readonly seeds = new Map<string, Kept['localStorage']>()
+  private seedScript?: string
+  /** @internal */ _went(url: string) {
+    const origin = originOf(url)
+    if (!origin) return
+    this.visited.add(origin)
+    // Only once: a site that has been signed out of stays that way in the next tab.
+    if (this.seeds.delete(origin)) void this.sow().catch(() => {})
+  }
+  private async sow() {
+    const before = this.seedScript
+    this.seedScript = this.seeds.size ? `(() => { try { const all = ${JSON.stringify(Object.fromEntries(this.seeds))}; const mine = all[location.origin]; if (!mine || sessionStorage.__bonkerSeeded) return; for (const { name, value } of mine) if (localStorage.getItem(name) === null) localStorage.setItem(name, value); sessionStorage.__bonkerSeeded = '1' } catch {} })()` : undefined
+    const at = before === undefined ? -1 : this.userScripts.indexOf(before)
+    // An empty one keeps its place, so the scripts after it aren't added again.
+    if (at >= 0) this.userScripts[at] = this.seedScript ?? ''
+    else if (this.seedScript) this.userScripts.unshift(this.seedScript)
+    if (at >= 0 && !this.seedScript) this.seedScript = ''
+    await Promise.all(this.pages().map((page) => page._syncScripts()))
+  }
+  private async give(origins: StorageState['origins']) {
+    const heavy = origins.filter(({ indexedDB, opfs }) => indexedDB?.length || opfs?.length)
+    for (const entry of origins) if (!heavy.includes(entry) && entry.localStorage?.length) this.seeds.set(entry.origin, entry.localStorage)
+    if (this.seeds.size) await this.sow()
+    for (const { origin } of heavy) this.visited.add(origin)
+    await this.backstage(heavy.map(({ origin }) => origin), (page, origin) => page.evaluate(`(() => {${KEEP}; return __bonkerModule.restore(${JSON.stringify(heavy.find((entry) => entry.origin === origin))})})()`))
+  }
+  /** Goes to each site in a tab nobody hears about, where an empty page stands in for the site. */
+  private async backstage(origins: string[], work: (page: Page, origin: string) => Promise<unknown>) {
+    if (!origins.length) return
+    const driver = await this._driver.newPage()
+    const page = this.byDriver.get(driver)!
+    page._backstage = true
+    this.open.delete(page)
+    try {
+      await page._start()
+      await page.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }))
+      for (const origin of origins) { await page.goto(origin); await work(page, origin) }
+    } finally { await page.close().catch(() => {}) }
+  }
+  async storageState({ path, indexedDB = false, opfs = false }: { path?: string; indexedDB?: boolean; opfs?: boolean } = {}): Promise<StorageState> {
+    const found = new Map<string, Kept>([...this.seeds].map(([origin, localStorage]) => [origin, { localStorage }]))
+    const collect = `(() => {${KEEP}; return __bonkerModule.collect(${indexedDB}, ${opfs})})()`
+    for (const page of this.pages()) for (const frame of page.frames()) {
+      const origin = originOf(frame.url())
+      // A page that is busy or leaving is not worth waiting for: its site can be read backstage.
+      if (origin && !found.has(origin)) await within(frame.evaluate(collect) as Promise<Kept>, deadline(1000, 1000), () => 'busy').then((kept) => { found.set(origin, kept) }, () => {})
+    }
+    // In a person's own browser nothing opens that they didn't ask for.
+    if (!this.theirs) await this.backstage([...this.visited].filter((origin) => !found.has(origin)), async (page, origin) => { found.set(origin, await page.evaluate(collect) as Kept) })
+    const origins = [...found].filter(([, kept]) => kept.localStorage.length || kept.indexedDB?.length || kept.opfs?.length).map(([origin, kept]) => ({ origin, ...kept }))
+    const state: StorageState = { cookies: await this._driver.cookies(), origins }
+    if (path) { await mkdir(dirname(path), { recursive: true }); await writeFile(path, JSON.stringify(state, null, 2)) }
+    return state
+  }
+  /** Forgets who was signed in, everywhere, and starts from this state. Pages that are open see it on their next load. */
+  async setStorageState(given: string | StorageState) {
+    const state: StorageState = typeof given === 'string' ? JSON.parse(await readFile(given, 'utf8')) : given
+    await this._driver.clearCookies()
+    if (state.cookies?.length) await this._driver.setCookies(state.cookies)
+    const next = new Map((state.origins ?? []).map((entry) => [entry.origin, entry]))
+    if (this.seeds.size) { this.seeds.clear(); await this.sow() }
+    await this.backstage([...new Set([...this.visited, ...next.keys()])], (page, origin) => page.evaluate(`(() => {${KEEP}; return __bonkerModule.restore(${JSON.stringify(next.get(origin) ?? {})})})()`))
+    for (const origin of next.keys()) this.visited.add(origin)
+  }
+
   /** Only Chromium shows them, so the list is empty in WebKit. */
   serviceWorkers(): Worker[] {
     if (this.theirs) throw new Error("browserContext.serviceWorkers: not in a browser you joined, because watching the person's service workers would keep them from going to sleep")
@@ -303,18 +376,6 @@ export class BrowserContext implements ContextHost {
   async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers }; await Promise.all(this.pages().map((page) => page.setExtraHTTPHeaders({}))) }
   async setHTTPCredentials(given: Login | Login[] | null) { const credentials = given ? logins(given) : undefined; this._emulation = { ...this._emulation, credentials }; await Promise.all(this.pages().map((page) => { page._emulation = { ...page._emulation, credentials }; return page.driver.emulate(page._emulation, ['credentials']) })) }
   async setOffline(offline: boolean) { this._emulation = { ...this._emulation, offline }; await Promise.all(this.pages().map((page) => page._setOffline(offline))) }
-  async storageState({ path }: { path?: string } = {}): Promise<StorageState> {
-    const origins: StorageState['origins'] = []
-    for (const page of this.pages()) for (const frame of page.frames()) {
-      const { origin } = (() => { try { return new URL(frame.url()) } catch { return { origin: 'null' } } })()
-      if (origin === 'null' || origins.some((entry) => entry.origin === origin)) continue
-      const { value } = await frame._call('function() { return this.storage() }', [], true, deadline(5000, 5000))
-      if (value.length) origins.push({ origin, localStorage: value })
-    }
-    const state = { cookies: await this._driver.cookies(), origins }
-    if (path) { await mkdir(dirname(path), { recursive: true }); await writeFile(path, JSON.stringify(state, null, 2)) }
-    return state
-  }
   async newCDPSession(target: Page | Frame): Promise<CDPSession> { return new CDPSession(await (target instanceof Page ? target : target._page).driver.session()) }
   isClosed() { return this.closed }
   async close({ reason }: { reason?: string } = {}) {

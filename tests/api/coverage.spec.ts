@@ -34,3 +34,11 @@ test('what is missing says so', async ({ page, browser }) => {
   // Asking for nothing is fine.
   await page.goto('about:blank', { signal: undefined } as object)
 })
+
+// Playwright takes the option here and does nothing with it.
+test('strict mode holds for a query inside an element', async ({ page }) => {
+  await page.setContent('<ul><li>One</li><li>Two</li></ul>')
+  const list = (await page.$('ul'))!
+  expect(await (await list.$('li'))!.textContent()).toBe('One')
+  await expect(list.$('li', { strict: true })).rejects.toThrow(/strict mode violation/)
+})

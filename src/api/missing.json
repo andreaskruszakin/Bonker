@@ -6,7 +6,6 @@
    "pickLocator"
   ],
   "properties": [
-   "coverage",
    "screencast"
   ],
   "options": {
@@ -411,10 +410,7 @@
  },
  "Locator": {
   "members": [
-   "ariaSnapshotJSON",
-   "normalize",
-   "visible",
-   "waitForFunction"
+   "ariaSnapshotJSON"
   ],
   "properties": [],
   "options": {
@@ -427,6 +423,11 @@
    "evaluateHandle": {
     "2": [
      "exposeFunctions",
+     "signal"
+    ]
+   },
+   "waitForFunction": {
+    "2": [
      "signal"
     ]
    },
@@ -614,11 +615,6 @@
   "members": [],
   "properties": [],
   "options": {
-   "$": {
-    "1": [
-     "strict"
-    ]
-   },
    "waitForSelector": {
     "1": [
      "signal"
@@ -740,9 +736,7 @@
   }
  },
  "BrowserContext": {
-  "members": [
-   "setStorageState"
-  ],
+  "members": [],
   "properties": [
    "credentials",
    "debugger"
@@ -755,9 +749,7 @@
    },
    "storageState": {
     "0": [
-     "credentials",
-     "indexedDB",
-     "opfs"
+     "credentials"
     ]
    },
    "waitForEvent": {
@@ -794,8 +786,7 @@
   "options": {
    "connectOverCDP": {
     "0": [
-     "artifactsDir",
-     "wsEndpoint"
+     "artifactsDir"
     ],
     "1": [
      "artifactsDir"
@@ -967,17 +958,6 @@
     ]
    }
   }
- },
- "Coverage": {
-  "whole": true,
-  "members": [
-   "startCSSCoverage",
-   "startJSCoverage",
-   "stopCSSCoverage",
-   "stopJSCoverage"
-  ],
-  "properties": [],
-  "options": {}
  },
  "Screencast": {
   "whole": true,
@@ -1270,14 +1250,6 @@
    }
   }
  },
- "GenericAssertions": {
-  "members": [],
-  "properties": [
-   "rejects",
-   "resolves"
-  ],
-  "options": {}
- },
  "TestConfig": {
   "members": [],
   "properties": [
@@ -1318,7 +1290,6 @@
  "PlaywrightWorkerOptions": {
   "members": [],
   "properties": [
-   "connectOptions",
    "reuseContext"
   ],
   "options": {}

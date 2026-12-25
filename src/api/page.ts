@@ -10,6 +10,7 @@ import { Request, Response, Route, runRoutes, WebSocket, routeEntry, stopRoutes,
 import type { RouteFromHar } from './har.ts'
 import { SocketDesk, socketScript, type SocketEntry } from './sockets.ts'
 import { WebStorage } from './storage.ts'
+import { Coverage } from './coverage.ts'
 import { Worker } from './worker.ts'
 import type { BrowserContext } from './context.ts'
 import type { Clock } from './clock.ts'
@@ -87,6 +88,7 @@ export class Page extends LocatorOwner implements PageHost {
   private visit = 0
   readonly localStorage = new WebStorage(this, 'localStorage')
   readonly sessionStorage = new WebStorage(this, 'sessionStorage')
+  readonly coverage = new Coverage(this)
   private readonly sockets = new Map<string, WebSocket>()
   private readonly routes: RouteEntry[] = []
   private readonly socketRoutes: SocketEntry[] = []
@@ -139,6 +141,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!initial) this.desk.left(frame)
     frame._committed(url, name, loaderId)
     frame._moves++
+    if (!this._backstage) this._context._went(url)
     if (initial && url === 'about:blank') { frame._events.add('domcontentloaded'); frame._events.add('load') }
     if (!initial) this.emit('framenavigated', frame)
   }
@@ -375,7 +378,11 @@ export class Page extends LocatorOwner implements PageHost {
 
   // ---- plumbing
 
+  /** A tab the context opened for itself, which nobody hears about.
+   * @internal */
+  _backstage = false
   private emit(name: string, payload: any) {
+    if (this._backstage) return
     this.events.emit(name, payload)
     for (const recorder of this._context._recorders) recorder.heard(name, payload, this)
     if (['console', 'dialog', 'request', 'response', 'requestfinished', 'requestfailed'].includes(name)) this._context._emit(name, payload)

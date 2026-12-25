@@ -144,3 +144,37 @@ test('Chromium answers a protocol session, for a page and for the browser', asyn
   expect((await whole.send('Browser.getVersion')).product).toContain(browser.version())
   await whole.detach()
 })
+
+test('a locator can wait for its element to say something', async ({ page }) => {
+  await page.setContent('<button aria-expanded="false">Menu</button><button style="display:none">Hidden</button>')
+  await expect(page.locator('button').visible()).toHaveCount(1)
+  const menu = page.locator('button').visible()
+  await page.evaluate(() => { setTimeout(() => { document.querySelector('button')!.outerHTML = '<button aria-expanded="true">Menu</button>' }, 100) })
+  await menu.waitForFunction((element, wanted) => element.getAttribute('aria-expanded') === wanted, 'true')
+  await expect(menu.waitForFunction(() => false, undefined, { timeout: 200 })).rejects.toThrow(/Timeout 200ms exceeded/)
+  await expect(menu.waitForFunction(() => { throw new Error('broken check') })).rejects.toThrow(/broken check/)
+  const named = await page.locator('body > button:nth-of-type(1)').normalize()
+  expect(String(named)).toMatch(/getByRole\('button', \{ name: 'Menu'/)
+  await expect(named).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('Chromium counts the code and the styles a page used', async ({ page, browserName }) => {
+  if (browserName !== 'chromium') { await expect(page.coverage.startJSCoverage()).rejects.toThrow(); return }
+  await page.route('**/*', (route) => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname === '/a.js') return route.fulfill({ contentType: 'text/javascript', body: 'function used() { return 1 }\nfunction never() { return 2 }\nused()' })
+    if (pathname === '/a.css') return route.fulfill({ contentType: 'text/css', body: 'h1 { color: red }\nh5 { color: blue }\nh1 { margin: 0 }' })
+    return route.fulfill({ contentType: 'text/html', body: '<link rel="stylesheet" href="/a.css"><h1>Hi</h1><script src="/a.js"></script><script>window.inline = 1</script>' })
+  })
+  await Promise.all([page.coverage.startJSCoverage(), page.coverage.startCSSCoverage()])
+  await page.goto('http://covered.test/')
+  const [scripts, styles] = await Promise.all([page.coverage.stopJSCoverage(), page.coverage.stopCSSCoverage()])
+  const script = scripts.find(({ url }) => url.endsWith('/a.js'))!
+  expect(script.source).toContain('function used()')
+  expect(Object.fromEntries(script.functions.filter(({ functionName }) => functionName).map(({ functionName, ranges }) => [functionName, ranges[0]!.count]))).toEqual({ used: 1, never: 0 })
+  expect(styles).toHaveLength(1)
+  expect(styles[0]!.ranges.map(({ start, end }) => styles[0]!.text!.slice(start, end))).toEqual(['h1 { color: red }', 'h1 { margin: 0 }'])
+  await page.coverage.startJSCoverage({ resetOnNavigation: false })
+  await page.goto('http://covered.test/again')
+  expect((await page.coverage.stopJSCoverage()).some(({ url }) => url.endsWith('/a.js'))).toBe(true)
+})

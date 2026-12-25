@@ -1,4 +1,4 @@
-import type { Browser, BrowserType } from '../api/browser.ts'
+import type { Browser, BrowserType, ConnectOptions } from '../api/browser.ts'
 import type { BrowserContext, ContextOptions } from '../api/context.ts'
 import type { APIRequestContext } from '../api/network.ts'
 import type { Page } from '../api/page.ts'
@@ -9,7 +9,7 @@ import type { playwright } from './fixtures.ts'
 import { TestTypeImpl, type Suite } from './suite.ts'
 
 export type Fixtures = ContextOptions & {
-  page: Page; context: BrowserContext; browser: Browser; request: APIRequestContext; playwright: typeof playwright; browserName: 'chromium' | 'webkit' | 'firefox'; defaultBrowserType: string; launchOptions: LaunchOptions; headless: boolean; channel?: string
+  page: Page; context: BrowserContext; browser: Browser; request: APIRequestContext; playwright: typeof playwright; browserName: 'chromium' | 'webkit' | 'firefox'; defaultBrowserType: string; launchOptions: LaunchOptions; connectOptions?: ConnectOptions; headless: boolean; channel?: string
   actionTimeout: number; navigationTimeout: number; testIdAttribute: string; contextOptions: ContextOptions; screenshot: string | object; video: string | object; trace: string | object
 }
 type Body<F> = (fixtures: F, info: TestInfo) => unknown

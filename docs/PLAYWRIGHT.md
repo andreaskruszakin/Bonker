@@ -2,11 +2,11 @@
 
 Written by `node scripts/compare-playwright.mjs`, which reads the type files of Playwright 1.63.0. Don't edit it by hand: a test fails when it stops being true.
 
-Bonker has 772 of 838 methods and properties, and 1049 of the 1314 options those methods take. Everything below is missing. Using it throws an error that names it.
+Bonker has 784 of 838 methods and properties, and 1059 of the 1321 options those methods take. Everything below is missing. Using it throws an error that names it.
 
 ## Page
 
-Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `coverage`, `pickLocator`, `screencast`.
+Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `pickLocator`, `screencast`.
 
 - `evaluate` without `exposeFunctions`
 - `evaluateHandle` without `exposeFunctions`
@@ -89,10 +89,11 @@ Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `coverage`, `pickLocator`, `sc
 
 ## Locator
 
-Missing: `ariaSnapshotJSON`, `normalize`, `visible`, `waitForFunction`.
+Missing: `ariaSnapshotJSON`.
 
 - `evaluate` without `exposeFunctions`, `signal`
 - `evaluateHandle` without `exposeFunctions`, `signal`
+- `waitForFunction` without `signal`
 - `ariaSnapshot` without `signal`
 - `blur` without `signal`
 - `boundingBox` without `signal`
@@ -130,7 +131,6 @@ Missing: `ariaSnapshotJSON`, `normalize`, `visible`, `waitForFunction`.
 
 ## ElementHandle
 
-- `$` without `strict`
 - `waitForSelector` without `signal`
 - `check` without `scroll`, `signal`
 - `click` without `scroll`, `signal`
@@ -158,10 +158,10 @@ Missing: `ariaSnapshotJSON`, `normalize`, `visible`, `waitForFunction`.
 
 ## BrowserContext
 
-Missing: `credentials`, `debugger`, `setStorageState`.
+Missing: `credentials`, `debugger`.
 
 - `addInitScript` without `exposeFunctions`
-- `storageState` without `credentials`, `indexedDB`, `opfs`
+- `storageState` without `credentials`
 - `waitForEvent` without `signal`
 
 ## Browser
@@ -173,7 +173,7 @@ Missing: `bind`, `unbind`.
 
 ## BrowserType
 
-- `connectOverCDP` without `artifactsDir`, `wsEndpoint`
+- `connectOverCDP` without `artifactsDir`
 - `connect` without `exposeNetwork`
 - `launch` without `artifactsDir`, `firefoxUserPrefs`, `logger`
 - `launchPersistentContext` without `artifactsDir`, `clientCertificates`, `firefoxUserPrefs`, `logger`
@@ -217,10 +217,6 @@ Missing: `startHar`, `stopHar`.
 - `startChunk` without `name`, `title`
 - `stop` without `path`
 - `stopChunk` without `path`
-
-## Coverage
-
-None of it.
 
 ## Screencast
 
@@ -288,10 +284,6 @@ None of it.
 - `toHaveURL` without `signal`
 - `toMatchAriaSnapshot` without `name`, `signal`, `timeout`
 
-## GenericAssertions
-
-Missing: `rejects`, `resolves`.
-
 ## TestConfig
 
 Missing: `build`, `captureGitInfo`, `failOnFlakyTests`, `preserveOutput`, `reportSlowTests`, `respectGitIgnore`, `retryStrategy`, `tag`, `tsconfig`, `updateSourceMethod`.
@@ -310,7 +302,7 @@ Missing: `clientCertificates`.
 
 ## PlaywrightWorkerOptions
 
-Missing: `connectOptions`, `reuseContext`.
+Missing: `reuseContext`.
 
 ## PlaywrightTestArgs
 

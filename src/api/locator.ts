@@ -6,7 +6,7 @@ import type { MouseButton, Rect } from '../engine/driver.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
-import { deadline, isGone, isRegExp, packMatch, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
+import { deadline, functionText, isGone, isRegExp, packMatch, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
 import { payloadOf, type FilePayload } from './network.ts'
 import type { ElementHandle, JSHandle } from './handle.ts'
 import type { Frame } from './frame.ts'
@@ -155,6 +155,7 @@ export class Locator extends LocatorOwner {
   }
   frameLocator(selector: string) { return new FrameLocator(this.locator(selector)) }
   contentFrame() { return new FrameLocator(this) }
+  visible() { return this.filter({ visible: true }) }
   filter(options: FilterOptions = {}) { const { steps, text } = filterSteps(options); return this._locate(steps, `filter({ ${text} })`) }
   first() { return this._locate([{ nth: 0 }], 'first()') }
   last() { return this._locate([{ nth: -1 }], 'last()') }
@@ -281,6 +282,24 @@ export class Locator extends LocatorOwner {
     const list = await frame._call('function(s, ...h) { return this.find(s, h) }', [{ value: this._steps }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit)
     const { value: count } = await frame._call('function(l) { return l.length }', [{ objectId: list.objectId }], true, limit)
     return Promise.all(Array.from({ length: count }, async (_, index) => frame._handle(await frame._call('function(l, i) { return l[i] }', [{ objectId: list.objectId }, { value: index }], false, limit)) as ElementHandle))
+  }
+  /** Waits until `fn`, run on the element, says something true. An element that is replaced is looked up again. */
+  async waitForFunction<A = any, E extends SVGElement | HTMLElement = SVGElement | HTMLElement>(fn: string | ((element: E, arg: A) => unknown), arg?: A, options: { timeout?: number } = {}): Promise<void> {
+    const limit = this.limit(options.timeout)
+    const ask = typeof fn === 'string' ? `((element) => { const value = (${fn}); return typeof value === 'function' ? value(element) : value })` : functionText(fn)
+    for (;;) {
+      // It looks for up to a second at a time in the page itself, so a page that went away is noticed.
+      const watch = `(async (element, arg) => { const { setTimeout: later, now } = window.__bonkerClock?.real ?? { setTimeout: window.setTimeout.bind(window), now: () => performance.now() }; const end = now() + ${Math.max(1, Math.min(1000, limit.left()))}; do { if (await ${ask}(element, arg)) return true; await new Promise((go) => later(go, 16)) } while (element.isConnected && now() < end); return false })`
+      const met = await this.evaluateSteps({ toString: () => watch }, arg, false, limit).catch((error) => { if (isGone(error) && !this.page().isClosed()) return sleep(1); throw error })
+      if (met) return
+      if (limit.over()) throw this.fail('locator.waitForFunction', limit)
+    }
+  }
+  /** The same element by what a person would call it: its role and name, its test id, its text. */
+  async normalize(): Promise<Locator> {
+    await this.waitFor({ state: 'attached' })
+    const { value, frame } = await this._ask<[string, Step[]]>('named', () => [], deadline(0, 0))
+    return new Locator(frame, [], value[1], value[0])
   }
   async waitFor({ state = 'visible', timeout }: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number } = {}) {
     const limit = this.limit(timeout)

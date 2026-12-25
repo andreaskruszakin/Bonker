@@ -283,6 +283,7 @@ type PictureOptions = Wait & Difference & Pick<ScreenshotOptions, 'animations' |
 type Text = string | RegExp
 export interface GenericAssertions<R> {
   not: GenericAssertions<R>
+  resolves: GenericAssertions<Promise<void>>; rejects: GenericAssertions<Promise<void>>
   toBe(expected: unknown): R; toEqual(expected: unknown): R; toStrictEqual(expected: unknown): R; toMatchObject(expected: Record<string, unknown> | unknown[] | object): R
   toBeGreaterThan(expected: number | bigint): R; toBeGreaterThanOrEqual(expected: number | bigint): R; toBeLessThan(expected: number | bigint): R; toBeLessThanOrEqual(expected: number | bigint): R
   toBeTruthy(): R; toBeFalsy(): R; toBeNull(): R; toBeUndefined(): R; toBeDefined(): R; toBeNaN(): R; toBeInstanceOf(expected: Function): R; toBeCloseTo(expected: number, digits?: number): R
@@ -304,7 +305,7 @@ export interface PageAssertions {
   toHaveURL(url: Text | ((url: URL) => boolean), options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveTitle(title: Text, options?: Wait): Promise<void>; toHaveScreenshot(name: string | readonly string[], options?: PictureOptions & Pick<ScreenshotOptions, 'clip' | 'fullPage'>): Promise<void>; toHaveScreenshot(options?: PictureOptions & Pick<ScreenshotOptions, 'clip' | 'fullPage'>): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
 }
 type FunctionAssertions = { toPass(options?: { timeout?: number; intervals?: number[] }): Promise<void> }
-type For<T> = T extends Page ? PageAssertions & Omit<GenericAssertions<void>, 'not'> : T extends Locator ? LocatorAssertions & Omit<GenericAssertions<void>, 'not'> : T extends APIResponse ? GenericAssertions<void> & { toBeOK(): Promise<void>; not: { toBeOK(): Promise<void> } } : GenericAssertions<void> & (T extends (...args: any[]) => any ? FunctionAssertions : unknown) & { resolves: GenericAssertions<Promise<void>>; rejects: GenericAssertions<Promise<void>> }
+type For<T> = T extends Page ? PageAssertions & Omit<GenericAssertions<void>, 'not'> : T extends Locator ? LocatorAssertions & Omit<GenericAssertions<void>, 'not'> : T extends APIResponse ? GenericAssertions<void> & { toBeOK(): Promise<void>; not: { toBeOK(): Promise<void> } } : GenericAssertions<void> & (T extends (...args: any[]) => any ? FunctionAssertions : unknown)
 type Samples = ReturnType<typeof asymmetric>
 type AnySamples = { [K in keyof Samples]: (...args: Parameters<Samples[K]>) => any }
 export type Expect = AnySamples & {

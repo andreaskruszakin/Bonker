@@ -16,7 +16,7 @@ import { CDPSession } from './cdp.ts'
 import { gapsOf, refuse } from './refuse.ts'
 import { ambient } from './ambient.ts'
 
-export type ConnectOverCDPOptions = { endpointURL?: string; headers?: Record<string, string>; isLocal?: boolean; noDefaults?: boolean; slowMo?: number; timeout?: number }
+export type ConnectOverCDPOptions = { endpointURL?: string; /** The older name of `endpointURL`. */ wsEndpoint?: string; headers?: Record<string, string>; isLocal?: boolean; noDefaults?: boolean; slowMo?: number; timeout?: number }
 export type ConnectOptions = { wsEndpoint?: string; headers?: Record<string, string>; slowMo?: number; timeout?: number }
 
 export class Browser extends Emitter {
@@ -135,7 +135,7 @@ export class BrowserType {
    *  Closing the result ends the visit: the browser and every tab in it stay open. */
   async connectOverCDP(address: string | ConnectOverCDPOptions, options: ConnectOverCDPOptions = {}): Promise<Browser> {
     const call = 'browserType.connectOverCDP'
-    if (typeof address !== 'string') { options = address; address = options.endpointURL ?? '' }
+    if (typeof address !== 'string') { options = address; address = options.endpointURL ?? options.wsEndpoint ?? '' }
     refuse(call, gapsOf('BrowserType', 'connectOverCDP'), [address, options])
     if (this.engine !== 'chromium') throw new Error(`${call}: Connecting over CDP is only supported in Chromium.`)
     if (!address) throw new Error(`${call}: Name the browser to connect to, such as http://127.0.0.1:9222`)

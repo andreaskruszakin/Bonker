@@ -2,7 +2,7 @@ import ENGINE from 'injected:index'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import type { Step } from '../page/select.ts'
 import { deadline, functionText, isGone, WorldGone, pack, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
-import { ElementHandle, JSHandle, type Realm } from './handle.ts'
+import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
 import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
 import type { Response } from './network.ts'
@@ -364,12 +364,6 @@ export class Frame extends LocatorOwner implements Realm {
   }
 }
 
-/** The first match, or the complaint strict mode makes about a second one. */
-function one(found: ElementHandle[], selector: string, strict: boolean) {
-  if (strict && found.length > 1) throw new Error(`strict mode violation: locator(${quote(selector)}) resolved to ${found.length} elements`)
-  return found[0] ?? null
-}
-const quote = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
 export function unwrap(value: any) {
   if (value.e) {
     const { name, message, stack } = value.e

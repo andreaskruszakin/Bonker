@@ -3,6 +3,13 @@ import type { Frame } from './frame.ts'
 import { Locator, type ActionOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions } from './locator.ts'
 import { functionText } from './util.ts'
 
+/** The first match, or the complaint strict mode makes about a second one. */
+export function one(found: ElementHandle[], selector: string, strict: boolean) {
+  if (strict && found.length > 1) throw new Error(`strict mode violation: locator(${quote(selector)}) resolved to ${found.length} elements`)
+  return found[0] ?? null
+}
+export const quote = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+
 /** Where the values of a handle live: a document, or a worker. */
 export interface Realm { _evaluate(fn: Function | string, arg: unknown, asHandle: boolean): Promise<any>; _release(objectId: string): void }
 
@@ -68,7 +75,7 @@ export class ElementHandle<T extends Node = any> extends JSHandle<T> {
   isChecked() { return this.self.isChecked() }
   dispatchEvent(type: string, init?: Record<string, unknown>) { return this.self.dispatchEvent(type, init) }
   waitForElementState(state: 'visible' | 'hidden' | 'stable' | 'enabled' | 'disabled' | 'editable', options: { timeout?: number } = {}) { return state === 'visible' || state === 'hidden' ? this.self.waitFor({ state, ...options }) : this.self._ready(state, options) }
-  async $(selector: string): Promise<ElementHandle | null> { return (await this.self.locator(selector).elementHandles())[0] ?? null }
+  async $(selector: string, { strict }: { strict?: boolean } = {}): Promise<ElementHandle | null> { return one(await this.self.locator(selector).elementHandles(), selector, Boolean(strict)) }
   async waitForSelector(selector: string, options: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number; strict?: boolean } = {}): Promise<ElementHandle | null> {
     const locator = options.strict ? this.self.locator(selector) : this.self.locator(selector).first()
     await locator.waitFor(options)
