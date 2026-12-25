@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from time import monotonic
 
-from .session import CrunchError
+from .session import BonkError
 
 
 @contextmanager
@@ -102,9 +102,9 @@ def encoder_input(command, timeout):
             try:
                 writer.sendall(pixels)
             except TimeoutError as exc:
-                raise CrunchError("FFmpeg stopped reading frames.") from exc
+                raise BonkError("FFmpeg stopped reading frames.") from exc
             except (BrokenPipeError, ConnectionResetError) as exc:
-                raise CrunchError("FFmpeg closed the stream before the last frame.") from exc
+                raise BonkError("FFmpeg closed the stream before the last frame.") from exc
 
         with subprocess.Popen(command, stdin=reader) as encoder:
             reader.close()
@@ -112,9 +112,9 @@ def encoder_input(command, timeout):
                 yield send
                 writer.close()
                 if encoder.wait(timeout=timeout):
-                    raise CrunchError("FFmpeg could not finish the movie.")
+                    raise BonkError("FFmpeg could not finish the movie.")
             except subprocess.TimeoutExpired as exc:
-                raise CrunchError("FFmpeg took too long to finish the movie.") from exc
+                raise BonkError("FFmpeg took too long to finish the movie.") from exc
             finally:
                 if encoder.poll() is None:
                     encoder.kill()
@@ -143,7 +143,7 @@ def record(view, size, path, frames, fps, crf, progress, timeout=10):
     if w % 2 or h % 2:
         raise ValueError("H.264 output needs even dimensions.")
     if view.evaluate("return typeof window.render") != "function":
-        raise CrunchError("Recording needs a page with window.render(seconds).")
+        raise BonkError("Recording needs a page with window.render(seconds).")
     start = monotonic()
     with output(path, ".mp4") as tmp:
         command = [
@@ -196,7 +196,7 @@ def record(view, size, path, frames, fps, crf, progress, timeout=10):
                 progress(index + 1)
         length = tmp.stat().st_size
         if not length:
-            raise CrunchError("FFmpeg produced an empty movie.")
+            raise BonkError("FFmpeg produced an empty movie.")
     return {
         "path": path,
         "frames": frames,

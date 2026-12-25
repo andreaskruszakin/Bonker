@@ -64,7 +64,7 @@ def run(
             print(json.dumps({"op": op, **params}), file=proc.stdin, flush=True)
         line = proc.stdout.readline()
         if not line:
-            raise RuntimeError(f"{browser or 'Cruncher'} stopped during {op or 'startup'}")
+            raise RuntimeError(f"{browser or 'Bonker'} stopped during {op or 'startup'}")
         reply = json.loads(line)
         if "error" in reply:
             raise RuntimeError(reply["error"])
@@ -119,7 +119,7 @@ def run(
             proc.wait()
             raise
     if proc.returncode != 0:
-        raise RuntimeError(f"{browser or 'Cruncher'} did not exit cleanly")
+        raise RuntimeError(f"{browser or 'Bonker'} did not exit cleanly")
 
     changes = []
     for i, path, size in files:
@@ -157,13 +157,13 @@ if __name__ == "__main__":
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--together", action="store_true", help="require one consistent page state")
     parser.add_argument(
-        "--compare-memory", action="store_true", help="also run Cruncher with --low-memory"
+        "--compare-memory", action="store_true", help="also run Bonker with --low-memory"
     )
     parser.add_argument(
         "--state-only", action="store_true", help="verify page state without screenshots"
     )
     parser.add_argument(
-        "--region", help="compare the visible part of a selector in two Cruncher builds"
+        "--region", help="compare the visible part of a selector in two Bonker builds"
     )
     parser.add_argument(
         "--browsers",
@@ -172,17 +172,17 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     if args.region and args.browsers:
-        parser.error("Region checks support Cruncher only. Omit --browsers.")
+        parser.error("Region checks support Bonker only. Omit --browsers.")
     if args.region and args.state_only:
         parser.error("State-only runs cannot capture a region.")
     config = json.loads(args.config.read_text())
     if args.rounds < 1 or args.cycles < 2 or len(config["steps"]) < 2:
         parser.error("Set at least one round, two cycles and two steps")
-    builds = {"current": "cruncher"}
+    builds = {"current": "bonker"}
     if args.compare_memory:
-        builds["low-memory"] = "cruncher"
-    if "CRUNCHER_BASELINE" in os.environ:
-        builds["baseline"] = os.environ["CRUNCHER_BASELINE"]
+        builds["low-memory"] = "bonker"
+    if "BONKER_BASELINE" in os.environ:
+        builds["baseline"] = os.environ["BONKER_BASELINE"]
     browsers = ["chromium-fast", "webkit", "chromium"] if args.browsers else []
     order = [*builds, *browsers]
     # Share one reference per step across all runs and installations, so a

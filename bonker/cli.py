@@ -6,7 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import CrunchError, Session, __version__
+from . import BonkError, Session, __version__
 from .session import runtime
 
 
@@ -16,7 +16,7 @@ def emit(value):
 
 def parser():
     cli = argparse.ArgumentParser(
-        prog="cruncher", description="Inspect, test and film trusted web apps on Linux."
+        prog="bonker", description="Inspect, test and film trusted web apps on Linux."
     )
     cli.add_argument("--version", action="version", version=__version__)
     commands = cli.add_subparsers(dest="command", required=True)
@@ -100,8 +100,8 @@ def run_flow(session, path):
     for index, step in enumerate(steps, 1):
         try:
             result = action(session, step)
-        except (CrunchError, ValueError, TypeError, OSError) as exc:
-            raise CrunchError(f"Step {index} failed. {exc}") from exc
+        except (BonkError, ValueError, TypeError, OSError) as exc:
+            raise BonkError(f"Step {index} failed. {exc}") from exc
         results.append(result)
     return {"passed": len(steps), "results": results}
 
@@ -154,7 +154,7 @@ def execute(args):
             for line in sys.stdin:
                 try:
                     emit({"result": action(session, json.loads(line))})
-                except (ValueError, TypeError, CrunchError, OSError) as exc:
+                except (ValueError, TypeError, BonkError, OSError) as exc:
                     emit({"error": str(exc)})
         elif op == "inspect":
             emit(session.inspect())
@@ -171,7 +171,7 @@ def main():
     args = parser().parse_args()
     try:
         return execute(args)
-    except (CrunchError, ValueError, TypeError, OSError) as exc:
+    except (BonkError, ValueError, TypeError, OSError) as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 2
     except KeyboardInterrupt:

@@ -5,7 +5,7 @@
 <text x="28" y="78">Dormer Scene</text>
 <rect x="250" y="65" width="56.27" height="14" rx="4" fill="#b9bdc6"/>
 <text x="770" y="78" text-anchor="end">14.6 ms</text>
-<text x="28" y="114">Cruncher</text>
+<text x="28" y="114">Bonker</text>
 <rect x="250" y="101" width="67.20" height="14" rx="4" fill="#1859de"/>
 <text x="770" y="114" text-anchor="end">17.4 ms</text>
 <text x="28" y="150">Tuned Chromium</text>
@@ -18,7 +18,7 @@
 <rect x="250" y="209" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
 <text x="770" y="222" text-anchor="end">99.7 ms</text>
 <text x="28" y="278" font-weight="600" font-size="21">Ten clicks, ten checks, one final PNG</text>
-<text x="28" y="314">Cruncher</text>
+<text x="28" y="314">Bonker</text>
 <rect x="250" y="301" width="158.51" height="14" rx="4" fill="#1859de"/>
 <text x="770" y="314" text-anchor="end">35.8 ms</text>
 <text x="28" y="350">Tuned Chromium</text>
@@ -34,28 +34,28 @@
 <text x="28" y="514">Original alpha</text>
 <rect x="250" y="501" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
 <text x="770" y="514" text-anchor="end">84.2 ms</text>
-<text x="28" y="550">Cruncher</text>
+<text x="28" y="550">Bonker</text>
 <rect x="250" y="537" width="304.83" height="14" rx="4" fill="#1859de"/>
 <text x="770" y="550" text-anchor="end">66.6 ms</text>
 <text x="28" y="606" font-weight="600" font-size="21">Settled dashboard PNG, CPU time (-16%)</text>
 <text x="28" y="642">Original alpha</text>
 <rect x="250" y="629" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
 <text x="770" y="642" text-anchor="end">53.8 ms</text>
-<text x="28" y="678">Cruncher</text>
+<text x="28" y="678">Bonker</text>
 <rect x="250" y="665" width="322.33" height="14" rx="4" fill="#1859de"/>
 <text x="770" y="678" text-anchor="end">45.0 ms</text>
 <text x="28" y="734" font-weight="600" font-size="21">PNG data for ten counter images</text>
 <text x="28" y="770">Full frames</text>
 <rect x="250" y="757" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
 <text x="770" y="770" text-anchor="end">161.2 kB</text>
-<text x="28" y="806">Cruncher patches</text>
+<text x="28" y="806">Bonker patches</text>
 <rect x="250" y="793" width="95.43" height="14" rx="4" fill="#1859de"/>
 <text x="770" y="806" text-anchor="end">40.0 kB</text>
 <text x="28" y="862" font-weight="600" font-size="21">48 frames to FFmpeg at 1920 × 1080</text>
 <text x="28" y="898">PNG pipe</text>
 <rect x="250" y="885" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
 <text x="770" y="898" text-anchor="end">2,087.4 ms</text>
-<text x="28" y="934">Cruncher raw pipe</text>
+<text x="28" y="934">Bonker raw pipe</text>
 <rect x="250" y="921" width="233.88" height="14" rx="4" fill="#1859de"/>
 <text x="770" y="934" text-anchor="end">1,268.1 ms</text>
 </g></svg>

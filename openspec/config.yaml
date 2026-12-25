@@ -1,7 +1,7 @@
 schema: spec-driven
 context: |
   Linux, Python 3.10+, headless WPE WebKit, optional C extension and FFmpeg.
-  Implementation in cruncher/, examples in examples/, measurements in bench/.
+  Implementation in bonker/, examples in examples/, measurements in bench/.
   Run python -m unittest discover -s tests -v and openspec validate --specs --strict.
   Commit as type: what changed and why.
 rules:

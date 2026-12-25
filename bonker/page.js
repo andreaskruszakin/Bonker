@@ -44,8 +44,8 @@ async function waitFor(selector, text) {
   } while (performance.now() < until)
   throw new Error("Timed out waiting for " + selector + (text == null ? "" : " containing " + text))
 }
-const key = Symbol.for("cruncher.targets")
-const pending = Symbol.for("cruncher.press")
+const key = Symbol.for("bonker.targets")
+const pending = Symbol.for("bonker.press")
 const {op, args} = request
 if (op === "open") return JSON.stringify(surface())
 if (op === "wait") {

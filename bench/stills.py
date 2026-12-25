@@ -11,7 +11,7 @@ from pathlib import Path
 from layout import query
 from PIL import Image, ImageChops, ImageStat
 
-from cruncher import Session
+from bonker import Session
 
 PAGES = ["bench/dashboard.html", "examples/counter.html", "examples/checkout.html"]
 SIZE = (1600, 900)
@@ -50,10 +50,10 @@ def compare(reference, candidate):
 
 
 def capture(source, folder):
-    images = {"cruncher": folder / "cruncher.png"}
+    images = {"bonker": folder / "bonker.png"}
     with Session(800, 450, 2) as page:
         page.open(source)
-        page.capture(images["cruncher"])
+        page.capture(images["bonker"])
     drivers = {
         name: ["node", "bench/driver.cjs", name, source]
         for name in ("webkit", "chromium", "chromium-fast")
@@ -71,7 +71,7 @@ def run(folder):
     for source in PAGES:
         images = capture(source, folder)
         for reference in ("webkit", "chromium"):
-            for name in ("cruncher", "chromium-fast", "scene"):
+            for name in ("bonker", "chromium-fast", "scene"):
                 if name not in images:
                     continue
                 metrics = compare(images[reference], images[name])
@@ -79,12 +79,12 @@ def run(folder):
                     json.dumps({"page": source, "reference": reference, "engine": name, **metrics}),
                     flush=True,
                 )
-                if name == "cruncher" and reference == "webkit" and metrics["rgb_ssim"] < 0.995:
+                if name == "bonker" and reference == "webkit" and metrics["rgb_ssim"] < 0.995:
                     raise ValueError(f"{source}: check the WebKit paint difference")
         if source == "examples/checkout.html" and "scene" in images:
             # The illustration is a preview only. All comparisons use native resolution.
             strip = Image.new("RGB", (3 * 640, 360))
-            for i, name in enumerate(("webkit", "cruncher", "scene")):
+            for i, name in enumerate(("webkit", "bonker", "scene")):
                 with Image.open(images[name]) as image:
                     strip.paste(
                         image.convert("RGB").resize((640, 360), Image.Resampling.LANCZOS),

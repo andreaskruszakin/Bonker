@@ -34,7 +34,7 @@ class Browser:
     def js(self, op, **args):
         data = json.dumps({"op": op, "args": args, "timeout": self.timeout * 950}, allow_nan=False)
         # Navigation creates a new global. Install the helper once there.
-        key = 'globalThis[Symbol.for("cruncher.run")]'
+        key = 'globalThis[Symbol.for("bonker.run")]'
         result = self.view.evaluate(f"return {key}?.({data}) ?? ''")
         if not result:
             result = self.view.evaluate(

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 
-class CrunchError(RuntimeError):
+class BonkError(RuntimeError):
     """The operation failed or exceeded its time budget."""
 
 
@@ -37,15 +37,16 @@ def validate_checks(checks, *, instant=False):
 
 def runtime():
     if not sys.platform.startswith("linux") or sys.byteorder != "little":
-        raise CrunchError("Cruncher needs little-endian Linux.")
+        raise BonkError("Bonker needs little-endian Linux.")
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
     browsers = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", cache / "ms-playwright"))
-    root = Path(os.environ.get("CRUNCHER_WPE", browsers / "webkit-2413/minibrowser-wpe")).resolve()
+    custom = os.environ.get("BONKER_WPE") or os.environ.get("CRUNCHER_WPE")
+    root = Path(custom or browsers / "webkit-2413/minibrowser-wpe").resolve()
     for path in ["bin/WPEWebProcess", "bin/WPENetworkProcess", "lib/libWPEWebKit-2.0.so.1"]:
         if not (root / path).is_file():
-            raise CrunchError(
+            raise BonkError(
                 f"Missing {root / path}. Run npx -y playwright@1.66.1 install webkit "
-                "or set CRUNCHER_WPE to the minibrowser-wpe directory."
+                "or set BONKER_WPE to the minibrowser-wpe directory."
             )
     return root
 
@@ -75,7 +76,7 @@ def address(source):
         return text
     if not parts.scheme and Path(text).is_file():
         return Path(text).resolve().as_uri()
-    raise CrunchError("Expected an existing HTML file or an HTTP(S) URL.")
+    raise BonkError("Expected an existing HTML file or an HTTP(S) URL.")
 
 
 class Session:
@@ -104,7 +105,7 @@ class Session:
                 [
                     sys.executable,
                     "-m",
-                    "cruncher.worker",
+                    "bonker.worker",
                     str(child.fileno()),
                     str(width),
                     str(height),
@@ -139,19 +140,19 @@ class Session:
                 line = self.reader.readline()
             except TimeoutError as exc:
                 self.close()
-                raise CrunchError("Browser stopped responding. Session closed.") from exc
+                raise BonkError("Browser stopped responding. Session closed.") from exc
             if not line:
-                raise CrunchError("WebKit worker stopped. Check the runtime with cruncher doctor.")
+                raise BonkError("WebKit worker stopped. Check the runtime with bonker doctor.")
             reply = json.loads(line)
             if "progress" in reply:
                 continue
             if "error" in reply:
-                raise CrunchError(reply["error"])
+                raise BonkError(reply["error"])
             return reply["result"]
 
     def request(self, op, **args):
         if self.sock.fileno() < 0:
-            raise CrunchError("Session closed.")
+            raise BonkError("Session closed.")
         if op == "wait_all" or (op in ("capture", "png") and "checks" in args):
             validate_checks(args.get("checks"), instant=args.get("instant", False))
         message = json.dumps([op, args], allow_nan=False)

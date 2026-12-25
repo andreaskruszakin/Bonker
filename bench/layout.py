@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from cruncher import CrunchError, Session
+from bonker import BonkError, Session
 
 
 def fixtures(root):
@@ -95,7 +95,7 @@ def check_clicks(page, pages):
         page.open(pages[case])
         try:
             page.click(target)
-        except CrunchError as error:
+        except BonkError as error:
             if "covered" not in str(error):
                 raise
         else:
@@ -118,10 +118,10 @@ def run(root):
         fixture.write("<script>window.onload=()=>scrollTo(0,110)</script>")
     references = {name: reference(name, pages) for name in ("chromium", "webkit")}
     with Session(800, 450, 2) as page:
-        measurements["cruncher"] = {}
+        measurements["bonker"] = {}
         for case, path in pages.items():
             page.open(path)
-            measurements["cruncher"][case] = {
+            measurements["bonker"][case] = {
                 key: page.wait("#" + key)["bounds"] for key in references["chromium"][case]
             }
         check_clicks(page, pages)
@@ -129,7 +129,7 @@ def run(root):
         for ref, expected in references.items():
             result = compare(actual, expected)
             print(json.dumps({"engine": engine, "reference": ref, **result}))
-            if engine == "cruncher" and result["over_one_px"]:
+            if engine == "bonker" and result["over_one_px"]:
                 raise ValueError(f"Layout outside one CSS pixel against {ref}: {result}")
 
 

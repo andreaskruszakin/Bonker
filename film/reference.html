@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920">
+<title>Cruncher launch film</title>
+<style>
+  html, body { margin: 0; background: #f3f3f3; overflow: hidden; }
+  svg { display: block; width: 1920px; height: 1080px; }
+  text { font-family: Inter, "Helvetica Neue", Arial, sans-serif; text-rendering: geometricPrecision; }
+</style>
+</head>
+<body>
+<svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ten clicks through a tea bowl order become one screenshot, then the Cruncher mark"></svg>
+<script src="checkout.js"></script>
+<script>
+/* ─────────────────────────────────────────────────────────
+ * STORYBOARD   8s, 60fps, 1920x1080, silent, loops
+ *
+ * One blue dot runs through the whole film: it is the agent's
+ * pointer, then the centre of the mark, then the pointer again.
+ *
+ *  0.00  order form at rest, ten empty slots under it
+ *  0.25  first click. Each click changes the form and drops a map of
+ *        its controls into the next slot (ten clicks, speeding up)
+ *  3.42  form recedes, the row rises to the centre: "Ten clicks"
+ *  4.32  the ten maps crush into one stack
+ *  4.72  the stack opens as one finished picture: "One screenshot"
+ *  5.72  the picture shrinks to the dot, its corners become the jaws
+ *  6.12  jaws bite the dot
+ *  6.24  mark slides left, the name arrives and holds
+ *  7.36  name leaves, jaws open, the form grows out of the dot
+ *  8.00  same state as 0.00
+ *
+ * window.render(t) is pure: the frame depends on t alone.
+ * Open reference.html#play to preview it in real time.
+ * ───────────────────────────────────────────────────────── */
+window.DURATION = T.end;
+window.render = t => {
+  t = ((t % T.end) + T.end) % T.end; uid = 0;
+  stage.innerHTML = rect(0, 0, 1920, 1080, 0, C.ground) + clicksScene(t) + mapsScene(t) + shotScene(t) + markScene(t) + pointer(t) + headlines(t);
+};
+window.render.canRunHidden = location.hash !== '#play';
+window.render(0);
+if (location.hash === '#play') { const z = performance.now(); (function tick(now) { window.render(Math.max(0, now - z) / 1000); requestAnimationFrame(tick); })(z); }
+</script>
+</body>
+</html>

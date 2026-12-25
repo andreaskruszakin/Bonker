@@ -15,7 +15,7 @@ from PIL import Image
 class AgentTests(unittest.TestCase):
     def start(self, source, *options, **env):
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "cruncher", "mcp", source, "--timeout", "1", *options],
+            [sys.executable, "-m", "bonker", "mcp", source, "--timeout", "1", *options],
             env=os.environ | env,
             text=True,
             stdin=subprocess.PIPE,
@@ -50,7 +50,7 @@ class AgentTests(unittest.TestCase):
         return self.request("tools/call", name=name, arguments=args)
 
     def test_discovery_and_invalid_requests_do_not_need_webkit(self):
-        self.start("examples/counter.html", CRUNCHER_WPE="/no-such-runtime")
+        self.start("examples/counter.html", BONKER_WPE="/no-such-runtime")
         self.assertIn("result", self.request("ping"))
         self.assertIn("tools", self.request("tools/list")["result"])
         self.assertIn("result", self.tool("park"))

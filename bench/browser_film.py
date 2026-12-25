@@ -21,7 +21,7 @@ BROWSERS = ("chromium", "chromium-fast", "webkit")
 def stream(kind, command, *, timed=False):
     # Send PNGs straight from Node to FFmpeg. The control channel carries
     # only frame times and receipts. WebKit also keeps the original PNGs.
-    source = Path("film/index.html").resolve().as_uri()
+    source = Path("film/reference.html").resolve().as_uri()
     read_fd, write_fd = os.pipe()
     options = {"viewport": [1920, 1080, 2], "filmFd": write_fd}
     driver = ["node", "bench/driver.cjs", kind, source, json.dumps(options)]

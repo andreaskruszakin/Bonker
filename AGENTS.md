@@ -1,4 +1,4 @@
-# Cruncher
+# Bonker
 
 Linux CLI, Python client and MCP stdio server for testing trusted web apps. A Python
 worker drives a headless WPE WebKit view. Each session owns its worker and storage.
@@ -6,7 +6,7 @@ worker drives a headless WPE WebKit view. Each session owns its worker and stora
 ## Run
 
 - Follow [README.md](README.md) to install WebKit, Python dependencies and FFmpeg.
-- Develop with `python -m pip install -e .` and check the runtime with `cruncher doctor`.
+- Develop with `python -m pip install -e .` and check the runtime with `bonker doctor`.
 - Test with `python -m unittest discover -s tests -v`. Build with `uv build`.
 - Validate the [behaviour spec](openspec/specs/linux-capture/spec.md) with
   `npx --yes @fission-ai/openspec@1.14.3 validate --specs --strict`.

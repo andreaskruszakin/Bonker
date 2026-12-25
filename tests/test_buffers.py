@@ -3,7 +3,7 @@ import gc
 import unittest
 from unittest.mock import Mock, patch
 
-from cruncher.wpe import _SIGNATURES, View, WebKitError
+from bonker.wpe import _SIGNATURES, View, WebKitError
 
 
 class FrameBufferTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class FrameBufferTests(unittest.TestCase):
             lib.webkit_settings_get_feature_enabled.return_value = True
             with (
                 self.subTest(feature=feature),
-                patch("cruncher.wpe._library", return_value=lib),
+                patch("bonker.wpe._library", return_value=lib),
                 self.assertRaisesRegex(WebKitError, "low-memory"),
             ):
                 View(320, 180, 1, 3, low_memory=True)

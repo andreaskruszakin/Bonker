@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from cruncher import CrunchError, Session
-from cruncher.media import compare, encoder_input
+from bonker import BonkError, Session
+from bonker.media import compare, encoder_input
 
 
 class MediaTests(unittest.TestCase):
@@ -82,7 +82,7 @@ class MediaTests(unittest.TestCase):
             session.open(page)
             session.record(self.folder / "one.mp4", frames=1)
             session.wait("#status", "resumed")
-            with self.assertRaisesRegex(CrunchError, "intentional failure"):
+            with self.assertRaisesRegex(BonkError, "intentional failure"):
                 session.record(self.folder / "two.mp4", frames=2)
             session.wait("#status", "resumed")
         self.assertFalse((self.folder / "two.mp4").exists())
@@ -96,7 +96,7 @@ class MediaTests(unittest.TestCase):
         )
         with Session(320, 180) as session:
             session.open(page)
-            with self.assertRaises(CrunchError):
+            with self.assertRaises(BonkError):
                 session.record(dest, frames=3)
         self.assertEqual(dest.read_text(), "original")
         self.assertEqual(list(self.folder.glob("*.mp4")), [dest])
@@ -114,7 +114,7 @@ class MediaTests(unittest.TestCase):
         for payload, message in [(bytes(8 * 1024 * 1024), "stopped reading"), (b"", "finish")]:
             with self.subTest(bytes=len(payload)), patch.object(sp, "Popen", start):
                 with (
-                    self.assertRaisesRegex(CrunchError, message),
+                    self.assertRaisesRegex(BonkError, message),
                     encoder_input(command, timeout=0.25) as send,
                 ):
                     send(payload)
@@ -135,7 +135,7 @@ class MediaTests(unittest.TestCase):
             for command in ("exit 1", "cat >/dev/null"):
                 executable.write_text(f"#!/bin/sh\n{command}\n")
                 executable.chmod(0o755)
-                with self.subTest(command=command), self.assertRaises(CrunchError):
+                with self.subTest(command=command), self.assertRaises(BonkError):
                     session.record(dest, frames=4)
             self.assertEqual(session.inspect()["title"], "Counter")
         self.assertEqual(dest.read_bytes(), b"previous")

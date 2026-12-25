@@ -1,4 +1,4 @@
-// Expose the same newline protocol as "cruncher session" for this fixture.
+// Expose the same newline protocol as "bonker session" for this fixture.
 const pw = require('playwright-core')
 const { createInterface } = require('node:readline')
 const { writeFileSync, writeSync, closeSync } = require('node:fs')
