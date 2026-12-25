@@ -225,7 +225,7 @@ export function watchCalls() {
     const params = { url: address, method }
     const step = runner && (here?.runner === runner ? here.step : undefined) || runner?.step
     const parent = recorder ? recorder.under(step?.id) : step?.id
-    runner?.begin(id, 'pw:api', `${method} ${address}`, params, stack, parent)
+    runner?.begin(id, 'pw:api', recorder ? method : `${method} ${address}`, params, stack, parent)
     void recorder?.begin({ id, class: 'APIRequestContext', method: 'fetch', params, stack, parent }, at, false)
     const done = (response: APIResponse | undefined, error?: Error) => {
       if (context && recorder) Network.of(context).api(method, address, more, wallTime(at), response, now() - at, error)

@@ -27,6 +27,9 @@ export function readTraceFile(path: string) {
   if (!statSync(path).isFile()) throw new Error(`${path} is a folder. Give the trace.zip inside it.`)
   const files = readZip(readFileSync(path))
   const actions = new Map<string, Action>()
+  // Playwright gives the two accounts of one call different ids, and names the runner's in `stepId`.
+  const steps = new Map<string, string>()
+  const actionOf = (event: { callId: string }) => actions.get(steps.get(event.callId) ?? event.callId)
   const errors: { message: string; stack?: StackFrame[] }[] = []
   const said: { at: number; text: string }[] = []
   const requests: { at: number; text: string }[] = []
@@ -36,15 +39,18 @@ export function readTraceFile(path: string) {
   if (!names.length) throw new Error(`${path} holds no trace`)
   for (const file of names) for (const line of files.get(file)!().toString('utf8').split('\n')) {
     if (!line || line.startsWith('{"type":"frame-snapshot"')) continue
-    const event = JSON.parse(line)
+    // Playwright keeps the terminal's colours in its messages.
+    const event = JSON.parse(line.replace(/\\u001b\[[0-9;]*m/g, ''))
     if (event.type === 'context-options') facts = { ...event, ...facts, browserName: facts.browserName || event.browserName }
     else if (event.type === 'before') {
-      const known = actions.get(event.callId)
-      actions.set(event.callId, { id: event.callId, parent: event.parentId ?? known?.parent, start: known?.start ?? event.startTime, class: event.class, method: event.method, title: event.title ?? known?.title, params: event.params ?? {}, stack: event.stack ?? known?.stack ?? [], log: [], depth: 0, end: known?.end, error: known?.error })
+      const id = actions.has(event.stepId) ? event.stepId : event.callId
+      steps.set(event.callId, id)
+      const known = actions.get(id)
+      actions.set(id, { id, parent: known?.parent ?? event.parentId, start: known?.start ?? event.startTime, class: event.class, method: event.method, title: event.title ?? known?.title, params: event.params ?? {}, stack: event.stack?.length ? event.stack : known?.stack ?? [], log: [], depth: 0, end: known?.end, error: known?.error })
     } else if (event.type === 'after') {
-      const action = actions.get(event.callId)
+      const action = actionOf(event)
       if (action) { action.end ??= event.endTime; action.error ??= event.error }
-    } else if (event.type === 'log') actions.get(event.callId)?.log.push(event.message)
+    } else if (event.type === 'log') actionOf(event)?.log.push(event.message)
     else if (event.type === 'error') errors.push(event)
     else if (event.type === 'console' && event.messageType === 'error') said.push({ at: event.time, text: `${event.text}${event.location?.url ? `  (${event.location.url}${event.location.lineNumber ? `:${event.location.lineNumber + 1}` : ''})` : ''}` })
     else if (event.type === 'event' && event.method === 'pageError') { const { error } = event.params.error; said.push({ at: event.time, text: error ? `${error.name}: ${error.message}` : String(event.params.error.value) }) }
