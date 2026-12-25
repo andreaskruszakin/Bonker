@@ -12,7 +12,7 @@ from compare import now, usage
 from PIL import Image, ImageChops
 
 
-def run(exe, config, root, cycles, reference, browser=None):
+def run(exe, config, root, cycles, reference, browser=None, *, together=False):
     width, height, scale = config["viewport"]
     if browser:
         options = {
@@ -72,8 +72,11 @@ def run(exe, config, root, cycles, reference, browser=None):
                 if len(targets) != 1:
                     raise ValueError("Expected one matching navigation control")
                 ask("click", target=targets[0]["id"])
-                for condition in step["wait"]:
-                    ask("wait", **condition)
+                if together:
+                    ask("wait_all", checks=step["wait"])
+                else:
+                    for condition in step["wait"]:
+                        ask("wait", **condition)
                 semantic.append(round(now() - start, 2))
                 ask("capture", path=str(path))
                 times.append(round(now() - start, 2))
@@ -106,6 +109,7 @@ def run(exe, config, root, cycles, reference, browser=None):
         if diff.getbbox():
             raise ValueError(f"Unexpected change in step {i} at {diff.getbbox()}")
     return {
+        "together": together,
         "ready_ms": round(ready_ms, 2),
         "state_ms": semantic,
         "switch_ms": times,
@@ -122,6 +126,7 @@ if __name__ == "__main__":
     parser.add_argument("config", type=Path)
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--cycles", type=int, default=4)
+    parser.add_argument("--together", action="store_true", help="require one consistent page state")
     parser.add_argument(
         "--browsers",
         action="store_true",
@@ -156,6 +161,7 @@ if __name__ == "__main__":
                     args.cycles,
                     references.get(label, reference),
                     label if label in browsers else None,
+                    together=args.together,
                 )
                 latencies[label].extend(result["switch_ms"])
                 print(json.dumps({"build": label, "round": index, **result}), flush=True)

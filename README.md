@@ -20,7 +20,7 @@ cruncher inspect examples/checkout.html
 cruncher test examples/checkout.html examples/checkout.json
 ```
 
-The [five steps](examples/checkout.json) fill in Alex's name, click Place order and wait for "Paid by Alex" before writing `out/receipt.png`. The demo rejects synthetic clicks. `fill` sends synthetic `beforeinput`, `input` and `change` events. It checks the focused field before writing and reports an error if a handler rejects or rewrites the text. It does not undo edits. Check the expected app response separately for delayed validation.
+The [five steps](examples/checkout.json) fill in Alex's name, click Place order and check that "Paid by Alex" and "$12" appear together before writing `out/receipt.png`. The demo rejects synthetic clicks. `fill` sends synthetic `beforeinput`, `input` and `change` events. It checks the focused field before writing and reports an error if a handler rejects or rewrites the text. It does not undo edits. Check the expected app response separately for delayed validation.
 
 On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `CRUNCHER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
 
@@ -36,11 +36,13 @@ with Session(800, 450, scale=2) as page:
     for step in range(1, 11):
         button, = page.inspect()["controls"]
         page.click(button["id"])
-        page.wait("#value", str(step))
+        page.wait_all([{"selector": "#value", "text": str(step), "exact": True}])
     page.capture("out/ten.png")
 ```
 
 `inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. An ID expires on the next inspection. Cruncher rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
+
+Use `wait_all` when several facts must hold together. A heading can change while the agent waits for the receipt. Cruncher checks all 1 to 32 conditions in the same page sample and returns their CSS bounds in order. Each selector must match exactly one element and that element must be visible. `exact` compares the whole rendered text, so `1` cannot pass for `10`. The page can still change after the check.
 
 After moving the pointer, Cruncher checks the original control again before pressing. If a hover replaces the button or changes its destination, inspect again. A click waits for a document load that WebKit starts during that action. App-managed navigation and delayed work still need a `wait` for the expected result. A failed document load requires a new `open`.
 
@@ -52,7 +54,7 @@ For a reduced-motion check, add `--reduced-motion` to a browser command or use `
 
 ## Connect an agent
 
-Run `cruncher mcp examples/checkout.html` as a stdio server from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
+Run `cruncher mcp examples/checkout.html` as a stdio server from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
 
 - `park` pauses presentation and keeps the page. Use it between actions.
 - `reopen` returns to the configured source in the same session, for example after a failed link. It takes no URL.

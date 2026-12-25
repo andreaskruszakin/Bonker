@@ -14,6 +14,25 @@ class CrunchError(RuntimeError):
     """The operation failed or exceeded its time budget."""
 
 
+MAX_CHECKS = 32
+
+
+def validate_checks(checks):
+    if not isinstance(checks, list) or not 1 <= len(checks) <= MAX_CHECKS:
+        raise ValueError(f"Expected 1 to {MAX_CHECKS} checks.")
+    for index, check in enumerate(checks, 1):
+        if (
+            not isinstance(check, dict)
+            or check.keys() - {"selector", "text", "exact"}
+            or not isinstance(check.get("selector"), str)
+            or not check["selector"].strip()
+            or not isinstance(check.get("text", ""), str)
+            or not isinstance(check.get("exact", False), bool)
+            or ("exact" in check and "text" not in check)
+        ):
+            raise ValueError(f"Invalid check {index}. Use selector, optional text and exact.")
+
+
 def runtime():
     if not sys.platform.startswith("linux") or sys.byteorder != "little":
         raise CrunchError("Cruncher needs little-endian Linux.")
@@ -126,6 +145,8 @@ class Session:
     def request(self, op, **args):
         if self.sock.fileno() < 0:
             raise CrunchError("Session closed.")
+        if op == "wait_all":
+            validate_checks(args.get("checks"))
         message = json.dumps([op, args], allow_nan=False)
         self.sock.sendall(message.encode() + b"\n")
         return self._receive()
@@ -144,6 +165,10 @@ class Session:
 
     def wait(self, selector, text=None):
         return self.request("wait", selector=selector, text=text)
+
+    def wait_all(self, checks):
+        """Require every selector and text check to match in one document sample."""
+        return self.request("wait_all", checks=checks)
 
     def capture(self, path, *, region=None, instant=False):
         return self.request(

@@ -2,6 +2,9 @@
   {"op":"inspect"},
   {"op":"fill","target":"#name","value":"Alex"},
   {"op":"click","target":"#buy"},
-  {"op":"wait","selector":"#receipt","text":"Paid by Alex"},
+  {"op":"wait_all","checks":[
+    {"selector":"#receipt","text":"Paid by Alex","exact":true},
+    {"selector":"main strong","text":"$12","exact":true}
+  ]},
   {"op":"capture","path":"out/receipt.png"}
 ]

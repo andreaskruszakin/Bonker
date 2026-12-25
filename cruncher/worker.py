@@ -136,7 +136,7 @@ class Browser:
                 self.previous = None
             self.loaded = True
             return dict(clicked=True, **point)
-        if op in ("fill", "wait"):
+        if op in ("fill", "wait", "wait_all"):
             return self.js(op, **args)
         if op == "changes":
             pixels, full = self.image(None, args.get("instant", False), retain=True)

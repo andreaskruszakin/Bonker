@@ -24,7 +24,7 @@ async function run() {
     const reply = result => process.stdout.write(JSON.stringify({ result }) + '\n')
     reply({ version: browser.version() })
     for await (const line of createInterface({ input: process.stdin })) {
-      const { op, source, target, selector, text, path } = JSON.parse(line)
+      const { op, source, target, selector, text, path, checks } = JSON.parse(line)
       if (op === 'open') {
         await open(source)
         reply(true)
@@ -59,6 +59,17 @@ async function run() {
           return [x, y]
         }, [target, live ? controls : null])
         await page.mouse.click(x, y)
+        reply(true)
+      } else if (live && op === 'wait_all') {
+        await page.waitForFunction(items => items.every(({selector, text, exact}) => {
+          const nodes = document.querySelectorAll(selector)
+          if (nodes.length !== 1) return false
+          const el = nodes[0]
+          const { width, height } = el.getBoundingClientRect()
+          return width > 0 && height > 0 &&
+            el.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
+            (text == null || (exact ? el.innerText === text : el.innerText.includes(text)))
+        }), checks, {timeout:10000})
         reply(true)
       } else if (live && op === 'wait') {
         await page.waitForFunction(([selector, text]) => {

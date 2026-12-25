@@ -27,6 +27,16 @@ We [repeated all 128 switches](../bench/active-live.jsonl) after changing how th
 
 The Cruncher median was 333 ms, close to its previous 337 ms. Tuned Chromium varied more, from 335 to 377 ms, so a claim that Cruncher always wins on latency would overstate the result. The [separate 4K check](../bench/README.md#settled-full-screen-captures) compares both builds in alternating order.
 
+## Checking one consistent page state
+
+A heading can say "Paid" and disappear before the page shows "Confirmed". Separate waits can pass even though the two never appeared together. The alternating fixture in `tests/test_browser.py` reproduces this. `wait_all` retries the whole group each frame and rejects that combination.
+
+We [repeated the four-driver run](../bench/joint-live.jsonl) with `--browsers --together`. Each driver checked the heading, content and selected link in one sample before every full screenshot. All 128 switches passed. The only pixel differences on repeated visits fell inside the same theme indicator.
+
+![Linux drivers checking three conditions together before each screenshot](../assets/joint-live.svg)
+
+Tuned Chromium finished a switch 15 ms sooner in the median. Cruncher used 33% less CPU than tuned Chromium. Default Chromium used about 39 MiB less memory than Cruncher and this time it also used less CPU. The shared host had a one-minute load average of 12.5 on 12 logical CPUs during this run. Compare drivers within a run. The times across runs do not isolate the cost of changing the checks.
+
 ## Which results travel
 
 - [Tool discovery](../bench/README.md#agent-startup-and-release) needs no WebKit worker. The first page action pays startup. Use `park` for a short pause, `release` when the job is over.

@@ -32,6 +32,14 @@ Across [12 pairs](agent.jsonl) on the devbox, tool discovery fell from 74 to 25 
 
 `park` keeps the document and its memory. `release` discards it. Measure a working browser against another working browser, and a connection waiting for its first tool against another idle connection.
 
+### One page sample for two checks
+
+`python bench/agent.py --compare-checks --rounds 12` alternates two fresh MCP sessions on the same installed build. After each of ten clicks, the client checks the counter value and the button label. It sends either two `wait` requests or one `wait_all` request. The action timer and UTF-8 traffic count cover both directions from the first click through the final reply. They exclude startup, discovery, inspection and release. CPU covers the server and its children. No language model runs in this test.
+
+![Calls, bytes, time and CPU for separate and joint checks](../assets/joint-agent.svg)
+
+In the [first 12 pairs](joint-agent.jsonl), joint checks took 44.2 ms against 41.3 ms for separate calls. We repeated with `--rounds 36` on the same shared host. This time they took 22.0 ms against 30.4 ms. The chart pools both runs. The timing varied, but every ten-click job saved ten calls and 1,890 bytes. Median active memory was within 1 MiB across modes. All 96 connections released their browser.
+
 ## Memory while a 4K page stays open
 
 With the earlier executable in `CRUNCHER_BASELINE`, run `python bench/idle.py`. The [initial run](idle.jsonl) used six alternating pairs of fresh sessions on the first frame of the launch film. Each session wrote an initial instant PNG, six timed repeats and one after `park`. All 96 decoded images matched the same RGB reference at 3840 × 2160.
@@ -133,6 +141,8 @@ The timer includes inspection, a trusted click, all waits and the settled file w
 Add `--browsers` for an HTTP or HTTPS app with visible, uniquely named navigation links. The script rotates Cruncher, tuned Chromium, WebKit and standard Chromium through the same steps. It also includes `CRUNCHER_BASELINE` when set. Each browser gets a separate reference for each step because they can paint the same elements differently. Both Cruncher builds still share one reference. The browser drivers compare successive PNG bytes after waiting for fonts and finite animations. Cruncher checks its exported pixels before encoding. Compare the `ready_ms`, `state_ms` and `switch_ms` fields separately: startup, time to the expected UI state, and time through the saved PNG.
 
 Only use the loop on a read-only test flow. Each step runs repeatedly, and the reference adapter is intended for stable control lists. `python bench/switches.py out/site.json --browsers --rounds 4` gives each of the four drivers one turn in each position when no extra baseline is set. See the [real app results](../docs/LINUX.md).
+
+Add `--together` to check the heading, page content and selected link in one page sample per attempt. Cruncher uses `wait_all`. Each Playwright driver evaluates the same conditions in one `waitForFunction` call. Every selector must match exactly one visible element. Without the flag, the drivers run separate waits to reproduce the earlier measurements.
 
 In one private app we alternated two documentation pages at 2560 × 1440, with normal motion. A 14 × 14 theme indicator changes colour twice a second. It was the only rectangle excluded from the cross-run comparison. Each capture still had to settle across the whole screen. All remaining pixels matched. Across six paired runs, 48 switches per build, the pooled median barely changed, from 349 to 347 ms. The 95th percentile fell from 509 to 421 ms. The script uses inclusive percentiles. This effect depends on when a late change lands during the capture.
 

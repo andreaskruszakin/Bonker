@@ -31,10 +31,15 @@ function current(ref) {
 function surface() {
   return {url: location.href, title: document.title, width: innerWidth, height: innerHeight, scale: devicePixelRatio}
 }
+function matches(target, text, exact) {
+  if (!visible(target)) return false
+  if (text == null) return true
+  return exact ? target.innerText === text : target.innerText?.includes(text)
+}
 async function waitFor(selector, text) {
   do {
     const target = document.querySelector(selector)
-    if (visible(target) && (text == null || target.innerText?.includes(text))) return target
+    if (matches(target, text, false)) return target
     await tick()
   } while (performance.now() < until)
   throw new Error("Timed out waiting for " + selector + (text == null ? "" : " containing " + text))
@@ -46,6 +51,24 @@ if (op === "open") return JSON.stringify(surface())
 if (op === "wait") {
   const target = await waitFor(args.selector, args.text)
   return JSON.stringify({matched: true, bounds: box(target)})
+}
+if (op === "wait_all") {
+  // A router can replace the previous heading while the next panel loads.
+  // Start from the first check every frame. No await between conditions.
+  let missing
+  do {
+    const bounds = []
+    for (const {selector, text, exact} of args.checks) {
+      const targets = document.querySelectorAll(selector)
+      if (targets.length !== 1 || !matches(targets[0], text, exact)) break
+      bounds.push(box(targets[0]))
+    }
+    if (bounds.length && bounds.length === args.checks.length)
+      return JSON.stringify({matched:true, bounds})
+    missing = bounds.length + 1
+    await tick()
+  } while (performance.now() < until)
+  throw new Error("Timed out waiting for all checks. Check " + missing + " did not match.")
 }
 if (op === "inspect") {
   const elements = document.querySelectorAll("a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=checkbox],[role=tab],[contenteditable=true]")
