@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.2-18191b?style=flat-square&labelColor=26282d" alt="Version 0.2.2">
+  <img src="https://img.shields.io/badge/version-0.2.3-18191b?style=flat-square&labelColor=26282d" alt="Version 0.2.3">
   <img src="https://img.shields.io/badge/engines-Chromium%20and%20WebKit-18191b?style=flat-square&labelColor=26282d" alt="Chromium and WebKit">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -35,7 +35,7 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.2.2/bonker-browser-0.2.2.tgz
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.2.3/bonker-browser-0.2.3.tgz
 npx playwright install chromium webkit
 npx bonker doctor
 ```
@@ -137,7 +137,7 @@ Keep Playwright for these:
 - HAR files, faked WebSockets, and connecting to a browser that is already open.
 - Custom selector engines and layout selectors such as `:near()`.
 - Windows.
-- Catching an animation right after a click in WebKit, when the machine is overloaded. One of our 700 tests does that. Bonker came too late 5 times in 120 and Playwright 0 times in 80.
+- Catching an animation right after a click in WebKit, when the machine is overloaded. One of our 700 tests does that. Bonker came too late 10 times in 150 and Playwright once in 90.
 - WebKit on a Mac, for now. Linux runs all our tests in both engines, and CI repeats that on Ubuntu 24.04. On macOS the Chromium half passes, and nobody has run the WebKit half yet.
 
 Only point it at pages you trust. A page can run scripts and reach whatever the machine can reach.
