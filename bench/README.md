@@ -40,6 +40,18 @@ On `perf/` and `test/` pull requests and manual runs, the Ubuntu job checks geom
 
 The adaptive encoder samples neighbouring pixels before picking a compression strategy. If at least two thirds of the sampled pairs match on a large full frame, it sends RGB rows without a predictor to zlib-ng. It keeps the original PNG Up predictor and libdeflate for small crops and detailed frames. The sample never determines whether two screenshots match. Both encoders still read every pixel.
 
+On x86-64 with SSSE3, Cruncher packs four BGRA pixels at a time. The remaining pixels use the portable loop. It never reuses a previous PNG. To compare both paths, build the same source in a fresh environment with the vector code disabled. Keep the normal build first on your `PATH`.
+
+```sh
+python3 -m venv out/scalar
+CFLAGS=-DCRUNCHER_SCALAR out/scalar/bin/python -m pip install --no-cache-dir .
+CRUNCHER_BASELINE="$PWD/out/scalar/bin/cruncher" python bench/compare.py 6 > out/packing.jsonl
+```
+
+Build from a clean source distribution if your checkout already has cached native objects. `tests/test_changes.py` checks row boundaries at eight consecutive widths against Pillow, including the last four-pixel group. The [paired measurements](packing.jsonl) use the optional Scene library as well. They isolate packing on the `ff3af41` runtime, before the hover recheck.
+
+In six rounds the ten-click, ten-image job took 108 ms against 116 ms with scalar packing. The warm dashboard median went the other way, 15.9 ms against 14.3 ms. Pooling all 48 warm screenshots gave an average of 15.9 ms on both builds. The benefit depends on how much of the job is RGB packing. A prototype that retained the last compressed frame needed more memory, so the shipped path has no image cache.
+
 ![Original and adaptive encoder CPU and PNG size, with the percentage change](../assets/encoder.svg)
 
 `python bench/encoder.py out/*.png` measures process CPU on already captured images. The [five samples](encoder.jsonl) cover the dashboard, counter, checkout, Cheval Tokens page and launch film. Twenty alternating pairs per image gave 200 encodes. Every decoded image matched its source. Encoder CPU fell 33% to 70% and PNG sizes fell 1% to 26%. Those figures exclude WebKit, disk writes and image verification.
