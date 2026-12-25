@@ -184,6 +184,14 @@ Add `--together` to check the heading, page content and selected link in one pag
 
 In one private app we alternated two documentation pages at 2560 × 1440, with normal motion. A 14 × 14 theme indicator changes colour twice a second. It was the only rectangle excluded from the cross-run comparison. Each capture still had to settle across the whole screen. All remaining pixels matched. Across six paired runs, 48 switches per build, the pooled median barely changed, from 349 to 347 ms. The 95th percentile fell from 509 to 421 ms. The script uses inclusive percentiles. This effect depends on when a late change lands during the capture.
 
+### Memory while checking one element
+
+Run `python bench/switches.py out/site.json --together --region h2 --rounds 8` with a previous `CRUNCHER_BASELINE` and a heading on both pages. The [recorded run](region-live.jsonl) used the two documentation pages above. Both builds captured the same 1872 × 71 heading after checking the content, heading and active link. Region comparisons ignore no pixels, including when the full-screen test has a mask. All 128 crops matched the corresponding reference and each eight-image set contained 50,252 PNG bytes.
+
+![Worker peak, active session memory, time and CPU for heading captures](../assets/region-live.svg)
+
+The worker used to copy a full 2560 × 1440 export to check that heading. Keeping only the selected pixels lowered its peak resident memory from 178.6 to 123.8 MiB in the median. Each of eight pairs used less CPU and finished sooner. The median switch took 259 ms against 282 ms. Proportional memory across the whole session after the last switch went from 441.4 to 444.9 MiB and varied both ways. The browser still paints the full viewport.
+
 ## Settled capture results
 
 The [settled capture run](runtime.jsonl) rotated six configurations through six rounds. The dashboard and ten counter images matched the original alpha at every pixel. For a quiet page Cruncher compares two actual exports across two animation ticks. WebKit's display buffer can draw edges differently, so its presentation count only determines whether we also need an intermediate export.

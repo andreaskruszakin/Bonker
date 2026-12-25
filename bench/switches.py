@@ -8,11 +8,11 @@ import tempfile
 from pathlib import Path
 from statistics import mean, median, quantiles
 
-from compare import now, usage
+from compare import now, usage, worker_peak
 from PIL import Image, ImageChops
 
 
-def run(exe, config, root, cycles, reference, browser=None, *, together=False):
+def run(exe, config, root, cycles, reference, browser=None, *, together=False, region=None):
     width, height, scale = config["viewport"]
     if browser:
         options = {
@@ -58,6 +58,8 @@ def run(exe, config, root, cycles, reference, browser=None, *, together=False):
 
     files = []
     times = []
+    capture_options = {"region": region} if region else {}
+    crop_stats = {}
     try:
         ask()
         ask("wait", **config["ready"])
@@ -78,11 +80,19 @@ def run(exe, config, root, cycles, reference, browser=None, *, together=False):
                     for condition in step["wait"]:
                         ask("wait", **condition)
                 semantic.append(round(now() - start, 2))
-                ask("capture", path=str(path))
+                shot = ask("capture", path=str(path), **capture_options)
                 times.append(round(now() - start, 2))
-                files.append((i, path))
+                size = (
+                    (shot["width"], shot["height"]) if region else (width * scale, height * scale)
+                )
+                files.append((i, path, size))
         cpu = usage(proc.pid) - start_cpu
         memory = usage(proc.pid, True)
+        if region:
+            crop_stats = {
+                "worker_peak_rss_mib": worker_peak(proc.pid),
+                "crop_sizes": [size for _, _, size in files],
+            }
     finally:
         proc.stdin.close()
         try:
@@ -95,16 +105,16 @@ def run(exe, config, root, cycles, reference, browser=None, *, together=False):
         raise RuntimeError(f"{browser or 'Cruncher'} did not exit cleanly")
 
     changes = []
-    for i, path in files:
+    for i, path, size in files:
         with Image.open(path) as image:
-            if image.size != (width * scale, height * scale):
+            if image.size != size or (i in reference and reference[i].size != size):
                 raise ValueError("Unexpected capture dimensions")
             rgb = image.convert("RGB")
         diff = ImageChops.difference(reference.setdefault(i, rgb), rgb)
         bounds = diff.getbbox()
         if bounds:
             changes.append(bounds)
-        if "ignore" in config:
+        if not region and "ignore" in config:
             diff.paste((0, 0, 0), tuple(config["ignore"]))
         if diff.getbbox():
             raise ValueError(f"Unexpected change in step {i} at {diff.getbbox()}")
@@ -116,7 +126,8 @@ def run(exe, config, root, cycles, reference, browser=None, *, together=False):
         "median_ms": round(median(times), 2),
         "cpu_ms": cpu,
         "pss_mib": memory,
-        "png_bytes": sum(p.stat().st_size for _, p in files),
+        "png_bytes": sum(p.stat().st_size for _, p, _ in files),
+        **crop_stats,
         "changed_bounds": changes,
     }
 
@@ -128,11 +139,16 @@ if __name__ == "__main__":
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--together", action="store_true", help="require one consistent page state")
     parser.add_argument(
+        "--region", help="compare the visible part of a selector in two Cruncher builds"
+    )
+    parser.add_argument(
         "--browsers",
         action="store_true",
         help="include Playwright Chromium, tuned Chromium and WebKit",
     )
     args = parser.parse_args()
+    if args.region and args.browsers:
+        parser.error("Region checks support Cruncher only. Omit --browsers.")
     config = json.loads(args.config.read_text())
     if args.rounds < 1 or args.cycles < 2 or len(config["steps"]) < 2:
         parser.error("Set at least one round, two cycles and two steps")
@@ -162,6 +178,7 @@ if __name__ == "__main__":
                     references.get(label, reference),
                     label if label in browsers else None,
                     together=args.together,
+                    region=args.region,
                 )
                 latencies[label].extend(result["switch_ms"])
                 print(json.dumps({"build": label, "round": index, **result}), flush=True)

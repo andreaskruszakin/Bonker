@@ -260,6 +260,28 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(image.size, (100, 100))
             self.assertEqual(image.getcolors(), [(10000, (255, 0, 0))])
 
+    def test_clipped_region_matches_full_frame_while_neighbours_change(self):
+        self.html("""<style>
+          #tile{position:fixed;left:-13px;bottom:-17px;width:131px;height:83px;background:teal}
+          #tile::after{content:"";position:absolute;bottom:17px;right:0;width:1px;height:1px;background:red}
+          #changing{position:fixed;left:118px;top:0;bottom:0;width:1px}
+          </style><div id=tile></div><div id=changing></div>
+          <script>let i=0;function paint(){
+            document.querySelector('#changing').style.background = ++i%2 ? 'blue' : 'red'
+            requestAnimationFrame(paint)
+          }paint()</script>""")
+        first = self.page.changes(instant=True)
+        crop = self.root / "clipped.png"
+        self.page.capture(crop, region="#tile")
+        with (
+            Image.open(crop) as region,
+            Image.open(io.BytesIO(base64.b64decode(first["png"]))) as full,
+        ):
+            self.assertEqual(region.size, (236, 132))
+            self.assertEqual(region.getpixel((235, 131)), (255, 0, 0))
+            self.assertEqual(region.tobytes(), full.crop((0, 508, 236, 640)).tobytes())
+        self.assertEqual(self.page.changes(instant=True)["base"], first["frame"])
+
     def test_empty_document_can_paint_a_background(self):
         self.html("<style>html{background:#123456}</style>")
         path = self.root / "background.png"

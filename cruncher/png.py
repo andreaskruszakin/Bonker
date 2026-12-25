@@ -46,7 +46,7 @@ def _flat(pixels, width, height):
     return b"".join(parts)
 
 
-def encode(pixels, size, box):
+def encode(pixels, size, box, *, allow_flat=True):
     left, top, right, bottom = box
     if compress_rows is None:
         from PIL import Image
@@ -55,7 +55,7 @@ def encode(pixels, size, box):
         stream = io.BytesIO()
         image.crop(box).save(stream, format="PNG", compress_level=1)
         return stream.getvalue()
-    data = _flat(pixels, *size) if zlib_ng and box == (0, 0, *size) else None
+    data = _flat(pixels, *size) if allow_flat and zlib_ng and box == (0, 0, *size) else None
     if data is None:
         data = compress_rows(pixels, *size, *box)
     header = struct.pack(">IIBBBBB", right - left, bottom - top, 8, 2, 0, 0, 0)

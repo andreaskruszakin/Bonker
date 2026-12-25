@@ -153,6 +153,12 @@ Settled capture MUST sample the visible crop in device pixels after finite motio
 - **WHEN** the agent captures a 50 by 50 square in the panel at scale two
 - **THEN** the PNG contains the entire square at 100 by 100 pixels
 
+#### Scenario: An element crosses the viewport edge
+
+- **WHEN** an agent captures a partly visible element while an adjacent pixel column keeps changing
+- **THEN** the PNG matches the visible rectangle in a full screenshot, including the last in-bounds pixel
+- **AND** the crop leaves the previous incremental frame intact
+
 #### Scenario: A colour keeps changing inside the crop
 
 - **WHEN** the region fails to settle by the deadline

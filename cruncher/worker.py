@@ -51,16 +51,40 @@ class Browser:
             raise ValueError("Region outside viewport.")
         return bounds
 
-    def image(self, selector, instant, *, retain=False):
+    def sample(self, box, previous=None):
+        if box == (0, 0, *self.size):
+            return self.view.snapshot(previous=previous, retain=True)
+
+        # Copy only the selected rows while WebKit owns the full export.
+        # Adjacent animation must neither hold up the crop nor enter the PNG.
+        def crop(pixels):
+            left, top, right, bottom = box
+            stride = self.size[0] * 4
+            data = memoryview(pixels).cast("B")
+            row_bytes = (right - left) * 4
+            start = top * stride + left * 4
+            offsets = range(start, start + (bottom - top) * stride, stride)
+            # startswith compares a buffer at an offset without copying
+            # either row. A matching second capture needs no second crop.
+            if previous is not None and all(
+                previous.startswith(data[pos : pos + row_bytes], i * row_bytes)
+                for i, pos in enumerate(offsets)
+            ):
+                return previous
+            return b"".join(data[pos : pos + row_bytes] for pos in offsets)
+
+        return self.view.snapshot(encode=crop)
+
+    def image(self, selector, instant):
         if instant:
             if selector:
                 raise ValueError("Instant capture requires the full viewport.")
-            return self.view.snapshot(previous=self.previous, retain=retain), (0, 0, *self.size)
+            return self.view.snapshot(previous=self.previous, retain=True), (0, 0, *self.size)
 
         deadline = time.monotonic() + self.timeout
         box = self.region(selector, ready=True)
         view = self.view
-        last = view.snapshot(previous=None if selector else self.previous, retain=retain)
+        last = self.sample(box, None if selector else self.previous)
         initial = view.presentations
         ticks = 0
         stable = 0
@@ -71,7 +95,7 @@ class Browser:
                 if next_box != box:
                     box = next_box
                     stable = 0
-                    last = view.snapshot()
+                    last = self.sample(box)
                     ticks = 0
                     initial = view.presentations
                     continue
@@ -82,17 +106,8 @@ class Browser:
             # needs consecutive matches to rule out two-frame cycles.
             if ticks == 1 and initial == view.presentations:
                 continue
-            current = view.snapshot(previous=last, retain=retain)
+            current = self.sample(box, last)
             same = current == last
-            if selector and not same:
-                stride = self.size[0] * 4
-                x, y, right, bottom = box
-                a, b = current, last
-                same = all(
-                    a[j * stride + x * 4 : j * stride + right * 4]
-                    == b[j * stride + x * 4 : j * stride + right * 4]
-                    for j in range(y, bottom)
-                )
             last = current
             if same:
                 stable += 1
@@ -139,7 +154,7 @@ class Browser:
         if op in ("fill", "wait", "wait_all"):
             return self.js(op, **args)
         if op == "changes":
-            pixels, full = self.image(None, args.get("instant", False), retain=True)
+            pixels, full = self.image(None, args.get("instant", False))
             reset = args.get("reset", False) or self.previous is None
             if reset:
                 box = full
@@ -177,9 +192,9 @@ class Browser:
                 box = (0, 0, *self.size)
                 data = self.view.snapshot(encode=lambda raw: png.encode(raw, self.size, box))
             else:
-                # A moving crop still needs byte strings for row comparisons.
-                pixels, box = self.image(selector, instant, retain=not selector)
-                data = png.encode(pixels, self.size, box)
+                pixels, box = self.image(selector, instant)
+                size = box[2] - box[0], box[3] - box[1]
+                data = png.encode(pixels, size, (0, 0, *size), allow_flat=size == self.size)
             if op == "capture":
                 with media.output(args["path"], ".png") as tmp:
                     tmp.write_bytes(data)
