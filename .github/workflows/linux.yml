@@ -41,6 +41,7 @@ jobs:
           .venv/bin/cruncher doctor
           .venv/bin/python -c 'from cruncher import png; assert png.compress_rows and png.zlib_ng'
           .venv/bin/python -m unittest discover -s tests -v
+          .venv/bin/python -m unittest discover -s bench -v
           .venv/bin/cruncher test examples/checkout.html examples/checkout.json
       - name: Verify film transports produce the same decoded frames
         if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/')
@@ -63,6 +64,7 @@ jobs:
           export CRUNCHER_BASELINE="$PWD/out/original/bin/cruncher"
           export PATH="$PWD/.venv/bin:$PATH"
           python bench/layout.py
+          PYTHONPATH="$PWD/bench" python bench/stills.py
           python bench/compare.py 5 > out/measurements.jsonl
       - uses: actions/upload-artifact@v4
         if: env.COMPARE == 'true'
