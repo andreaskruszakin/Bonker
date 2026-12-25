@@ -52,3 +52,46 @@ the files holds, because a suite may count on it.
 
 Bonker uses the Chromium and WebKit builds that `npx playwright install` puts on the machine. They are
 patched, tested builds, and most people who try Bonker already have them.
+
+## The cache stays on while a test routes
+
+Playwright turns the browser's cache off as soon as one route exists, and Bonker did the same. A second
+visit then downloads everything again. With 60 scripts from a server that takes 25 ms to answer
+(`bench/routing.mjs`, Chromium, median of 12 visits):
+
+| Route | Playwright 1.63 | Bonker before | Bonker now |
+| --- | --- | --- | --- |
+| none | 89 ms | 72 ms | 50 ms |
+| `**/api/**` | 395 ms | 417 ms | 50 ms |
+| `**/*` | 454 ms | 333 ms | 99 ms |
+
+A route still has to see every request it matches, and Chromium has two caches. The one on disk sits
+behind interception, so a request answered from disk reaches the route first and can stay on. The page's
+own memory sits in front: a script, stylesheet, picture or font found there is never asked for again.
+So Bonker does three things:
+
+- The browser gets patterns made from the routes, and stops only the requests that fit one. A pattern may
+  cover more than the route, never less. A regular expression or a function becomes `*`.
+- A script, stylesheet, picture or font that a route let through or answered reaches the page with
+  `cache-control: no-store`, so it stays out of memory. `response.headers()` shows what the server sent.
+  Calls the page makes itself are left alone, because they always ask and the page may read that header.
+- Adding a route empties the memory, for files that were there before it.
+
+The cache still goes off in two cases where a file could slip past: a page with its own routes in a
+context that has had more than one page, since those can share memory, and after a routed file answered
+with a redirect. WebKit keeps the cache off while a route exists, because its protocol has no way to
+change an answer on the way in.
+
+## A browser somebody else started stays theirs
+
+`connectOverCDP` and `bonker open --attach` join a Chromium that is already open. Closing the result hangs
+up, and never ends the browser or a tab. A tab keeps its window size, its colours, its downloads folder and
+its dialogs until a test acts on it, where Playwright sets those on every tab when it connects. The agent
+commands open a tab of their own and close only that one. A tab that sleeps to save memory is left out
+until it wakes up, so one of those can't hold up the rest.
+
+## What is missing is a checked list
+
+`scripts/compare-playwright.mjs` reads Playwright's type files and writes `docs/PLAYWRIGHT.md`. A test
+fails when the list and the code disagree. Using something on the list throws one sentence that names it,
+because an option that is ignored without a word turns a test into one that proves less than it says.

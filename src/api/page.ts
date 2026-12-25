@@ -591,7 +591,7 @@ export class Page extends LocatorOwner implements PageHost {
   }
   /** @internal */ async _listenIn() { if (!this.bound) { this.bound = true; await this.driver.addBinding('__bonkerCall').catch(() => {}) } }
   async unroute(match: UrlMatch, handler?: RouteHandler) { for (const entry of [...this.routes]) if (String(entry.match) === String(match) && (!handler || entry.handler === handler)) this.routes.splice(this.routes.indexOf(entry), 1); await this._syncRouting() }
-  async unrouteAll({ behavior }: { behavior?: StopBehavior } = {}) { const ended = await stopRoutes(this.routes, behavior); await this._syncRouting(); await ended() }
+  async unrouteAll({ behavior }: { behavior?: StopBehavior } = {}) { const ended = await stopRoutes(this.routes, behavior); await ended(); await this._syncRouting() }
   /** Answers from a recording instead of the network, or makes that recording with `update`. */
   async routeFromHAR(path: string, options: RouteFromHar = {}) { await this._context._fromHar(path, options, this) }
   async bringToFront() { await this.driver.bringToFront() }

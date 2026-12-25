@@ -1,0 +1,146 @@
+// The small things a suite leans on once in a while, on Playwright and on Bonker.
+import { createServer, type Server } from 'node:http'
+import { readFile, writeFile } from 'node:fs/promises'
+import { expect, test } from '@playwright/test'
+
+let server: Server
+let base = ''
+let asked: { path: string; auth?: string }[] = []
+test.beforeAll(async () => {
+  server = createServer((request, response) => {
+    const { pathname } = new URL(request.url!, 'http://x')
+    asked.push({ path: pathname, auth: request.headers.authorization })
+    if (pathname === '/locked') {
+      const [user] = Buffer.from(request.headers.authorization?.split(' ')[1] ?? '', 'base64').toString().split(':')
+      if (user !== 'ada') { response.writeHead(401, { 'www-authenticate': 'Basic realm="x"', 'content-type': 'text/html' }); return void response.end('<h1>Locked</h1>') }
+    }
+    if (pathname === '/slow') return void setTimeout(() => response.end('slow'), 300)
+    if (pathname === '/endless') { response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename=big.bin' }); return void response.write('x'.repeat(5000)) }
+    response.writeHead(200, { 'content-type': 'text/html' })
+    response.end(`<title>${pathname}</title><h1>Hello</h1>`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+})
+test.beforeEach(() => { asked = [] })
+test.afterAll(() => { server.closeAllConnections(); server.close() })
+
+test('a login goes to its own origin, once the server asks', async ({ browser }) => {
+  const context = await browser.newContext({ httpCredentials: { username: 'ada', password: 'x', origin: base } })
+  const page = await context.newPage()
+  await page.goto(`${base}/locked`)
+  await expect(page.locator('h1')).toHaveText('Hello')
+  expect((await context.request.get(`${base}/locked`)).status()).toBe(200)
+  await context.close()
+  const other = await browser.newContext({ httpCredentials: { username: 'ada', password: 'x', origin: 'http://other.example' } })
+  const page2 = await other.newPage()
+  await page2.goto(`${base}/locked`)
+  await expect(page2.locator('h1')).toHaveText('Locked')
+  expect((await other.request.get(`${base}/locked`)).status()).toBe(401)
+  await other.close()
+})
+
+test('a login can be sent before anyone asks', async ({ playwright }) => {
+  const request = await playwright.request.newContext({ httpCredentials: { username: 'ada', password: 'x', send: 'always' } })
+  expect((await request.get(`${base}/open`)).status()).toBe(200)
+  expect(asked.at(-1)?.auth).toBe(`Basic ${Buffer.from('ada:x').toString('base64')}`)
+  await request.dispose()
+})
+
+test('a closed page gives the reason it was closed with', async ({ page }) => {
+  await page.goto(base)
+  const waiting = page.waitForEvent('popup').catch((error: Error) => error.message)
+  const reading = page.evaluate(() => new Promise(() => {})).catch((error: Error) => error.message)
+  await page.close({ reason: 'the shop shut' })
+  expect(await waiting).toContain('the shop shut')
+  expect(await reading).toContain('the shop shut')
+})
+
+test('what a page said can be read back', async ({ page }) => {
+  await page.goto(base)
+  await page.evaluate(() => { console.log('one'); console.warn('two'); setTimeout(() => { throw new Error('three') }) })
+  await expect.poll(async () => (await page.consoleMessages()).map((message) => message.text())).toEqual(['one', 'two'])
+  await expect.poll(async () => (await page.pageErrors()).map((error) => error.message)).toEqual(['three'])
+  expect((await page.requests()).map((request) => new URL(request.url()).pathname)).toContain('/')
+})
+
+test('storage can be read and written from the test', async ({ page }) => {
+  await page.goto(base)
+  await page.localStorage.setItem('plan', 'free')
+  expect(await page.evaluate(() => localStorage.getItem('plan'))).toBe('free')
+  expect(await page.localStorage.getItem('plan')).toBe('free')
+  expect(await page.localStorage.items()).toEqual([{ name: 'plan', value: 'free' }])
+  await page.localStorage.removeItem('plan')
+  await page.sessionStorage.setItem('step', '2')
+  await page.sessionStorage.clear()
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+})
+
+test('dropping the routes can wait for the ones at work', async ({ page }) => {
+  await page.goto(base)
+  let ended = false
+  await page.route('**/late', async (route) => { await new Promise((done) => setTimeout(done, 300)); ended = true; await route.fulfill({ body: 'late' }) })
+  const call = page.evaluate(() => fetch('/late').then((answer) => answer.text()))
+  await expect.poll(() => page.evaluate(() => 1)).toBe(1)
+  await page.waitForTimeout(100)
+  await page.unrouteAll({ behavior: 'wait' })
+  expect(ended).toBe(true)
+  expect(await call).toBe('late')
+})
+
+test('a function given to a context is there in its first page and in a popup', async ({ browser }) => {
+  const context = await browser.newContext()
+  const heard: string[] = []
+  await context.exposeFunction('tell', (text: string) => { heard.push(text); return text.length })
+  const page = await context.newPage()
+  await page.goto(base)
+  expect(await page.evaluate(() => (window as any).tell('page'))).toBe(4)
+  const [popup] = await Promise.all([page.waitForEvent('popup'), page.evaluate(() => { window.open('/popup') })])
+  await popup.waitForLoadState()
+  expect(await popup.evaluate(() => (window as any).tell('popup'))).toBe(5)
+  expect(heard).toEqual(['page', 'popup'])
+  await context.close()
+})
+
+test('files and data can be dropped on an element', async ({ page }, info) => {
+  await page.setContent('<div id="zone" style="width:200px;height:100px">Drop here</div><script>zone.ondragover = (e) => e.preventDefault(); zone.ondrop = async (e) => { e.preventDefault(); const [f] = e.dataTransfer.files; zone.textContent = f.name + ": " + await f.text() + ", " + e.dataTransfer.getData("text/plain") }</script>')
+  const path = info.outputPath('note.txt')
+  await writeFile(path, 'inside')
+  await page.locator('#zone').drop({ files: path, data: { 'text/plain': 'and words' } })
+  await expect(page.locator('#zone')).toHaveText('note.txt: inside, and words')
+})
+
+test('a download can be stopped', async ({ page }) => {
+  await page.goto(base)
+  const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => { location.href = '/endless' })])
+  await download.cancel()
+  expect(await download.failure()).toBe('canceled')
+})
+
+test('signed-in state goes to a file and comes back', async ({ browser }, info) => {
+  const path = info.outputPath('state.json')
+  const first = await browser.newContext()
+  await (await first.newPage()).goto(base)
+  await first.addCookies([{ name: 'who', value: 'ada', url: base }])
+  await first.storageState({ path })
+  await first.close()
+  expect(JSON.parse(await readFile(path, 'utf8')).cookies[0]).toMatchObject({ name: 'who', value: 'ada' })
+  const second = await browser.newContext({ storageState: path })
+  expect((await second.cookies(base)).map(({ value }) => value)).toEqual(['ada'])
+  await second.close()
+})
+
+test('Chromium answers a protocol session, for a page and for the browser', async ({ page, browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium has one')
+  const session = await page.context().newCDPSession(page)
+  await session.send('Runtime.enable')
+  const said = new Promise((resolve) => session.once('Runtime.consoleAPICalled', (event) => resolve(event.args[0].value)))
+  await page.evaluate(() => { console.log('hi') })
+  expect(await said).toBe('hi')
+  expect(page.context().pages()).toHaveLength(1)
+  await session.detach()
+  await expect(session.send('Runtime.enable')).rejects.toThrow()
+  const whole = await browser.newBrowserCDPSession()
+  expect((await whole.send('Browser.getVersion')).product).toContain(browser.version())
+  await whole.detach()
+})

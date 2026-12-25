@@ -244,7 +244,7 @@ export class BrowserContext implements ContextHost {
     await Promise.all(this.pages().map(async (page) => { await page._listenIn(); await page._syncScripts() }))
   }
   async unroute(match: UrlMatch, handler?: RouteHandler) { for (const entry of [...this._routes]) if (String(entry.match) === String(match) && (!handler || entry.handler === handler)) this._routes.splice(this._routes.indexOf(entry), 1); await this.syncRoutes() }
-  async unrouteAll({ behavior }: { behavior?: StopBehavior } = {}) { const ended = await stopRoutes(this._routes, behavior); await this.syncRoutes(); await ended() }
+  async unrouteAll({ behavior }: { behavior?: StopBehavior } = {}) { const ended = await stopRoutes(this._routes, behavior); await ended(); await this.syncRoutes() }
   async cookies(urls?: string | string[]): Promise<Cookie[]> {
     const all = await this._driver.cookies()
     if (!urls) return all

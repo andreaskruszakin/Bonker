@@ -78,6 +78,8 @@ export class ChromiumBrowser implements BrowserDriver {
   }
 
   private attached({ sessionId, targetInfo, waitingForDebugger }: Json) {
+    // A second session with something we already have was asked for, through `session()`.
+    if (targetInfo.type === 'browser' || this.pages.has(targetInfo.targetId)) return
     const session = new Session(this.pipe, sessionId)
     this.sessions.set(sessionId, session)
     const context = this.contexts.get(targetInfo.browserContextId) ?? (this.own && (this.ownId ?? targetInfo.browserContextId) === targetInfo.browserContextId ? this.own : undefined)
@@ -196,8 +198,8 @@ class ChromiumContext implements ContextDriver {
   }
 }
 
-/** What a page keeps in memory and hands out again without asking. */
-const remembered = new Set(['script', 'stylesheet', 'image', 'font', 'xhr', 'fetch', 'other', 'preflight', 'manifest', 'texttrack', 'prefetch'])
+/** What a page keeps in memory and hands out again without asking. Its own calls (fetch, XHR) always ask, and may read the header we would change. */
+const remembered = new Set(['script', 'stylesheet', 'image', 'font', 'texttrack', 'manifest', 'prefetch', 'other'])
 const abortReasons: Record<string, string> = {
   aborted: 'Aborted', accessdenied: 'AccessDenied', addressunreachable: 'AddressUnreachable', blockedbyclient: 'BlockedByClient', blockedbyresponse: 'BlockedByResponse',
   connectionaborted: 'ConnectionAborted', connectionclosed: 'ConnectionClosed', connectionfailed: 'ConnectionFailed', connectionrefused: 'ConnectionRefused',
