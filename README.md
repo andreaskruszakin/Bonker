@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.1-18191b?style=flat-square&labelColor=26282d" alt="Version 0.2.1">
+  <img src="https://img.shields.io/badge/version-0.2.2-18191b?style=flat-square&labelColor=26282d" alt="Version 0.2.2">
   <img src="https://img.shields.io/badge/engines-Chromium%20and%20WebKit-18191b?style=flat-square&labelColor=26282d" alt="Chromium and WebKit">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -35,7 +35,7 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.2.1/bonker-browser-0.2.1.tgz
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.2.2/bonker-browser-0.2.2.tgz
 npx playwright install chromium webkit
 npx bonker doctor
 ```

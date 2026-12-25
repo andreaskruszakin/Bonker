@@ -44,6 +44,8 @@ export function settings(flags: Flags, cwd: string) {
     code.push(`...devices[${js(device)}]`)
   }
   if (typeof flags.size === 'string') { use.viewport = size(flags.size); code.push(`viewport: { width: ${use.viewport.width}, height: ${use.viewport.height} }`) }
+  // A picture is looked at on a sharp screen. The saved test leaves this out, since it changes no check.
+  use.deviceScaleFactor ??= 2
   if (typeof flags.scale === 'string') { use.deviceScaleFactor = Number(flags.scale); code.push(`deviceScaleFactor: ${use.deviceScaleFactor}`) }
   if (flags.dark) { use.colorScheme = 'dark'; code.push("colorScheme: 'dark'") }
   if (flags['reduced-motion']) { use.reducedMotion = 'reduce'; code.push("contextOptions: { reducedMotion: 'reduce' }") }
@@ -209,7 +211,7 @@ export class Session {
           const count = await seen.count().catch(() => 0)
           if (count === 1) return seen
           if (count > 1) {
-            const refs = await Promise.all((await seen.all()).slice(0, 6).map(async (one) => `${await this.refOf(one)} ${JSON.stringify((await one.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 60))}`))
+            const refs = await Promise.all((await seen.all()).slice(0, 6).map(async (one) => `${await this.refOf(one)} ${(await one.ariaSnapshot().catch(() => '')).split('\n')[0]!.replace(/^- /, '').slice(0, 90)}`))
             throw new Error(`"${target}" fits ${count} things on the page. Use one of these refs:\n${refs.map((one) => `  ${one}`).join('\n')}`)
           }
         }

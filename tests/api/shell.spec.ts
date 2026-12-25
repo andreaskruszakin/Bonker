@@ -53,6 +53,7 @@ test('a click that scrolls says where to, and the picture waits for it', async (
     expect((await bonker('click', 'Go to prices')).text).toMatch(/the page scrolled \d{4} px down, to "Prices"/)
     await bonker('shot', 'end.png', '--live')
     const { data, width } = decodePng(await readFile(info.outputPath('end.png')))
+    expect(width).toBe(2880)
     const at = (400 * width + 400) * 4
     expect([...data.slice(at, at + 3)]).toEqual([0, 170, 0])
   } finally { await bonker('close') }
