@@ -5,6 +5,64 @@ from pathlib import Path
 from statistics import median
 
 NAMES = {"png": "PNG pipe", "raw": "Raw pipe", "socket": "Unix stream", "hidden": "Hidden view"}
+DRIVERS = {
+    "hidden": "Cruncher, hidden",
+    "socket": "Cruncher, visible",
+    "chromium-fast": "Tuned Chromium",
+    "chromium": "Chromium",
+    "webkit": "Playwright WebKit",
+}
+
+
+def browser_chart():
+    samples = [
+        json.loads(line) for line in Path("bench/browser-film.jsonl").read_text().splitlines()
+    ]
+    runs = {s["path"]: s for s in samples}
+    if len(samples) != len(DRIVERS) or runs.keys() != DRIVERS.keys():
+        raise ValueError("Expected one scored film per browser path")
+    for s in samples:
+        quality = s["quality"]
+        if (s["width"], s["height"], s["fps"], s["frames"]) != (3840, 2160, 60, 480):
+            raise ValueError("Expected full 4K 60 fps movies")
+        if quality["frames"] != s["frames"] or quality["bytes"] != s["bytes"]:
+            raise ValueError("Scored film differs from timed film")
+        if not all(0.95 <= quality[key]["minimum"] <= 1 for key in ("rgb", "yuv420p")):
+            raise ValueError("A frame failed the similarity threshold")
+    if runs["hidden"]["decoded_sha256"] != runs["socket"]["decoded_sha256"]:
+        raise ValueError("Cruncher presentation changed the decoded movie")
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 545" role="img" aria-label="4K film via Cruncher and Playwright">',
+        '<rect width="880" height="545" fill="#fafafa" rx="18"/>',
+        '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
+        '<text x="24" y="40" font-size="22" font-weight="600">Eight seconds of 4K film at 60 fps</text>',
+    ]
+    for i, (key, label, divisor, unit) in enumerate(
+        [
+            ("elapsed_ms", "Elapsed time", 1000, "s"),
+            ("cpu_ms", "Process CPU", 1000, "s"),
+            ("sampled_max_pss_mib", "Highest memory sample", 1024, "GiB"),
+            ("bytes", "H.264 file size", 1e6, "MB"),
+        ]
+    ):
+        x, y = 24 + (i % 2) * 435, 82 + (i // 2) * 220
+        parts.append(f'<text x="{x}" y="{y}" font-size="18" font-weight="600">{label}</text>')
+        peak = max(r[key] for r in samples)
+        for name, title in DRIVERS.items():
+            y += 33
+            color = {"hidden": "#1859de", "socket": "#8cabef"}.get(name, "#b9bdc6")
+            value = runs[name][key]
+            parts.append(f'<text x="{x}" y="{y}">{title}</text>')
+            parts.append(
+                f'<rect x="{x + 165}" y="{y - 12}" width="{145 * value / peak:.1f}" height="12" rx="3" fill="{color}"/>'
+            )
+            parts.append(
+                f'<text x="{x + 397}" y="{y}" text-anchor="end">{value / divisor:.2f} {unit}</text>'
+            )
+    parts.append(
+        '<text x="24" y="521">One run per path. Playwright WebKit also copied source PNGs for verification during its run.</text>'
+    )
+    return "\n".join([*parts, "</g></svg>", ""])
 
 
 def measurements(height):
@@ -64,3 +122,4 @@ def chart():
 
 if __name__ == "__main__":
     Path("assets/film.svg").write_text(chart())
+    Path("assets/browser-film.svg").write_text(browser_chart())

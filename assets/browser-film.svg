@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 545" role="img" aria-label="4K film via Cruncher and Playwright">
+<rect width="880" height="545" fill="#fafafa" rx="18"/>
+<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">
+<text x="24" y="40" font-size="22" font-weight="600">Eight seconds of 4K film at 60 fps</text>
+<text x="24" y="82" font-size="18" font-weight="600">Elapsed time</text>
+<text x="24" y="115">Cruncher, hidden</text>
+<rect x="189" y="103" width="29.8" height="12" rx="3" fill="#1859de"/>
+<text x="421" y="115" text-anchor="end">39.79 s</text>
+<text x="24" y="148">Cruncher, visible</text>
+<rect x="189" y="136" width="37.5" height="12" rx="3" fill="#8cabef"/>
+<text x="421" y="148" text-anchor="end">50.08 s</text>
+<text x="24" y="181">Tuned Chromium</text>
+<rect x="189" y="169" width="44.4" height="12" rx="3" fill="#b9bdc6"/>
+<text x="421" y="181" text-anchor="end">59.29 s</text>
+<text x="24" y="214">Chromium</text>
+<rect x="189" y="202" width="69.7" height="12" rx="3" fill="#b9bdc6"/>
+<text x="421" y="214" text-anchor="end">92.98 s</text>
+<text x="24" y="247">Playwright WebKit</text>
+<rect x="189" y="235" width="145.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="421" y="247" text-anchor="end">193.56 s</text>
+<text x="459" y="82" font-size="18" font-weight="600">Process CPU</text>
+<text x="459" y="115">Cruncher, hidden</text>
+<rect x="624" y="103" width="20.3" height="12" rx="3" fill="#1859de"/>
+<text x="856" y="115" text-anchor="end">84.63 s</text>
+<text x="459" y="148">Cruncher, visible</text>
+<rect x="624" y="136" width="35.8" height="12" rx="3" fill="#8cabef"/>
+<text x="856" y="148" text-anchor="end">148.84 s</text>
+<text x="459" y="181">Tuned Chromium</text>
+<rect x="624" y="169" width="38.4" height="12" rx="3" fill="#b9bdc6"/>
+<text x="856" y="181" text-anchor="end">159.96 s</text>
+<text x="459" y="214">Chromium</text>
+<rect x="624" y="202" width="45.6" height="12" rx="3" fill="#b9bdc6"/>
+<text x="856" y="214" text-anchor="end">189.66 s</text>
+<text x="459" y="247">Playwright WebKit</text>
+<rect x="624" y="235" width="145.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="856" y="247" text-anchor="end">603.51 s</text>
+<text x="24" y="302" font-size="18" font-weight="600">Highest memory sample</text>
+<text x="24" y="335">Cruncher, hidden</text>
+<rect x="189" y="323" width="97.3" height="12" rx="3" fill="#1859de"/>
+<text x="421" y="335" text-anchor="end">1.42 GiB</text>
+<text x="24" y="368">Cruncher, visible</text>
+<rect x="189" y="356" width="104.3" height="12" rx="3" fill="#8cabef"/>
+<text x="421" y="368" text-anchor="end">1.52 GiB</text>
+<text x="24" y="401">Tuned Chromium</text>
+<rect x="189" y="389" width="117.6" height="12" rx="3" fill="#b9bdc6"/>
+<text x="421" y="401" text-anchor="end">1.71 GiB</text>
+<text x="24" y="434">Chromium</text>
+<rect x="189" y="422" width="117.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="421" y="434" text-anchor="end">1.71 GiB</text>
+<text x="24" y="467">Playwright WebKit</text>
+<rect x="189" y="455" width="145.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="421" y="467" text-anchor="end">2.11 GiB</text>
+<text x="459" y="302" font-size="18" font-weight="600">H.264 file size</text>
+<text x="459" y="335">Cruncher, hidden</text>
+<rect x="624" y="323" width="141.4" height="12" rx="3" fill="#1859de"/>
+<text x="856" y="335" text-anchor="end">2.90 MB</text>
+<text x="459" y="368">Cruncher, visible</text>
+<rect x="624" y="356" width="141.4" height="12" rx="3" fill="#8cabef"/>
+<text x="856" y="368" text-anchor="end">2.90 MB</text>
+<text x="459" y="401">Tuned Chromium</text>
+<rect x="624" y="389" width="145.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="856" y="401" text-anchor="end">2.98 MB</text>
+<text x="459" y="434">Chromium</text>
+<rect x="624" y="422" width="145.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="856" y="434" text-anchor="end">2.98 MB</text>
+<text x="459" y="467">Playwright WebKit</text>
+<rect x="624" y="455" width="141.4" height="12" rx="3" fill="#b9bdc6"/>
+<text x="856" y="467" text-anchor="end">2.90 MB</text>
+<text x="24" y="521">One run per path. Playwright WebKit also copied source PNGs for verification during its run.</text>
+</g></svg>

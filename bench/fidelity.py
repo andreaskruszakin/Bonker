@@ -71,13 +71,32 @@ def scores(path):
     }
 
 
-def measure(master):
+def visible_reference(command):
+    view = View(1920, 1080, 2, 30)
+    try:
+        view.open(Path("film/index.html").resolve().as_uri())
+        with encoder_input(command, 30) as send:
+            for index in range(FRAMES):
+                view.evaluate(
+                    f"await window.render({index}/{FPS}); await document.fonts.ready; return 'ready'"
+                )
+                view.snapshot(write=send)
+    finally:
+        view.close()
+
+
+def measure(master, *, png_reference=None):
     check_timing(master)
+    source = (
+        ["-f", "image2pipe", "-c:v", "png"]
+        if png_reference
+        else ["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", "3840x2160"]
+    )
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
         rgb = Path(folder) / "rgb.log"
         yuv = Path(folder) / "yuv.log"
         filters = (
-            "[0:v]split[decoded][decoded_rgb];[1:v]split[source][source_rgb];"
+            "[0:v]split[decoded][decoded_rgb];[1:v]format=bgra,split[source][source_rgb];"
             "[source]scale=out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p[ref];"
             f"[decoded][ref]ssim=stats_file={yuv}:shortest=1:repeatlast=0[yuv_score];"
             "[decoded_rgb]format=gbrp[video];[source_rgb]format=gbrp[original];"
@@ -92,12 +111,7 @@ def measure(master):
             "3",
             "-i",
             str(master),
-            "-f",
-            "rawvideo",
-            "-pixel_format",
-            "bgra",
-            "-video_size",
-            "3840x2160",
+            *source,
             "-framerate",
             str(FPS),
             "-i",
@@ -114,17 +128,7 @@ def measure(master):
             "null",
             "-",
         ]
-        view = View(1920, 1080, 2, 30)
-        try:
-            view.open(Path("film/index.html").resolve().as_uri())
-            with encoder_input(command, 30) as send:
-                for index in range(FRAMES):
-                    view.evaluate(
-                        f"await window.render({index}/{FPS}); await document.fonts.ready; return 'ready'"
-                    )
-                    view.snapshot(write=send)
-        finally:
-            view.close()
+        (png_reference or visible_reference)(command)
         return {
             "frames": FRAMES,
             "fps": FPS,

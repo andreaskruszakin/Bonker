@@ -42,7 +42,7 @@ Tuned Chromium finished a switch 15 ms sooner in the median. Cruncher used 33% l
 - [Tool discovery](../bench/README.md#agent-startup-and-release) needs no WebKit worker. The first page action pays startup. Use `park` for a short pause, `release` when the job is over.
 - [Layout](../bench/README.md#layout-accuracy) matched 110 boxes in both reference browsers on the measured Linux setup. Daniel White's Linux Scene also passed the one-pixel tolerance and used far less memory on its dashboard. [Compare the checkout](../bench/README.md#screenshot-fidelity) before choosing a renderer. In the tested revision Scene omitted the name field.
 - [Patches](../bench/README.md#ten-pictures-with-less-data) help when only a small area changes. A whole-screen transition can still need a whole image.
-- [Timed films](../bench/README.md#production-film) can save CPU if the page renders correctly while hidden. The visible stream did not win every run. A [frame-by-frame quality check](../bench/README.md#check-the-master-against-the-source) compares all 480 movie frames with a visible render.
+- [Timed films](../bench/README.md#production-film) can save CPU if the page renders correctly while hidden. The visible stream did not win every transport run. In a [direct Playwright comparison](../bench/README.md#the-same-film-through-playwright), visible Cruncher took 50 seconds and tuned Chromium took 59 seconds. All five recording paths passed the quality check on every frame. The Playwright WebKit run included an extra copy to verify its input.
 
 ## Limits
 

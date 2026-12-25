@@ -263,6 +263,37 @@ All four 4K runs matched the 480 decoded frames of the master in `exports/`. The
 
 ![Four FFmpeg paths for a complete 480-frame scene at both resolutions](../assets/film.svg)
 
+## The same film through Playwright
+
+The transport test above keeps WebKit fixed. This [five-path run](browser-film.jsonl) changes the browser too. Install the browser dependencies above, Inter, Git LFS and FFmpeg with libx264. From the repository root:
+
+```sh
+FILM_SCALE=2 FILM_FPS=60 FILM_FRAMES=480 python bench/browser_film.py > out/browser-film.jsonl
+```
+
+Every path loads the same local scene at 1920 × 1080 CSS pixels and 2× scale. The timer starts after page load, before starting FFmpeg, and ends on encoder exit. Each frame awaits `window.render(index / 60)` and the fonts. The encoder uses H.264 High, CRF 14, four threads, veryfast, BT.709 and 4:2:0. The highest memory sample covers the worker and its children at the first frame, every sixteenth frame and the last frame. It can miss shorter spikes.
+
+The two Cruncher paths send raw BGRA frames. Both must reproduce the Git LFS master byte for byte. Only a scene that opts in can pause presentation. The Playwright drivers send PNGs straight from Node into the encoder pipe. Chromium and WebKit use `page.screenshot()`. Tuned Chromium uses the same fast DevTools capture and flags as the dashboard test. The timed Playwright paths also hash each PNG and acknowledge each frame over a local pipe.
+
+After timing, FFprobe checks the movie and all 480 timestamps. FFmpeg decodes every frame. Both Chromium runs use fresh browser renders as references. Each PNG must match the hash from the timed run at that position. Cruncher uses the visible source check below. Every RGB and YUV score must reach 0.95. Each score measures compression against that browser's own rendering. Different browsers can draw different text and still score well.
+
+The first Playwright WebKit replay failed the PNG hash check. We discarded that score and reran WebKit with `FILM_PATHS=webkit`. FFmpeg copied its original PNG packets to temporary files while encoding. The scorer checks each packet against the driver's hash before using it. The WebKit timing includes that extra write. An independent replay tests reproducibility separately. `replay_differences` maps zero-based frame numbers to changed RGBA bounds, or `null` if only the file bytes differed.
+
+![Measured render time, process CPU, memory samples and movie size for five paths](../assets/browser-film.svg)
+
+For this scene, hidden Cruncher used 33% less time, 47% less CPU and 17% less sampled memory than tuned Chromium. With the preview visible, those differences shrank to 16%, 7% and 11%. These are individual runs on a shared host, in the order shown. We measured the driver, PNG or raw transport and encoder together.
+
+| Renderer | Lowest RGB SSIM | Mean RGB SSIM | Lowest YUV SSIM | Bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Cruncher, both modes | 0.997358 | 0.998756 | 0.999388 | 2,902,886 |
+| Tuned Chromium | 0.997288 | 0.998782 | 0.999142 | 2,977,467 |
+| Chromium | 0.997287 | 0.998784 | 0.999142 | 2,977,316 |
+| Playwright WebKit | 0.997358 | 0.998756 | 0.999388 | 2,902,886 |
+
+The second WebKit replay matched every source PNG. The first mismatch remains unexplained. Playwright WebKit and both Cruncher paths produced the same decoded frame sequence. Chromium produced different pixels, with a slightly higher mean RGB score against its own source. All five passed all 480 timestamps and both quality thresholds.
+
+There are 470 distinct decoded pictures in the WebKit movies. All ten repeats fall within the logo hold at zero-based frames 421 through 433. We compared the original WebKit pixels at each repeat with the first source image in its group. At most 1,382 of 8,294,400 pixels differed, by up to 12 channel levels. H.264 compressed those small changes away. Keep the original PNGs for exact visual comparisons.
+
 ## Check the master against the source
 
 Run `python bench/fidelity.py` from the repository root with the pinned WebKit runtime, Inter, FFmpeg, FFprobe and the Git LFS master present. It checks all 480 presentation timestamps, the eight-second duration, resolution, H.264 profile and colour metadata. A fresh, visible WebKit view draws the original scene at each timestamp. FFmpeg compares that frame with the decoded master twice:

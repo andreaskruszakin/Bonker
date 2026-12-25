@@ -21,13 +21,13 @@ FRAMES, FPS = int(os.getenv("FILM_FRAMES", "48")), int(os.getenv("FILM_FPS", "6"
 PATHS = ("png", "raw", "socket", "hidden")
 
 
-def pipe_frames(view, output, kind, progress):
+def pipe_command(output, kind):
     source = (
         ["-f", "image2pipe", "-c:v", "png"]
         if kind == "png"
         else ["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", f"{WIDTH}x{HEIGHT}"]
     )
-    args = [
+    return [
         "ffmpeg",
         "-v",
         "error",
@@ -63,7 +63,10 @@ def pipe_frames(view, output, kind, progress):
         "+faststart",
         output,
     ]
-    with sp.Popen(args, stdin=sp.PIPE) as encoder:
+
+
+def pipe_frames(view, output, kind, progress):
+    with sp.Popen(pipe_command(output, kind), stdin=sp.PIPE) as encoder:
         for index in range(FRAMES):
             view.evaluate(
                 f"await window.render({index}/{FPS}); await document.fonts.ready; return 'ok'"
@@ -112,12 +115,13 @@ def cpu():
     return 1000 * (usage.ru_utime + usage.ru_stime)
 
 
-def measure(kind, trial, folder):
+def measure(kind, trial, folder, *, driver=None):
     path = Path(folder) / f"{kind}.mp4"
-    command = [sys.executable, __file__, kind, path]
+    command = [sys.executable, driver or __file__, kind, path]
     samples = []
     result = None
-    with sp.Popen(command, env=environment(), stdout=sp.PIPE, text=True) as job:
+    env = None if driver else environment()
+    with sp.Popen(command, env=env, stdout=sp.PIPE, text=True) as job:
         for line in job.stdout:
             if line.strip() == "sample":
                 samples.append(usage(job.pid, memory=True))
