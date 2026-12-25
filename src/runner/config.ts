@@ -2,18 +2,19 @@ import { existsSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import table from '../api/missing.json'
 import type { FixtureTable } from './suite.ts'
 
 type Match = string | RegExp | (string | RegExp)[]
-export type ExpectConfig = { timeout?: number; toPass?: { timeout?: number; intervals?: number[] }; poll?: { timeout?: number; intervals?: number[] }; toHaveScreenshot?: Record<string, unknown>; toMatchSnapshot?: Record<string, unknown> }
+export type ExpectConfig = { /** @internal */ ignoreSnapshots?: boolean; timeout?: number; toPass?: { timeout?: number; intervals?: number[] }; poll?: { timeout?: number; intervals?: number[] }; toHaveScreenshot?: Record<string, unknown>; toMatchSnapshot?: Record<string, unknown> }
 export type WebServer = { command: string; url?: string; port?: number; cwd?: string; env?: Record<string, string | undefined>; reuseExistingServer?: boolean; timeout?: number; stdout?: 'pipe' | 'ignore'; stderr?: 'pipe' | 'ignore'; ignoreHTTPSErrors?: boolean; name?: string; gracefulShutdown?: { signal: 'SIGINT' | 'SIGTERM'; timeout: number } }
 export type ProjectConfig = {
   name?: string; testDir?: string; testMatch?: Match; testIgnore?: Match; use?: FixtureTable; timeout?: number; retries?: number; repeatEach?: number; fullyParallel?: boolean; workers?: number; grep?: RegExp | RegExp[]; grepInvert?: RegExp | RegExp[]
-  outputDir?: string; snapshotDir?: string; snapshotPathTemplate?: string; expect?: ExpectConfig; dependencies?: string[]; teardown?: string; metadata?: unknown
+  outputDir?: string; snapshotDir?: string; snapshotPathTemplate?: string; expect?: ExpectConfig; dependencies?: string[]; teardown?: string; metadata?: unknown; ignoreSnapshots?: boolean
 }
 export type Config = Omit<ProjectConfig, 'dependencies' | 'teardown' | 'workers' | 'name'> & {
   name?: string; projects?: ProjectConfig[]; workers?: number | string; reporter?: string | (string | [string, any?])[]; webServer?: WebServer | WebServer[]; globalSetup?: string | string[]; globalTeardown?: string | string[]; globalTimeout?: number
-  forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; preserveOutput?: string; shard?: { current: number; total: number } | null; tag?: string | string[]
+  forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; shard?: { current: number; total: number } | null
 }
 export type FullProject = Required<Pick<ProjectConfig, 'name' | 'testDir' | 'use' | 'timeout' | 'retries' | 'repeatEach' | 'outputDir' | 'snapshotDir' | 'dependencies'>> & Pick<ProjectConfig, 'testMatch' | 'testIgnore' | 'grep' | 'grepInvert' | 'expect' | 'snapshotPathTemplate' | 'fullyParallel' | 'teardown' | 'metadata' | 'workers'>
 export type FullConfig = {
@@ -35,10 +36,20 @@ export function findConfig(folder: string, given?: string): string | undefined {
   if (given) { const path = resolve(folder, given); if (!existsSync(path)) throw new Error(`${path} does not exist`); return path }
   for (const name of ['bonker.config', 'playwright.config']) for (const extension of ['.ts', '.js', '.mts', '.mjs', '.cts', '.cjs']) { const path = join(folder, name + extension); if (existsSync(path)) return path }
 }
+/** The settings in a config that nothing reads, one line for each, so nobody waits for an effect. */
+export function unread(raw: Config): string[] {
+  const asks = (value: unknown) => value !== undefined && value !== null && value !== false
+  const lacks = (bag: object, type: 'TestConfig' | 'TestProject') => table[type].properties.filter((name) => asks((bag as Record<string, unknown>)[name]))
+  const names = new Set([...lacks(raw, 'TestConfig'), ...list(raw.projects).flatMap((project) => lacks(project, 'TestProject'))])
+  if (list(raw.webServer).some((server) => 'wait' in server)) throw new Error('The config waits for a line of the web server\'s output (webServer.wait), which Bonker cannot do yet. Give it a url or a port')
+  return [...names].map((name) => `The config sets ${name}, which Bonker does not have yet, so it changes nothing.`)
+}
 const readers: Record<string, [string, any?]> = {}
 export async function loadConfig(file: string | undefined, folder: string, overrides: Overrides): Promise<FullConfig> {
   let raw: Config = {}
   if (file) { const loaded = await import(pathToFileURL(file).href); raw = loaded.default?.default ?? loaded.default ?? {} }
+  // The worker processes read the same file, and once is enough.
+  if (!process.send) for (const line of unread(raw)) process.stderr.write(`${line}\n`)
   const root = file ? dirname(file) : folder
   const at = (path: string | undefined, from: string) => (path === undefined ? undefined : isAbsolute(path) ? path : resolve(from, path))
   const testDir = at(raw.testDir, root) ?? root
@@ -50,7 +61,7 @@ export async function loadConfig(file: string | undefined, folder: string, overr
     return {
       name: project.name ?? '', testDir: dir, testMatch: project.testMatch ?? raw.testMatch, testIgnore: project.testIgnore ?? raw.testIgnore, use: { ...raw.use, ...project.use, ...(overrides.headed && { headless: false }) }, timeout: overrides.timeout ?? project.timeout ?? raw.timeout ?? 30_000,
       retries: overrides.retries ?? project.retries ?? raw.retries ?? 0, repeatEach: overrides.repeatEach ?? project.repeatEach ?? raw.repeatEach ?? 1, outputDir: at(overrides.outputDir, folder) ?? at(project.outputDir, root) ?? outputDir, snapshotDir: at(project.snapshotDir, root) ?? at(raw.snapshotDir, root) ?? dir,
-      snapshotPathTemplate: project.snapshotPathTemplate ?? raw.snapshotPathTemplate, dependencies: project.dependencies ?? [], teardown: project.teardown, grep: project.grep ?? raw.grep, grepInvert: project.grepInvert ?? raw.grepInvert, expect: { ...raw.expect, ...project.expect },
+      snapshotPathTemplate: project.snapshotPathTemplate ?? raw.snapshotPathTemplate, dependencies: project.dependencies ?? [], teardown: project.teardown, grep: project.grep ?? raw.grep, grepInvert: project.grepInvert ?? raw.grepInvert, expect: { ...raw.expect, ...project.expect, ...((project.ignoreSnapshots ?? raw.ignoreSnapshots) && { ignoreSnapshots: true }) },
       fullyParallel: overrides.fullyParallel ?? project.fullyParallel ?? raw.fullyParallel, metadata: project.metadata, workers: project.workers,
     }
   })

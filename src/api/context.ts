@@ -2,21 +2,26 @@ import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promi
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { ContextDriver, ContextHost, Cookie, Emulation, PageDriver, PageHost, Size } from '../engine/driver.ts'
+import type { ContextDriver, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size } from '../engine/driver.ts'
 import type { LaunchOptions } from '../engine/launch.ts'
-import { Emitter, deadline, resolveUrl, type UrlMatch } from './util.ts'
-import { APIRequestContext, type RouteEntry, type RouteHandler } from './network.ts'
+import { Emitter, deadline, resolveUrl, type EventOptions, type UrlMatch } from './util.ts'
+import { APIRequestContext, logins, routeEntry, stopRoutes, type RouteEntry, type RouteHandler, type StopBehavior } from './network.ts'
+import { CDPSession } from './cdp.ts'
+import { HarPlayer, HarRecorder, type RecordHar, type RouteFromHar } from './har.ts'
+import { gapsOf, refuse } from './refuse.ts'
 import { Clock } from './clock.ts'
 import { initScript, Page } from './page.ts'
+import type { Frame } from './frame.ts'
 import type { Browser } from './browser.ts'
+import { socketScript, type SocketEntry } from './sockets.ts'
 import { Video } from './video.ts'
 
 export type StorageState = { cookies: Cookie[]; origins: { origin: string; localStorage: { name: string; value: string }[] }[] }
 export type ContextOptions = {
   acceptDownloads?: boolean; baseURL?: string; bypassCSP?: boolean; colorScheme?: Emulation['colorScheme']; contrast?: Emulation['contrast']; deviceScaleFactor?: number; extraHTTPHeaders?: Record<string, string>; forcedColors?: Emulation['forcedColors']
-  geolocation?: { latitude: number; longitude: number; accuracy?: number }; hasTouch?: boolean; httpCredentials?: { username: string; password: string }; ignoreHTTPSErrors?: boolean; isMobile?: boolean; javaScriptEnabled?: boolean; locale?: string
+  geolocation?: { latitude: number; longitude: number; accuracy?: number }; hasTouch?: boolean; httpCredentials?: Login | Login[]; ignoreHTTPSErrors?: boolean; isMobile?: boolean; javaScriptEnabled?: boolean; locale?: string
   offline?: boolean; permissions?: string[]; proxy?: LaunchOptions['proxy']; recordVideo?: { dir: string; size?: Size }; reducedMotion?: Emulation['reducedMotion']; screen?: Size; serviceWorkers?: 'allow' | 'block'; storageState?: string | StorageState
-  strictSelectors?: boolean; timezoneId?: string; userAgent?: string; viewport?: Size | null; recordHar?: unknown; defaultBrowserType?: string; clientCertificates?: unknown
+  strictSelectors?: boolean; timezoneId?: string; userAgent?: string; viewport?: Size | null; recordHar?: RecordHar; defaultBrowserType?: string
 }
 
 export class Download {
@@ -25,7 +30,7 @@ export class Download {
   /** @internal */ _name = ''
   /** @internal */ readonly _named: Promise<void>
   /** @internal */ _setName!: () => void
-  /** @internal */ constructor(private readonly _page: Page, private readonly _url: string, private readonly file: string) {
+  /** @internal */ constructor(private readonly _page: Page, private readonly _url: string, /** @internal */ public _file: string, /** @internal */ private readonly _stop: () => Promise<void>) {
     this.ended = new Promise((resolve) => { this._end = resolve })
     this._named = new Promise((resolve) => { this._setName = resolve })
   }
@@ -33,19 +38,26 @@ export class Download {
   url() { return this._url }
   suggestedFilename() { return this._name }
   async failure() { return (await this.ended) ?? null }
-  async path() { const error = await this.ended; if (error) throw new Error(`download.path: ${error}`); return this.file }
+  async path() { const error = await this.ended; if (error) throw new Error(`download.path: ${error}`); return this._file }
   async saveAs(path: string) { const from = await this.path(); await mkdir(dirname(path), { recursive: true }); await copyFile(from, path) }
   async createReadStream() { return createReadStream(await this.path()) }
-  async delete() { await this.ended; await rm(this.file, { force: true }) }
-  async cancel() {}
+  async delete() { await this.ended; await rm(this._file, { force: true }) }
+  /** Stops a download that is still going. `failure()` then says `canceled`. */
+  async cancel() { await this._stop() }
 }
 
 export class BrowserContext implements ContextHost {
   readonly clock = new Clock(this)
   readonly request: APIRequestContext
   /** @internal */ readonly _routes: RouteEntry[] = []
+  /** There has been more than one page at a time.
+   * @internal */
+  _crowded = false
+  /** @internal */ _ownsBrowser = false
+  /** @internal */ readonly _socketRoutes: SocketEntry[] = []
   /** @internal */ readonly _bindings = new Map<string, (source: any, ...args: any[]) => unknown>()
   /** @internal */ readonly _videos = new Map<Page, Video>()
+  /** @internal */ readonly _recorders = new Set<HarRecorder>()
   /** @internal */ _emulation: Emulation
   private readonly events = new Emitter()
   private readonly open = new Set<Page>()
@@ -67,20 +79,48 @@ export class BrowserContext implements ContextHost {
   /** @internal */ constructor(private readonly _browser: Browser, readonly _driver: ContextDriver, readonly _options: ContextOptions) {
     this._emulation = BrowserContext.emulation(_options)
     _driver.host = this
-    this.request = new APIRequestContext(() => ({ baseURL: _options.baseURL, extraHTTPHeaders: _options.extraHTTPHeaders, httpCredentials: _options.httpCredentials, ignoreHTTPSErrors: _options.ignoreHTTPSErrors, userAgent: _options.userAgent }), _driver)
+    this.request = new APIRequestContext(() => ({ baseURL: _options.baseURL, extraHTTPHeaders: _options.extraHTTPHeaders, httpCredentials: this._emulation.credentials, ignoreHTTPSErrors: _options.ignoreHTTPSErrors, userAgent: _options.userAgent, proxy: _options.proxy ?? _browser._proxy }), _driver)
   }
   /** @internal */ static emulation(options: ContextOptions): Emulation {
     return {
       viewport: options.viewport === undefined ? { width: 1280, height: 720 } : options.viewport, screen: options.screen, deviceScaleFactor: options.deviceScaleFactor, isMobile: options.isMobile, hasTouch: options.hasTouch, userAgent: options.userAgent, locale: options.locale ?? 'en-US',
-      timezoneId: options.timezoneId, javaScriptEnabled: options.javaScriptEnabled, bypassCSP: options.bypassCSP, offline: options.offline, headers: options.extraHTTPHeaders, credentials: options.httpCredentials, ignoreHTTPSErrors: options.ignoreHTTPSErrors,
+      timezoneId: options.timezoneId, javaScriptEnabled: options.javaScriptEnabled, bypassCSP: options.bypassCSP, offline: options.offline, headers: options.extraHTTPHeaders, credentials: options.httpCredentials ? logins(options.httpCredentials) : undefined, ignoreHTTPSErrors: options.ignoreHTTPSErrors,
       colorScheme: options.colorScheme, reducedMotion: options.reducedMotion ?? undefined, forcedColors: options.forcedColors ?? undefined, contrast: options.contrast ?? undefined,
     }
   }
-  /** @internal */ static async open(browser: Browser, options: ContextOptions): Promise<BrowserContext> {
-    const downloadsPath = await mkdtemp(join(tmpdir(), 'bonker-dl-'))
-    const driver = await browser._driver.newContext({ emulation: BrowserContext.emulation(options), downloadsPath, acceptDownloads: options.acceptDownloads !== false, proxy: options.proxy })
+  /** The tabs of a browser we joined, exactly as their owner has them.
+   * @internal */
+  static async joined(browser: Browser): Promise<BrowserContext> {
+    const downloadsPath = await mkdtemp(join(browser._downloadsPath ?? tmpdir(), 'bonker-dl-'))
+    const options: ContextOptions = { viewport: null, colorScheme: null }
+    const driver = await browser._driver.ownContext!({ emulation: { viewport: null, colorScheme: null }, downloadsPath, acceptDownloads: true })
+    const context = new BrowserContext(browser, driver, options)
+    context._emulation = { viewport: null, colorScheme: null }
+    context.downloadsPath = downloadsPath
+    await context._join()
+    return context
+  }
+  /** @internal */ async _join() {
+    const joining = (this.joining = new Set<Page>())
+    await this._driver.join!()
+    await Promise.all([...joining].map(async (page) => {
+      const started = page._start().then(() => true, () => false)
+      if (await Promise.race([started, Promise.resolve(false)])) return
+      // It sleeps. Should it wake up, it is announced like a new tab.
+      this.open.delete(page)
+      void started.then((awake) => { if (awake && !page.isClosed()) { this.open.add(page); this.events.emit('page', page) } })
+    }))
+    this.joining = undefined
+  }
+  private joining?: Set<Page>
+  /** @internal */ static async open(browser: Browser, options: ContextOptions, own = false): Promise<BrowserContext> {
+    refuse('browser.newContext', gapsOf('Browser', 'newContext'), [options])
+    if (browser._downloadsPath) await mkdir(browser._downloadsPath, { recursive: true })
+    const downloadsPath = await mkdtemp(join(browser._downloadsPath ?? tmpdir(), 'bonker-dl-'))
+    const driver = await browser._driver[own ? 'ownContext' : 'newContext']!({ emulation: BrowserContext.emulation(options), downloadsPath, acceptDownloads: options.acceptDownloads !== false, proxy: options.proxy, login: options.proxy ?? browser._proxy })
     const context = new BrowserContext(browser, driver, options)
     context.downloadsPath = downloadsPath
+    if (options.recordHar) context._record(options.recordHar)
     if (options.serviceWorkers === 'block') context.userScripts.push("if (navigator.serviceWorker) navigator.serviceWorker.register = async () => { console.warn('Service Worker registration blocked by Bonker') }")
     if (options.permissions?.length) await driver.grantPermissions(undefined, options.permissions)
     if (options.geolocation) await context.setGeolocation(options.geolocation)
@@ -93,6 +133,19 @@ export class BrowserContext implements ContextHost {
     return context
   }
 
+  /** @internal */ _record(options: RecordHar, page?: Page) {
+    if (!options.path) throw new Error('recordHar needs a path to write to')
+    this._recorders.add(new HarRecorder(options, this._options.baseURL, { name: this._browser.browserType().name(), version: this._browser.version() }, page))
+    this.request._sent ??= (url, sending, answer) => { for (const recorder of this._recorders) recorder.sent(url, sending, answer) }
+  }
+  /** @internal */ async _fromHar(path: string, { url, notFound = 'abort', update, updateContent = 'attach', updateMode = 'minimal' }: RouteFromHar, page?: Page) {
+    if (update) return this._record({ path, content: updateContent, mode: updateMode, urlFilter: url }, page)
+    const player = await HarPlayer.open(path).catch((error: Error) => { throw new Error(`routeFromHAR: ${error.message}`) })
+    await (page ?? this).route(url ?? '**/*', (route, request) => player.answer(route, request, notFound))
+  }
+  /** Answers every page from a recording instead of the network, or makes that recording with `update`. */
+  async routeFromHAR(path: string, options: RouteFromHar = {}) { await this._fromHar(path, options) }
+
   // ---- from the engine
 
   pageCreated(driver: PageDriver): PageHost {
@@ -100,9 +153,13 @@ export class BrowserContext implements ContextHost {
     this.open.add(page)
     this.byDriver.set(driver, page)
     page._prepare()
-    if (driver.openerId) {
+    if (this.open.size > 1 && !this._crowded) { this._crowded = true; if (this.open.size) void this.syncRoutes() }
+    if (this.joining) this.joining.add(page)
+    else if (driver.openerId || driver.ours !== undefined) {
       queueMicrotask(async () => {
         await page._start().catch(() => {})
+        // newPage announces its own.
+        if (driver.ours && !driver.openerId) return
         // A popup is announced once it can be asked questions.
         const opener = [...this.open].find((entry) => (entry.driver as any).targetId === driver.openerId || (entry.driver as any).id === driver.openerId)
         this.events.emit('page', page)
@@ -116,7 +173,7 @@ export class BrowserContext implements ContextHost {
     if (!page) return
     const main = page.mainFrame()
     if (main._leaving) { main._leaving = undefined; main._changed() }
-    const download = new Download(page, url, join(this.downloadsPath!, id))
+    const download = new Download(page, url, join(this.downloadsPath!, id), async () => { await this._driver.cancelDownload?.(id); this.downloads.get(id)?._end('canceled') })
     this.downloads.set(id, download)
     if (name !== undefined) this.downloadNamed(id, name)
   }
@@ -127,7 +184,7 @@ export class BrowserContext implements ContextHost {
     download._setName()
     download.page().events.emit('download', download)
   }
-  downloadFinished(id: string, error?: string) { this.downloads.get(id)?._end(error) }
+  downloadFinished(id: string, error?: string, path?: string) { const download = this.downloads.get(id); if (path && download) download._file = path; download?._end(error) }
   /** @internal */ _pageClosed(page: Page) { this.open.delete(page); this.byDriver.delete(page.driver) }
   /** @internal */ _emit(name: string, payload: any) { this.events.emit(name, payload) }
   /** @internal */ _listenerCount(name: string) { return this.events.listenerCount(name) }
@@ -162,8 +219,9 @@ export class BrowserContext implements ContextHost {
   addListener(name: string, handler: (payload: any) => any): this { return this.on(name, handler) }
   off(name: string, handler: (payload: any) => any): this { this.events.off(name, handler); return this }
   removeListener(name: string, handler: (payload: any) => any): this { return this.off(name, handler) }
-  async removeAllListeners(name?: string) { await this.events.removeAllListeners(name) }
-  async waitForEvent(name: string, options: any = {}): Promise<any> {
+  prependListener(name: string, handler: (payload: any) => any): this { this.events.prependListener(name, handler); return this }
+  async removeAllListeners(name?: string, options?: { behavior?: StopBehavior }) { await this.events.removeAllListeners(name, options) }
+  async waitForEvent(name: string, options: EventOptions = {}): Promise<any> {
     const { predicate, timeout } = typeof options === 'function' ? { predicate: options, timeout: undefined } : options
     const limit = deadline(timeout, this._timeout())
     return new Promise((resolve, reject) => {
@@ -175,12 +233,18 @@ export class BrowserContext implements ContextHost {
   setDefaultTimeout(timeout: number) { this.timeout = timeout }
   setDefaultNavigationTimeout(timeout: number) { this.navigationTimeout = timeout }
   async addInitScript(script: string | Function | { path?: string; content?: string }, arg?: unknown) { this.userScripts.push(await initScript(script, arg)); await Promise.all(this.pages().map((page) => page._syncScripts())) }
-  async exposeBinding(name: string, handler: (source: any, ...args: any[]) => unknown) { this._bindings.set(name, handler); const before = this.userScripts; await Promise.all(this.pages().map((page) => page._bind(name, before))); if (!this.pages().length) await Page.prototype._bind.call({ bound: true, driver: { setInitScripts: async () => {} }, _syncScripts: async () => {}, frames: () => [] } as any, name, before) }
+  async exposeBinding(name: string, handler: (source: any, ...args: any[]) => unknown) { this._bindings.set(name, handler); const before = this.userScripts; await Promise.all(this.pages().map((page) => page._bind(name, before))); if (!this.pages().length) await Page.prototype._bind.call({ _listenIn: async () => {}, _syncScripts: async () => {}, frames: () => [] } as any, name, before) }
   async exposeFunction(name: string, handler: (...args: any[]) => unknown) { await this.exposeBinding(name, (_source, ...args) => handler(...args)) }
   private async syncRoutes() { await Promise.all(this.pages().map((page) => page._syncRouting())) }
-  async route(match: UrlMatch, handler: RouteHandler, { times = Infinity }: { times?: number } = {}) { this._routes.push({ match, handler, left: times }); await this.syncRoutes() }
+  async route(match: UrlMatch, handler: RouteHandler, { times }: { times?: number } = {}) { this._routes.push(routeEntry(match, handler, times)); await this.syncRoutes() }
+  /** Puts the test between every page and its sockets. Counts for documents that load after this. */
+  async routeWebSocket(match: UrlMatch, handler: SocketEntry['handler']) {
+    this._socketRoutes.push({ match, handler })
+    if (!this.userScripts.includes(socketScript)) this.userScripts.push(socketScript)
+    await Promise.all(this.pages().map(async (page) => { await page._listenIn(); await page._syncScripts() }))
+  }
   async unroute(match: UrlMatch, handler?: RouteHandler) { for (const entry of [...this._routes]) if (String(entry.match) === String(match) && (!handler || entry.handler === handler)) this._routes.splice(this._routes.indexOf(entry), 1); await this.syncRoutes() }
-  async unrouteAll() { this._routes.length = 0; await this.syncRoutes() }
+  async unrouteAll({ behavior }: { behavior?: StopBehavior } = {}) { const ended = await stopRoutes(this._routes, behavior); await this.syncRoutes(); await ended() }
   async cookies(urls?: string | string[]): Promise<Cookie[]> {
     const all = await this._driver.cookies()
     if (!urls) return all
@@ -210,9 +274,9 @@ export class BrowserContext implements ContextHost {
   }
   /** @internal */ geolocation?: { latitude: number; longitude: number; accuracy?: number } | null
   async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers }; await Promise.all(this.pages().map((page) => page.setExtraHTTPHeaders({}))) }
-  async setHTTPCredentials(credentials: { username: string; password: string } | null) { this._emulation = { ...this._emulation, credentials: credentials ?? undefined }; await Promise.all(this.pages().map((page) => { page._emulation = { ...page._emulation, credentials: credentials ?? undefined }; return page.driver.emulate(page._emulation, ['credentials']) })) }
+  async setHTTPCredentials(given: Login | Login[] | null) { const credentials = given ? logins(given) : undefined; this._emulation = { ...this._emulation, credentials }; await Promise.all(this.pages().map((page) => { page._emulation = { ...page._emulation, credentials }; return page.driver.emulate(page._emulation, ['credentials']) })) }
   async setOffline(offline: boolean) { this._emulation = { ...this._emulation, offline }; await Promise.all(this.pages().map((page) => page._setOffline(offline))) }
-  async storageState({ path }: { path?: string; indexedDB?: boolean } = {}): Promise<StorageState> {
+  async storageState({ path }: { path?: string } = {}): Promise<StorageState> {
     const origins: StorageState['origins'] = []
     for (const page of this.pages()) for (const frame of page.frames()) {
       const { origin } = (() => { try { return new URL(frame.url()) } catch { return { origin: 'null' } } })()
@@ -224,24 +288,16 @@ export class BrowserContext implements ContextHost {
     if (path) { await mkdir(dirname(path), { recursive: true }); await writeFile(path, JSON.stringify(state, null, 2)) }
     return state
   }
-  async newCDPSession(page: Page | { _page: Page }) {
-    const target = page instanceof Page ? page : page._page
-    const session = await target.driver.session()
-    const offs = new Map<any, () => void>()
-    const api = {
-      send: (method: string, params?: any) => session.send(method, params), detach: () => session.detach(),
-      on(name: string, handler: (params: any) => void) { offs.set(handler, session.on(name, handler)); return api },
-      once(name: string, handler: (params: any) => void) { const off = session.on(name, (params) => { off(); handler(params) }); return api },
-      off(_name: string, handler: (params: any) => void) { offs.get(handler)?.(); return api },
-    }
-    return api
-  }
+  async newCDPSession(target: Page | Frame): Promise<CDPSession> { return new CDPSession(await (target instanceof Page ? target : target._page).driver.session()) }
   isClosed() { return this.closed }
-  async close(_options?: { reason?: string }) {
+  async close({ reason }: { reason?: string } = {}) {
     if (this.closed) return
     this.closed = true
-    await Promise.all([...this._videos.values()].map((video) => video._stop().catch(() => {})))
+    if (reason) for (const page of this.open) page._endWith(reason)
+    await Promise.all([...[...this._videos.values()].map((video) => video._stop().catch(() => {})), ...[...this._recorders].map((recorder) => recorder.save())])
     await this._driver.close()
+    // The context a browser came with ends with the browser, or with our visit to it.
+    if (this._ownsBrowser) await this._browser._driver.close()
     for (const page of [...this.open]) page.closed()
     for (const download of this.downloads.values()) download._end('canceled')
     this._browser._contextClosed(this)

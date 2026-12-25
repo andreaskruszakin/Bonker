@@ -85,6 +85,7 @@ export class WebKitBrowser implements BrowserDriver {
   }
   page(id: string) { return this.pages.get(id) }
   async newContext(options: ContextDriverOptions) {
+    if (options.login?.username) throw new Error('browser.newContext: a proxy that asks for a username works in Chromium only')
     const { browserContextId } = await this.pipe.send('Playwright.createContext', options.proxy ? { proxyServer: options.proxy.server, proxyBypassList: options.proxy.bypass } : {})
     const context = new WebKitContext(this, browserContextId, options)
     this.contexts.set(browserContextId, context)
@@ -126,6 +127,7 @@ class WebKitContext implements ContextDriver {
     this.permissions.set(origin ?? '*', permissions)
     await Promise.all(this.browserPages().map((page) => page.applyPermissions()))
   }
+  async cancelDownload(uuid: string) { await this.browser.pipe.send('Playwright.cancelDownload', { uuid }) }
   async clearPermissions() {
     this.permissions.clear()
     await Promise.all(this.browserPages().map((page) => page.proxy('Emulation.resetPermissions')))
@@ -333,7 +335,16 @@ class WebKitPage implements PageDriver {
       else this.intercepted.set(event.requestId, event)
     })
     on('Network.responseReceived', ({ requestId, response }) => this.response(requestId, response))
-    on('Network.loadingFinished', ({ requestId }) => { this.sent.delete(requestId); this.host.requestFinished(requestId) })
+    on('Network.loadingFinished', ({ requestId, metrics }) => {
+      this.sent.delete(requestId)
+      const [, ipAddress, port] = /^(.*)[:.](\d+)$/.exec(metrics?.remoteAddress ?? '') ?? []
+      const seen = this.certificates.get(requestId)
+      this.certificates.delete(requestId)
+      this.host.requestFinished(requestId, metrics && {
+        protocol: metrics.protocol, headersSize: metrics.responseHeaderBytesReceived, bodySize: metrics.responseBodyBytesReceived, remoteAddress: ipAddress ? { ipAddress: ipAddress.replace(/^\[|\]$/g, ''), port: Number(port) } : undefined,
+        certificate: seen && { protocol: metrics.securityConnection?.protocol, subjectName: seen.subject, validFrom: seen.validFrom, validTo: seen.validUntil },
+      })
+    })
     on('Network.loadingFailed', ({ requestId, errorText, canceled }) => { this.sent.delete(requestId); this.host.requestFailed(requestId, errorText || (canceled ? 'Load request cancelled' : 'Load failed')) })
     on('Network.webSocketCreated', ({ requestId, url }) => this.host.socketOpened(requestId, url))
     on('Network.webSocketFrameSent', ({ requestId, response }) => this.host.socketFrame(requestId, 'sent', response.payloadData))
@@ -349,8 +360,15 @@ class WebKitPage implements PageDriver {
       postData: request.postData === undefined ? undefined : Buffer.from(request.postData, 'base64'), resourceType: resourceType(sent.type ?? 'Other'),
     })
   }
+  private readonly certificates = new Map<string, Json>()
   private response(id: string, response: Json) {
-    this.host.responseReceived({ id, url: response.url, status: response.status, statusText: response.statusText, headers: lower(response.headers), fromCache: response.source === 'memory-cache' || response.source === 'disk-cache', timing: response.timing })
+    const { requestHeaders } = response
+    if (requestHeaders && Object.keys(requestHeaders).length) this.host.rawHeaders(id, 'request', [...Object.entries(requestHeaders).map(([name, value]) => ({ name, value: String(value) })), ...('host' in lower(requestHeaders) ? [] : [{ name: 'Host', value: new URL(response.url).host }])])
+    if (response.security?.certificate) this.certificates.set(id, response.security.certificate)
+    // Several cookies arrive as one value with this word between them.
+    const headers = lower(response.headers)
+    if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replaceAll('playwright-set-cookie-separator', '\n')
+    this.host.responseReceived({ id, url: response.url, status: response.status, statusText: response.statusText, headers, fromCache: response.source === 'memory-cache' || response.source === 'disk-cache', timing: response.timing && timingOf(response.timing) })
   }
   loadFailed(loaderId: string, error: string) { this.host.navigationFailed(undefined, loaderId, error) }
   destroyed() {
@@ -474,6 +492,7 @@ class WebKitPage implements PageDriver {
   async close(runBeforeUnload: boolean) { await this.browser.pipe.send('Playwright.closePage', { pageProxyId: this.id, runBeforeUnload }).catch(() => {}) }
 }
 
+const timingOf = (timing: Json) => ({ domainLookupStart: timing.domainLookupStart, domainLookupEnd: timing.domainLookupEnd, connectStart: timing.connectStart, secureConnectionStart: timing.secureConnectionStart, connectEnd: timing.connectEnd, requestStart: timing.requestStart, responseStart: timing.responseStart })
 const resourceType = (type: string) => ({ Document: 'document', StyleSheet: 'stylesheet', Image: 'image', Font: 'font', Script: 'script', XHR: 'xhr', Fetch: 'fetch', Ping: 'ping', Beacon: 'beacon', WebSocket: 'websocket', EventSource: 'eventsource' } as Record<string, string>)[type] ?? 'other'
 
 /** Shared modifier bits are Chromium's: alt 1, control 2, meta 4, shift 8. WebKit counts shift 1, control 2, alt 4, meta 8. */

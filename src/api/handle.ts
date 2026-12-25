@@ -1,6 +1,6 @@
 import type { Remote } from '../engine/driver.ts'
 import type { Frame } from './frame.ts'
-import { Locator } from './locator.ts'
+import { Locator, type ActionOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions } from './locator.ts'
 import { functionText } from './util.ts'
 
 /** A value that stays in the page. */
@@ -35,26 +35,26 @@ export class ElementHandle<T extends Node = any> extends JSHandle<T> {
   async contentFrame(): Promise<Frame | null> { const id = await this._frame._page.driver.contentFrameId(this._objectId!); return id && id !== this._frame._id ? this._frame._page._frameById(id) ?? null : null }
   async ownerFrame(): Promise<Frame | null> { return this._frame }
   boundingBox() { return this.self.boundingBox() }
-  screenshot(options?: any) { return this.self.screenshot(options) }
-  click(options?: any) { return this.self.click(options) }
-  dblclick(options?: any) { return this.self.dblclick(options) }
-  hover(options?: any) { return this.self.hover(options) }
-  tap(options?: any) { return this.self.tap(options) }
-  fill(value: string, options?: any) { return this.self.fill(value, options) }
-  type(text: string, options?: any) { return this.self.pressSequentially(text, options) }
-  press(key: string, options?: any) { return this.self.press(key, options) }
+  screenshot(options?: Parameters<Locator['screenshot']>[0]) { return this.self.screenshot(options) }
+  click(options?: PointOptions) { return this.self.click(options) }
+  dblclick(options?: PointOptions) { return this.self.dblclick(options) }
+  hover(options?: PointOptions) { return this.self.hover(options) }
+  tap(options?: PointOptions) { return this.self.tap(options) }
+  fill(value: string, options?: ActionOptions) { return this.self.fill(value, options) }
+  type(text: string, options?: KeyOptions) { return this.self.pressSequentially(text, options) }
+  press(key: string, options?: KeyOptions) { return this.self.press(key, options) }
   focus() { return this.self.focus() }
-  check(options?: any) { return this.self.check(options) }
-  uncheck(options?: any) { return this.self.uncheck(options) }
-  setChecked(checked: boolean, options?: any) { return this.self.setChecked(checked, options) }
-  selectOption(values: any, options?: any) { return this.self.selectOption(values, options) }
-  selectText(options?: any) { return this.self.selectText(options) }
-  setInputFiles(files: any, options?: any) { return this.self.setInputFiles(files, options) }
-  scrollIntoViewIfNeeded(options?: any) { return this.self.scrollIntoViewIfNeeded(options) }
+  check(options?: PointOptions) { return this.self.check(options) }
+  uncheck(options?: PointOptions) { return this.self.uncheck(options) }
+  setChecked(checked: boolean, options?: PointOptions) { return this.self.setChecked(checked, options) }
+  selectOption(values: OptionValues, options?: ActionOptions) { return this.self.selectOption(values, options) }
+  selectText(options?: ActionOptions) { return this.self.selectText(options) }
+  setInputFiles(files: InputFiles, options?: ActionOptions) { return this.self.setInputFiles(files, options) }
+  scrollIntoViewIfNeeded(options?: { timeout?: number }) { return this.self.scrollIntoViewIfNeeded(options) }
   textContent() { return this.self.textContent() }
   innerText() { return this.self.innerText() }
   innerHTML() { return this.self.innerHTML() }
-  inputValue() { return this.self.inputValue() }
+  inputValue(options?: { timeout?: number }) { return this.self.inputValue(options) }
   getAttribute(name: string) { return this.self.getAttribute(name) }
   isVisible() { return this.self.isVisible() }
   isHidden() { return this.self.isHidden() }
@@ -62,9 +62,14 @@ export class ElementHandle<T extends Node = any> extends JSHandle<T> {
   isDisabled() { return this.self.isDisabled() }
   isEditable() { return this.self.isEditable() }
   isChecked() { return this.self.isChecked() }
-  dispatchEvent(type: string, init?: any) { return this.self.dispatchEvent(type, init) }
+  dispatchEvent(type: string, init?: Record<string, unknown>) { return this.self.dispatchEvent(type, init) }
   waitForElementState(state: 'visible' | 'hidden' | 'stable' | 'enabled' | 'disabled' | 'editable', options: { timeout?: number } = {}) { return state === 'visible' || state === 'hidden' ? this.self.waitFor({ state, ...options }) : this.self._ready(state, options) }
   async $(selector: string): Promise<ElementHandle | null> { return (await this.self.locator(selector).elementHandles())[0] ?? null }
+  async waitForSelector(selector: string, options: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number; strict?: boolean } = {}): Promise<ElementHandle | null> {
+    const locator = options.strict ? this.self.locator(selector) : this.self.locator(selector).first()
+    await locator.waitFor(options)
+    return options.state === 'hidden' || options.state === 'detached' ? null : (await locator.elementHandles())[0] ?? null
+  }
   async $$(selector: string): Promise<ElementHandle[]> { return this.self.locator(selector).elementHandles() }
   async $eval(selector: string, fn: (element: any, arg: any) => any, arg?: unknown) { return this.self.locator(selector).first().evaluate(fn, arg) }
   async $$eval(selector: string, fn: (elements: any[], arg: any) => any, arg?: unknown) { return this.self.locator(selector).evaluateAll(fn, arg) }

@@ -25,7 +25,7 @@ export type TestType<F = Fixtures> = Declare<F> & {
   extend<T extends object, W extends object = {}>(fixtures: { [K in keyof (T & W)]?: FixtureValue<(T & W)[K], F & T & W> } & { [K in keyof F]?: FixtureValue<F[K], F & T & W> }): TestType<F & T & W>
   describe: Group & { only: Group; skip: Group; fixme: Group; serial: Group & { only: Group }; parallel: Group & { only: Group }; configure(options: { mode?: Suite['mode']; retries?: number; timeout?: number }): void }
   step: { <T>(title: string, body: () => T | Promise<T>, options?: { timeout?: number; box?: boolean }): Promise<T>; skip(title: string, body?: () => unknown): Promise<void> }
-  info(): TestInfo; expect: Expect
+  info(): TestInfo; expect: Expect; abort(message?: string): never
 }
 export const test = new TestTypeImpl([]).test as TestType
 /** One `test` with the fixtures of several. */

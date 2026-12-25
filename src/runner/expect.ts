@@ -6,6 +6,8 @@ import type { Expectation } from '../page/engine.ts'
 import { Asymmetric, diff, equals, show } from './equal.ts'
 import { matchAria, matchScreenshot, matchSnapshot } from './snapshots.ts'
 import { state } from './state.ts'
+import { gapsOf, refuse } from '../api/refuse.ts'
+import type { ScreenshotOptions } from '../api/page.ts'
 
 type Result = { pass: boolean; message: () => string }
 type Config = { timeout?: number; soft?: boolean; message?: string }
@@ -187,6 +189,7 @@ function matchers(received: any, config: Config, isNot: boolean, poll?: { timeou
     return function call(...args: any[]) {
       const trace = new Error()
       Error.captureStackTrace(trace, call)
+      if (!custom[name]) { const kind = received instanceof Locator ? 'LocatorAssertions' : received instanceof Page ? 'PageAssertions' : 'GenericAssertions'; refuse(`expect.${name}`, gapsOf(kind, name), args) }
       if (poll) return pollFor(received, name, matcher as Plain, args, meta, poll, trace)
       const self = custom[name] ? { ...meta, promise: '', timeout: config.timeout ?? state.expect.timeout, equals, utils: { printExpected: show, printReceived: show, matcherHint: (hinted: string) => hint(hinted, isNot), stringify: show, diff } } : meta
       const step = state.info?._startStep(`Expect "${isNot ? 'not ' : ''}${name}"`, 'expect')
@@ -266,7 +269,8 @@ function create(base: Config): Expect {
     poll: (fn: () => unknown, options: Message & { timeout?: number; intervals?: number[] } | string = {}) => matchers(fn, { ...base, message: messageOf(options) ?? base.message }, false, typeof options === 'string' ? {} : options),
     extend: (more: Record<string, any>) => { Object.assign(custom, more); return create(base) },
     configure: (more: Config) => create({ ...base, ...more }),
-    getState: () => ({ currentTestName: state.info?.title }), setState() {}, assertions() {}, hasAssertions() {},
+    getState: () => ({ currentTestName: state.info?.title }),
+    ...Object.fromEntries(['setState', 'assertions', 'hasAssertions'].map((name) => [name, () => { throw new Error(`expect.${name} comes from Jest. Neither Playwright nor Bonker has it`) }])),
   }) as unknown as Expect
 }
 
@@ -274,6 +278,8 @@ function create(base: Config): Expect {
 
 type TextOptions = { ignoreCase?: boolean; timeout?: number; useInnerText?: boolean }
 type Wait = { timeout?: number }
+type Difference = { threshold?: number; maxDiffPixels?: number; maxDiffPixelRatio?: number }
+type PictureOptions = Wait & Difference & Pick<ScreenshotOptions, 'animations' | 'caret' | 'mask' | 'maskColor' | 'omitBackground' | 'scale'> & { stylePath?: string | string[] }
 type Text = string | RegExp
 export interface GenericAssertions<R> {
   not: GenericAssertions<R>
@@ -281,7 +287,7 @@ export interface GenericAssertions<R> {
   toBeGreaterThan(expected: number | bigint): R; toBeGreaterThanOrEqual(expected: number | bigint): R; toBeLessThan(expected: number | bigint): R; toBeLessThanOrEqual(expected: number | bigint): R
   toBeTruthy(): R; toBeFalsy(): R; toBeNull(): R; toBeUndefined(): R; toBeDefined(): R; toBeNaN(): R; toBeInstanceOf(expected: Function): R; toBeCloseTo(expected: number, digits?: number): R
   toContain(expected: unknown): R; toContainEqual(expected: unknown): R; toHaveLength(expected: number): R; toHaveProperty(path: string | string[], value?: unknown): R; toMatch(expected: Text): R
-  toThrow(expected?: unknown): R; toThrowError(expected?: unknown): R; toMatchSnapshot(...args: any[]): R
+  toThrow(expected?: unknown): R; toThrowError(expected?: unknown): R; toMatchSnapshot(name: string | readonly string[], options?: Difference): R; toMatchSnapshot(options?: Difference & { name?: string | readonly string[] }): R
 }
 export interface LocatorAssertions {
   not: LocatorAssertions
@@ -291,11 +297,11 @@ export interface LocatorAssertions {
   toHaveAttribute(name: string, value?: Text | Wait, options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveClass(expected: Text | readonly Text[], options?: Wait): Promise<void>; toContainClass(expected: string | readonly string[], options?: Wait): Promise<void>
   toHaveCSS(name: string, value: Text, options?: Wait & { pseudo?: string }): Promise<void>; toHaveId(id: Text, options?: Wait): Promise<void>; toHaveValue(value: Text, options?: Wait): Promise<void>; toHaveValues(values: readonly Text[], options?: Wait): Promise<void>; toHaveJSProperty(name: string, value: unknown, options?: Wait): Promise<void>
   toHaveRole(role: string, options?: Wait): Promise<void>; toHaveAccessibleName(name: Text, options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveAccessibleDescription(text: Text, options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveAccessibleErrorMessage(text: Text, options?: Wait & { ignoreCase?: boolean }): Promise<void>
-  toHaveScreenshot(...args: any[]): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
+  toHaveScreenshot(name: string | readonly string[], options?: PictureOptions): Promise<void>; toHaveScreenshot(options?: PictureOptions): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
 }
 export interface PageAssertions {
   not: PageAssertions
-  toHaveURL(url: Text | ((url: URL) => boolean), options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveTitle(title: Text, options?: Wait): Promise<void>; toHaveScreenshot(...args: any[]): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
+  toHaveURL(url: Text | ((url: URL) => boolean), options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveTitle(title: Text, options?: Wait): Promise<void>; toHaveScreenshot(name: string | readonly string[], options?: PictureOptions & Pick<ScreenshotOptions, 'clip' | 'fullPage'>): Promise<void>; toHaveScreenshot(options?: PictureOptions & Pick<ScreenshotOptions, 'clip' | 'fullPage'>): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
 }
 type FunctionAssertions = { toPass(options?: { timeout?: number; intervals?: number[] }): Promise<void> }
 type For<T> = T extends Page ? PageAssertions & Omit<GenericAssertions<void>, 'not'> : T extends Locator ? LocatorAssertions & Omit<GenericAssertions<void>, 'not'> : T extends APIResponse ? GenericAssertions<void> & { toBeOK(): Promise<void>; not: { toBeOK(): Promise<void> } } : GenericAssertions<void> & (T extends (...args: any[]) => any ? FunctionAssertions : unknown) & { resolves: GenericAssertions<Promise<void>>; rejects: GenericAssertions<Promise<void>> }
@@ -308,5 +314,6 @@ export type Expect = AnySamples & {
   poll<T>(fn: () => T | Promise<T>, options?: string | { message?: string; timeout?: number; intervals?: number[] }): GenericAssertions<Promise<void>>
   extend(matchers: Record<string, (this: any, received: any, ...args: any[]) => any>): any
   configure(config: Config): Expect
+  getState(): { currentTestName?: string }
 }
 export const expect: Expect = create({})

@@ -3,7 +3,7 @@ import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import type { Step } from '../page/select.ts'
 import { deadline, functionText, isGone, WorldGone, pack, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
 import { ElementHandle, JSHandle } from './handle.ts'
-import { FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions } from './locator.ts'
+import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
 import type { Response } from './network.ts'
 
@@ -25,7 +25,7 @@ export class World {
     this.gone.catch(() => {})
   }
   helper() {
-    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {${ENGINE}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
+    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {${ENGINE}; ${customEngineSource()}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
     this.engine.catch(() => {})
     return this.engine
   }
@@ -191,9 +191,12 @@ export class Frame extends LocatorOwner {
     const late = () => `page.goto: Timeout ${limit.limit}ms exceeded.\nCall log:\n  - navigating to "${target}", waiting until "${until}"\n`
     this._failures = []
     const { loaderId, error } = await within(Promise.race([page.driver.navigate(this._id, target, options.referer), page._gone.promise]), limit, late)
-    if (error) throw new Error(`page.goto: ${error} at ${target}`)
+    const moved = () => (loaderId ? page._moved.get(loaderId) : undefined)
+    if (error && !moved()) throw new Error(`page.goto: ${error} at ${target}`)
     if (loaderId) {
       await this._until(() => {
+        const step = moved()
+        if (step) return Boolean(step.loaderId && this._loaderId === step.loaderId)
         const failure = this._failures.find((entry) => entry.loaderId === loaderId)
         if (failure) throw new Error(`page.goto: ${failure.error} at ${target}`)
         if (this._loaderId === loaderId) return true
@@ -203,7 +206,7 @@ export class Frame extends LocatorOwner {
     }
     await this._until(() => until === 'commit' || this._events.has(until), limit, late)
     if (until === 'load' && loaderId) await this._calm()
-    return loaderId ? page._documents.get(loaderId)?.request._response ?? null : null
+    return loaderId ? page._documents.get(moved()?.loaderId ?? loaderId)?.request._response ?? null : null
   }
   /** `load` fires before lazy code has arrived and drawn. This waits for that code and one painted
    * frame, 150 ms at most, so what follows sees the page a person would.
@@ -282,42 +285,43 @@ export class Frame extends LocatorOwner {
     return options ? made.filter(options) : made
   }
   frameLocator(selector: string): FrameLocator { return new FrameLocator(this.locator(selector)) }
-  async $(selector: string): Promise<ElementHandle | null> { return (await this.locator(selector).elementHandles())[0] ?? null }
+  async $(selector: string, options?: { strict?: boolean }): Promise<ElementHandle | null> { return one(await this.locator(selector).elementHandles(), selector, options?.strict ?? this._strict()) }
   async $$(selector: string): Promise<ElementHandle[]> { return this.locator(selector).elementHandles() }
   async $eval(selector: string, fn: (element: any, arg: any) => any, arg?: unknown) { return this.locator(selector).first().evaluate(fn, arg) }
   async $$eval(selector: string, fn: (elements: any[], arg: any) => any, arg?: unknown) { return this.locator(selector).evaluateAll(fn, arg) }
   async waitForSelector(selector: string, options: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number; strict?: boolean } = {}): Promise<ElementHandle | null> {
-    const locator = options.strict ? this.locator(selector) : this.locator(selector).first()
+    const locator = options.strict ?? this._strict() ? this.locator(selector) : this.locator(selector).first()
     await locator.waitFor(options)
     return options.state === 'hidden' || options.state === 'detached' ? null : (await locator.elementHandles())[0] ?? null
   }
-  /** @internal */ _by(selector: string, { strict }: { strict?: boolean } = {}) { const locator = this.locator(selector); return strict ? locator : locator.first() }
-  click(selector: string, options?: any) { return this._by(selector, options).click(options) }
-  dblclick(selector: string, options?: any) { return this._by(selector, options).dblclick(options) }
-  tap(selector: string, options?: any) { return this._by(selector, options).tap(options) }
-  hover(selector: string, options?: any) { return this._by(selector, options).hover(options) }
-  fill(selector: string, value: string, options?: any) { return this._by(selector, options).fill(value, options) }
-  type(selector: string, text: string, options?: any) { return this._by(selector, options).pressSequentially(text, options) }
-  press(selector: string, key: string, options?: any) { return this._by(selector, options).press(key, options) }
-  focus(selector: string, options?: any) { return this._by(selector, options).focus(options) }
-  check(selector: string, options?: any) { return this._by(selector, options).check(options) }
-  uncheck(selector: string, options?: any) { return this._by(selector, options).uncheck(options) }
-  setChecked(selector: string, checked: boolean, options?: any) { return this._by(selector, options).setChecked(checked, options) }
-  selectOption(selector: string, values: any, options?: any) { return this._by(selector, options).selectOption(values, options) }
-  setInputFiles(selector: string, files: any, options?: any) { return this._by(selector, options).setInputFiles(files, options) }
-  textContent(selector: string, options?: any) { return this._by(selector, options).textContent(options) }
-  innerText(selector: string, options?: any) { return this._by(selector, options).innerText(options) }
-  innerHTML(selector: string, options?: any) { return this._by(selector, options).innerHTML(options) }
-  inputValue(selector: string, options?: any) { return this._by(selector, options).inputValue(options) }
-  getAttribute(selector: string, name: string, options?: any) { return this._by(selector, options).getAttribute(name, options) }
-  isVisible(selector: string) { return this._by(selector).isVisible() }
-  isHidden(selector: string) { return this._by(selector).isHidden() }
-  isEnabled(selector: string, options?: any) { return this._by(selector, options).isEnabled(options) }
-  isDisabled(selector: string, options?: any) { return this._by(selector, options).isDisabled(options) }
-  isEditable(selector: string, options?: any) { return this._by(selector, options).isEditable(options) }
-  isChecked(selector: string, options?: any) { return this._by(selector, options).isChecked(options) }
-  dispatchEvent(selector: string, type: string, init?: any, options?: any) { return this._by(selector, options).dispatchEvent(type, init, options) }
-  dragAndDrop(source: string, target: string, options?: any) { return this._by(source, options).dragTo(this._by(target, options), options) }
+  /** @internal */ _strict() { return Boolean(this._page.context()._options.strictSelectors) }
+  /** @internal */ _by(selector: string, { strict = this._strict() }: { strict?: boolean } = {}) { const locator = this.locator(selector); return strict ? locator : locator.first() }
+  click(selector: string, options?: PointOptions) { return this._by(selector, options).click(options) }
+  dblclick(selector: string, options?: PointOptions) { return this._by(selector, options).dblclick(options) }
+  tap(selector: string, options?: PointOptions) { return this._by(selector, options).tap(options) }
+  hover(selector: string, options?: PointOptions) { return this._by(selector, options).hover(options) }
+  fill(selector: string, value: string, options?: ActionOptions) { return this._by(selector, options).fill(value, options) }
+  type(selector: string, text: string, options?: KeyOptions) { return this._by(selector, options).pressSequentially(text, options) }
+  press(selector: string, key: string, options?: KeyOptions) { return this._by(selector, options).press(key, options) }
+  focus(selector: string, options?: ReadOptions) { return this._by(selector, options).focus(options) }
+  check(selector: string, options?: PointOptions) { return this._by(selector, options).check(options) }
+  uncheck(selector: string, options?: PointOptions) { return this._by(selector, options).uncheck(options) }
+  setChecked(selector: string, checked: boolean, options?: PointOptions) { return this._by(selector, options).setChecked(checked, options) }
+  selectOption(selector: string, values: OptionValues, options?: ActionOptions) { return this._by(selector, options).selectOption(values, options) }
+  setInputFiles(selector: string, files: InputFiles, options?: ActionOptions) { return this._by(selector, options).setInputFiles(files, options) }
+  textContent(selector: string, options?: ReadOptions) { return this._by(selector, options).textContent(options) }
+  innerText(selector: string, options?: ReadOptions) { return this._by(selector, options).innerText(options) }
+  innerHTML(selector: string, options?: ReadOptions) { return this._by(selector, options).innerHTML(options) }
+  inputValue(selector: string, options?: ReadOptions) { return this._by(selector, options).inputValue(options) }
+  getAttribute(selector: string, name: string, options?: ReadOptions) { return this._by(selector, options).getAttribute(name, options) }
+  isVisible(selector: string, options?: ReadOptions) { return this._by(selector, options).isVisible(options) }
+  isHidden(selector: string, options?: ReadOptions) { return this._by(selector, options).isHidden(options) }
+  isEnabled(selector: string, options?: ReadOptions) { return this._by(selector, options).isEnabled(options) }
+  isDisabled(selector: string, options?: ReadOptions) { return this._by(selector, options).isDisabled(options) }
+  isEditable(selector: string, options?: ReadOptions) { return this._by(selector, options).isEditable(options) }
+  isChecked(selector: string, options?: ReadOptions) { return this._by(selector, options).isChecked(options) }
+  dispatchEvent(selector: string, type: string, init?: Record<string, unknown>, options?: ReadOptions) { return this._by(selector, options).dispatchEvent(type, init, options) }
+  dragAndDrop(source: string, target: string, options?: DragOptions) { return this._by(source, options).dragTo(this._by(target, options), options) }
   async addScriptTag({ url, path, content, type }: { url?: string; path?: string; content?: string; type?: string } = {}): Promise<ElementHandle> {
     if (path) content = `${await (await import('node:fs/promises')).readFile(path, 'utf8')}\n//# sourceURL=${path}`
     return this.evaluateHandle(async ({ url, content, type }) => {
@@ -359,6 +363,11 @@ export class Frame extends LocatorOwner {
   }
 }
 
+/** The first match, or the complaint strict mode makes about a second one. */
+function one(found: ElementHandle[], selector: string, strict: boolean) {
+  if (strict && found.length > 1) throw new Error(`strict mode violation: locator(${quote(selector)}) resolved to ${found.length} elements`)
+  return found[0] ?? null
+}
 const quote = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
 export function unwrap(value: any) {
   if (value.e) {

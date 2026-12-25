@@ -75,6 +75,8 @@ export class Session {
   private write(...lines: string[]) { this.script.push(...lines.map((line) => (this.who === 'page' ? line : line.replace(/\bpage(?=[.)])/g, this.who)))) }
   private answer: { accept: boolean; text?: string } | undefined
   opened = false
+  /** The browser is somebody's own, so only our tabs in it get closed. */
+  private attached = false
 
   // ---- opening
 
@@ -82,8 +84,11 @@ export class Session {
     const { args, flags, cwd } = call
     if (!args[0]) throw new Error('open needs a page: bonker open localhost:3000')
     const { use, code, engine } = settings(flags, cwd)
-    if (!this.browser || this.browser.browserType() !== engine) { await this.browser?.close(); this.browser = await engine.launch({ headless: !flags.headed }) } else await this.context?.close()
-    this.context = await this.browser.newContext(use)
+    const attach = typeof flags.attach === 'string' ? flags.attach : undefined
+    if (flags.attach && (!attach || engine !== chromium || code.length > (flags.size ? 1 : 0))) throw new Error(attach ? '--attach uses the browser as it is. Only --size goes with it' : '--attach needs the browser\'s address, such as http://127.0.0.1:9222')
+    if (attach || this.attached || !this.browser || this.browser.browserType() !== engine) { await this.close(); this.browser = await (attach ? chromium.connectOverCDP(attach) : engine.launch({ headless: !flags.headed })) } else await this.context?.close()
+    this.attached = Boolean(attach)
+    this.context = attach ? this.browser.contexts()[0]! : await this.browser.newContext(use)
     this.useCode = code
     this.pages = []
     this.script = []
@@ -91,10 +96,12 @@ export class Session {
     this.notes = []
     this.outline = ''
     this.shownUrl = ''
-    this.context.on('page', (page: Page) => { this.adopt(page); if (this.opened && this.pages.length > 1) this.notes.push(`a new tab opened: ${page.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
+    // In somebody's own browser only our tab and what it opens are ours.
+    this.context.on('page', async (page: Page) => { if (attach && !page.driver.ours && !this.pages.includes((await page.opener())!)) return; this.adopt(page); if (this.opened && this.pages.length > 1) this.notes.push(`a new tab opened: ${page.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
     this.opened = false
     this.page = await this.context.newPage()
     if (!this.pages.includes(this.page)) this.adopt(this.page)
+    if (attach) await this.page.setViewportSize(use.viewport!)
     await armMotion(this.page)
     this.opened = true
     return this.travel(args[0], cwd, flags)
@@ -441,7 +448,7 @@ export class Session {
     await writeFile(path, text)
     return { text: `saved ${path}\nrun it with: bonker test ${args[0]}\n\n${text}` }
   }
-  async close() { await this.browser?.close() }
+  async close() { if (this.attached) await Promise.all(this.pages.map((page) => page.close())); await this.browser?.close() }
 }
 
 /** Lines that went (-) and lines that came (+), in page order. */

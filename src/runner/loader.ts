@@ -49,7 +49,8 @@ function mapped(specifier: string, from: string): string | undefined {
   }
 }
 
-const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`\\])\/\/[^\n]*/g, (text, before) => (before ?? '') + ' '.repeat(Math.max(0, text.length - (before?.length ?? 0))))
+// Strings are read first, or the glob in route('**/api/**') would open a comment.
+const withoutComments = (code: string) => code.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (text, string) => string ?? text.replace(/[^\n]/g, ' '))
 /** Drops imports that only name types. Stripping leaves them behind and Node then looks for them. */
 function dropTypeImports(code: string): string {
   if (!/^\s*import\b/m.test(code)) return code

@@ -74,6 +74,7 @@ Open a page, act on it, prove it. The browser stays open between commands.
       --size 390x844  --phone  --device "Pixel 7"  --browser webkit
       --scale 1                 pictures and films are 2x without it
       --dark  --reduced-motion  --login login.json  --headed
+      --attach http://127.0.0.1:9222    a tab in a browser that is already open, logins included
   bonker look [target]              the page as an outline. e12 is a ref you can act on
   bonker click <target>             also dblclick, tap, hover, focus, check, uncheck
       --accept ["text"]             say OK to the confirm or prompt it opens

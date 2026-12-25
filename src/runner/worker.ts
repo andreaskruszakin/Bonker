@@ -2,11 +2,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { setTestIdAttribute } from '../api/locator.ts'
 import { ambient } from '../api/ambient.ts'
 import type { BrowserContext } from '../api/context.ts'
 import { loadConfig, type FullConfig, type FullProject } from './config.ts'
-import { FixtureSet, poolFor, useTestId, wants } from './fixtures.ts'
+import { FixtureSet, poolFor, wants } from './fixtures.ts'
 import { OutOfTime, SkipSignal, Slot, TestInfoImpl, type TestError } from './info.ts'
 import { installLoader } from './loader.ts'
 import type { FromWorker, ToWorker } from './run.ts'
@@ -14,7 +13,6 @@ import { state } from './state.ts'
 import { own, readFile, Suite, type Hook, type TestCase } from './suite.ts'
 
 const send = (message: FromWorker) => new Promise<void>((done) => { process.send!(message, undefined, undefined, () => done()) })
-useTestId(setTestIdAttribute)
 
 let config: FullConfig
 let project: FullProject
