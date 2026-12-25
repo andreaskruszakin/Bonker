@@ -27,6 +27,19 @@ class SettledTests(unittest.TestCase):
         self.browser.image(None, False)
         self.assertEqual(self.view.snapshot.call_count, 2)
 
+    def test_state_lost_during_final_export_rejects_the_image(self):
+        self.browser.loaded = True
+        self.view.snapshot.return_value = bytes(4)
+
+        def evaluate(_script):
+            if self.view.snapshot.call_count == 2:
+                raise RuntimeError("Check no longer matches")
+            return "[0,0,1,1]"
+
+        self.view.evaluate.side_effect = evaluate
+        with self.assertRaisesRegex(RuntimeError, "no longer matches"):
+            self.browser.handle("png", {"checks": [{"selector": "main"}]}, None)
+
     def test_low_memory_checks_the_middle_paint_even_without_a_display_signal(self):
         browser = Browser(1, 1, 1, 1, low_memory=True)
         first, other = bytes(4), b"\0\0\xff\xff"

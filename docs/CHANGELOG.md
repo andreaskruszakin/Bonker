@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `capture` accepts the same checks as `wait_all`. `page.js` and `worker.py` recheck page state through the final export so a changed receipt cannot replace good evidence. The checkout flow uses one checked capture. MCP and file tests cover rejection and retry.
 - `--low-memory` and `Session(low_memory=True)` let WebKit allocate display layers on demand. `worker.py` checks every intermediate export in this mode to catch alternating frames. `bench/switches.py` compares state checks and screenshots separately.
 - `Browser.sample` keeps only selected rows for cropped screenshots. `png.encode` preserves the existing crop encoder. Browser tests cover clipped edges, changing neighbours and the last byte. `bench/switches.py --region` measures peak worker memory separately from the session total.
 - `bench/browser_film.py` compares the full 4K launch film across Cruncher and three Playwright paths. `driver.cjs`, `film.py` and `fidelity.py` feed FFmpeg matching frames and check each source. `film_report.py` charts the five runs. `test_fidelity.py` rejects repeated timestamps even when the frame count is right.
