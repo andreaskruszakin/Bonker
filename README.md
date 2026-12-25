@@ -87,6 +87,8 @@ The [launch film](film/index.html) uses this same API. Install Inter and run `ba
 
 ## What gets faster?
 
+Start with the [real app comparison](docs/LINUX.md) if you're choosing a runner. It includes startup, checked interactions and the cost of waiting for two matching screenshots. For a Chromium-specific regression, keep a Chromium test.
+
 On a ten-click counter, sending changed rectangles cut PNG data by 75%. We reconstructed 100 images and checked every pixel against a second run. In a separate 48-frame film test, skipping PNG compression and decompression cut render time by 39%. Both paths produced identical decoded video frames.
 
 ![Linux medians for dashboard capture, ten clicks, patch sizes and film rendering. Shorter bars are better.](assets/benchmarks.svg)
@@ -98,6 +100,7 @@ The [settled capture study](bench/README.md#settled-capture-results) above measu
 ```sh
 python -m pip install -e .
 python -m unittest discover -s tests -v
+python -m unittest discover -s bench -v
 ```
 
 [Behaviour spec](openspec/specs/linux-capture/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)

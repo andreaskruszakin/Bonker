@@ -174,7 +174,57 @@ def idle_chart():
     return "\n".join([*parts, "</g></svg>", ""])
 
 
+def live_chart():
+    runs = [row for row in rows("switches") if "build" in row]
+    names = {
+        "current": "Cruncher",
+        "chromium-fast": "Tuned Chromium",
+        "chromium": "Chromium",
+        "webkit": "WebKit",
+    }
+    groups = [[r for r in runs if r["build"] == k] for k in names]
+    if any(len(g) != 4 or any(len(r["switch_ms"]) != 8 for r in g) for g in groups):
+        raise ValueError("Expected 32 switches per driver")
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 482" role="img" aria-label="128 verified page switches on Linux">',
+        '<rect width="800" height="482" fill="#fafafa" rx="18"/>',
+        '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
+        '<text x="24" y="40" font-size="22" font-weight="600">128 page switches with a verified 2560 × 1440 PNG</text>',
+    ]
+    for index, (key, title, factor, unit) in enumerate(
+        [
+            ("switch_ms", "One switch", 1, "ms"),
+            ("cpu_ms", "CPU for eight switches", 1000, "s"),
+            ("pss_mib", "Memory after eight switches", 1, "MiB"),
+            ("png_bytes", "Eight PNGs", 1e6, "MB"),
+        ]
+    ):
+        x = 24 + (index % 2) * 390
+        y = 85 + (index // 2) * 186
+        values = [
+            median(v for r in group for v in r[key])
+            if key == "switch_ms"
+            else median(r[key] for r in group)
+            for group in groups
+        ]
+        parts.append(f'<text x="{x}" y="{y}" font-size="18" font-weight="600">{title}</text>')
+        for label, value in zip(names.values(), values, strict=True):
+            y += 32
+            color = "#1859de" if label == "Cruncher" else "#b9bdc6"
+            display = f"{value / factor:.2f}" if factor > 1 else f"{value:.0f}"
+            parts.append(f'<text x="{x}" y="{y}">{label}</text>')
+            parts.append(
+                f'<rect x="{x + 148}" y="{y - 12}" width="{135 * value / max(values):.2f}" height="12" rx="3" fill="{color}"/>'
+            )
+            parts.append(f'<text x="{x + 359}" y="{y}" text-anchor="end">{display} {unit}</text>')
+    parts.append(
+        '<text x="24" y="454">Median of four runs per driver. Switch times pool 32 actions each. Shorter bars are better.</text>'
+    )
+    return "\n".join([*parts, "</g></svg>", ""])
+
+
 if __name__ == "__main__":
     Path("assets/benchmarks.svg").write_text(draw())
     Path("assets/encoder.svg").write_text(encoder_chart())
     Path("assets/idle.svg").write_text(idle_chart())
+    Path("assets/switches.svg").write_text(live_chart())

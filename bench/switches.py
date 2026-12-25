@@ -12,21 +12,35 @@ from compare import now, usage
 from PIL import Image, ImageChops
 
 
-def run(exe, config, root, cycles, reference):
+def run(exe, config, root, cycles, reference, browser=None):
     width, height, scale = config["viewport"]
-    command = [
-        exe,
-        "session",
-        config["url"],
-        "--width",
-        str(width),
-        "--height",
-        str(height),
-        "--scale",
-        str(scale),
-    ]
-    if config.get("reduced_motion"):
-        command.append("--reduced-motion")
+    if browser:
+        options = {
+            "viewport": config["viewport"],
+            "reduced_motion": config.get("reduced_motion", False),
+        }
+        command = [
+            "node",
+            Path(__file__).with_name("driver.cjs").resolve(),
+            browser,
+            config["url"],
+            json.dumps(options),
+        ]
+    else:
+        command = [
+            exe,
+            "session",
+            config["url"],
+            "--width",
+            str(width),
+            "--height",
+            str(height),
+            "--scale",
+            str(scale),
+        ]
+        if config.get("reduced_motion"):
+            command.append("--reduced-motion")
+    launched = now()
     proc = subprocess.Popen(
         command, cwd=root, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
     )
@@ -34,7 +48,10 @@ def run(exe, config, root, cycles, reference):
     def ask(op=None, **params):
         if op:
             print(json.dumps({"op": op, **params}), file=proc.stdin, flush=True)
-        reply = json.loads(proc.stdout.readline())
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError(f"{browser or 'Cruncher'} stopped during {op or 'startup'}")
+        reply = json.loads(line)
         if "error" in reply:
             raise RuntimeError(reply["error"])
         return reply["result"]
@@ -44,7 +61,9 @@ def run(exe, config, root, cycles, reference):
     try:
         ask()
         ask("wait", **config["ready"])
+        ready_ms = now() - launched
         start_cpu = usage(proc.pid)
+        semantic = []
         for cycle in range(cycles):
             for i, step in enumerate(config["steps"]):
                 path = root / f"{cycle}-{i}.png"
@@ -55,6 +74,7 @@ def run(exe, config, root, cycles, reference):
                 ask("click", target=targets[0]["id"])
                 for condition in step["wait"]:
                     ask("wait", **condition)
+                semantic.append(round(now() - start, 2))
                 ask("capture", path=str(path))
                 times.append(round(now() - start, 2))
                 files.append((i, path))
@@ -68,6 +88,8 @@ def run(exe, config, root, cycles, reference):
             proc.kill()
             proc.wait()
             raise
+    if proc.returncode != 0:
+        raise RuntimeError(f"{browser or 'Cruncher'} did not exit cleanly")
 
     changes = []
     for i, path in files:
@@ -84,6 +106,8 @@ def run(exe, config, root, cycles, reference):
         if diff.getbbox():
             raise ValueError(f"Unexpected change in step {i} at {diff.getbbox()}")
     return {
+        "ready_ms": round(ready_ms, 2),
+        "state_ms": semantic,
         "switch_ms": times,
         "median_ms": round(median(times), 2),
         "cpu_ms": cpu,
@@ -98,6 +122,11 @@ if __name__ == "__main__":
     parser.add_argument("config", type=Path)
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--cycles", type=int, default=4)
+    parser.add_argument(
+        "--browsers",
+        action="store_true",
+        help="include Playwright Chromium, tuned Chromium and WebKit",
+    )
     args = parser.parse_args()
     config = json.loads(args.config.read_text())
     if args.rounds < 1 or args.cycles < 2 or len(config["steps"]) < 2:
@@ -105,14 +134,29 @@ if __name__ == "__main__":
     builds = {"current": "cruncher"}
     if "CRUNCHER_BASELINE" in os.environ:
         builds["baseline"] = os.environ["CRUNCHER_BASELINE"]
+    browsers = ["chromium-fast", "webkit", "chromium"] if args.browsers else []
+    order = [*builds, *browsers]
     # Share one reference per step across all runs and installations, so a
     # consistent rendering regression in either build cannot pass unnoticed.
     reference = {}
-    latencies = {label: [] for label in builds}
+    references = {name: {} for name in browsers}
+    latencies = {label: [] for label in order}
     with tempfile.TemporaryDirectory() as folder:
         for index in range(args.rounds):
-            for label in builds if index % 2 else reversed(builds):
-                result = run(builds[label], config, Path(folder), args.cycles, reference)
+            if browsers:
+                offset = index % len(order)
+                labels = order[offset:] + order[:offset]
+            else:
+                labels = list(builds) if index % 2 else list(reversed(builds))
+            for label in labels:
+                result = run(
+                    builds.get(label),
+                    config,
+                    Path(folder),
+                    args.cycles,
+                    references.get(label, reference),
+                    label if label in browsers else None,
+                )
                 latencies[label].extend(result["switch_ms"])
                 print(json.dumps({"build": label, "round": index, **result}), flush=True)
     for label, times in latencies.items():
