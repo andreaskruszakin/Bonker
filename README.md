@@ -103,8 +103,6 @@ bonker inspect examples/checkout.html
 bonker test examples/checkout.html examples/checkout.json
 ```
 
-Upgrading from Cruncher? Install `bonker-linux` from this checkout in a fresh virtual environment. Existing `cruncher` commands and `from cruncher import Session, CrunchError` still work. Use `bonker`, `from bonker import Session, BonkError` and `BONKER_WPE` for new jobs. The old runtime variable `CRUNCHER_WPE` still works when the new one is unset.
-
 The [checkout flow](examples/checkout.json) fills in Alex's name, clicks Place order and checks that "Paid by Alex" and "$12" appear together as the receipt settles. A failed check leaves the previous `out/receipt.png` intact. The demo rejects synthetic clicks.
 
 On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `BONKER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
@@ -222,6 +220,8 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 python -m unittest discover -s bench -v
 ```
+
+Upgrading from Cruncher? Install `bonker-linux` from this checkout in a fresh virtual environment. Existing `cruncher` commands and `from cruncher import Session, CrunchError` still work. Use `bonker`, `from bonker import Session, BonkError` and `BONKER_WPE` for new jobs. The old runtime variable `CRUNCHER_WPE` still works when the new one is unset.
 
 [Behaviour spec](openspec/specs/linux-capture/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
 
