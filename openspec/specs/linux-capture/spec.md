@@ -60,6 +60,12 @@ Settled capture MUST sample the visible crop in device pixels after finite motio
 - **WHEN** a later snapshot differs from the earlier one inside the requested area
 - **THEN** capture waits for matching exported pixels across two animation ticks and returns the checked image
 
+#### Scenario: An isolated late update ends
+
+- **WHEN** a changed export is followed by two ticks without another presentation
+- **THEN** one more matching export completes the check
+- **AND** a presentation during that interval requires another matching sample
+
 #### Scenario: A page alternates between two colours
 
 - **WHEN** the background flips every frame and returns to its first colour every second frame

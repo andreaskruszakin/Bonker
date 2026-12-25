@@ -16,12 +16,28 @@ class SettledTests(unittest.TestCase):
     def test_late_export_needs_a_second_matching_export(self):
         first = b"\x00\x00\xff\xff"
         last = b"\xff\x00\x00\xff"
-        self.view.snapshot.side_effect = [first, last, last, last]
+        self.view.snapshot.side_effect = [first, last, last]
         pixels, _ = self.browser.image(None, False)
         self.assertEqual(pixels, last)
-        self.assertGreaterEqual(self.view.snapshot.call_count, 3)
+        self.assertEqual(self.view.snapshot.call_count, 3)
+        self.assertEqual(self.view.evaluate.call_count, 5)
 
     def test_idle_export_needs_only_two_paints(self):
         self.view.snapshot.return_value = b"\x00\x00\x00\xff"
         self.browser.image(None, False)
         self.assertEqual(self.view.snapshot.call_count, 2)
+
+    def test_late_presentation_after_change_needs_another_export(self):
+        first, last = bytes(4), b"\x00\x00\xff\xff"
+
+        def capture(**_):
+            if self.view.snapshot.call_count == 1:
+                return first
+            if self.view.snapshot.call_count == 3:
+                self.view.presentations += 1
+            return last
+
+        self.view.snapshot.side_effect = capture
+        pixels, _ = self.browser.image(None, False)
+        self.assertEqual(pixels, last)
+        self.assertEqual(self.view.snapshot.call_count, 4)

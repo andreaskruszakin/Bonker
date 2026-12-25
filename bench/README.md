@@ -46,6 +46,26 @@ The adaptive encoder samples neighbouring pixels before picking a compression st
 
 In six rotating rounds on a busy host, the warm dashboard median fell from 42.6 to 32.4 ms and the settled median from 171 to 156 ms. The ten-click run with ten screenshots fell from 608 to 384 ms. Cold startup went the other way, from 640 to 729 ms, and memory rose from 211 to 213 MiB. Load exceeded 40 on 12 logical CPUs during the run. Repeat on an idle machine before attributing the cold-start difference to the encoder. Scene still used less memory and rendered its dashboard faster.
 
+## Verify a real navigation loop
+
+Run `python bench/switches.py out/site.json --rounds 6` on a trusted app with two or more repeatable steps. Use the same `CRUNCHER_BASELINE` variable to alternate two builds. Put the private configuration in `out/`. For example, a site with Overview and Activity links might use:
+
+```json
+{
+  "url": "http://localhost:3000/overview",
+  "viewport": [1280, 720, 2],
+  "ready": {"selector": "h1", "text": "Overview"},
+  "steps": [
+    {"name": "Activity", "wait": [{"selector": "h1", "text": "Activity"}, {"selector": "a[aria-current=page][href='/activity']"}]},
+    {"name": "Overview", "wait": [{"selector": "h1", "text": "Overview"}, {"selector": "a[aria-current=page][href='/overview']"}]}
+  ]
+}
+```
+
+The timer includes inspection, a trusted click, all waits and the settled file write. Each step has one image reference across all rounds and both builds. The script checks every pixel after timing and removes the temporary captures. It reports CPU and PNG bytes per run and proportional memory after the last switch. Use `"reduced_motion": true` to check that preference in both builds. If a known clock changes, `ignore` accepts a device-pixel rectangle `[left, top, right, bottom]` for the comparison only. `changed_bounds` still reports the original differences.
+
+In one private app we alternated two documentation pages at 2560 × 1440, with normal motion. A 14 × 14 theme indicator changes colour twice a second. It was the only rectangle excluded from the cross-run comparison. Each capture still had to settle across the whole screen. All remaining pixels matched. Across six paired runs, 48 switches per build, the pooled median barely changed, from 349 to 347 ms. The 95th percentile fell from 509 to 421 ms. The script uses inclusive percentiles. This effect depends on when a late change lands during the capture.
+
 ## Settled capture results
 
 The [latest run](runtime.jsonl) rotated six configurations through six rounds. The dashboard and ten counter images matched the original alpha at every pixel. For a quiet page Cruncher now compares two actual exports across two animation ticks. WebKit's display buffer can draw edges differently, so its presentation count only determines whether we also need an intermediate export.
