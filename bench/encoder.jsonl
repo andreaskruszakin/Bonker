@@ -1,5 +1,0 @@
-{"fixture": "base", "size": [1600, 900], "bytes": {"adaptive": 213011, "original": 287063}, "cpu_ms": {"original": 13.468, "adaptive": 8.961}}
-{"fixture": "counter", "size": [1600, 900], "bytes": {"adaptive": 15600, "original": 16793}, "cpu_ms": {"original": 12.721, "adaptive": 3.808}}
-{"fixture": "checkout", "size": [1600, 900], "bytes": {"adaptive": 28013, "original": 28490}, "cpu_ms": {"original": 12.685, "adaptive": 4.092}}
-{"fixture": "lab", "size": [1600, 900], "bytes": {"adaptive": 64373, "original": 65288}, "cpu_ms": {"original": 13.424, "adaptive": 5.167}}
-{"fixture": "launch", "size": [1920, 1080], "bytes": {"adaptive": 65053, "original": 66259}, "cpu_ms": {"original": 18.374, "adaptive": 6.607}}

@@ -1,5 +1,0 @@
-{"fixture": "still-1280", "size": [1280, 720], "bytes": {"current": 50544, "whole": 50544}, "cpu_ms": {"whole": 2.62, "current": 2.756}}
-{"fixture": "still-1600", "size": [1600, 900], "bytes": {"current": 66412, "whole": 66412}, "cpu_ms": {"whole": 3.906, "current": 3.746}}
-{"fixture": "still-1920", "size": [1920, 1080], "bytes": {"current": 83332, "whole": 83332}, "cpu_ms": {"whole": 5.713, "current": 4.834}}
-{"fixture": "still-2560", "size": [2560, 1440], "bytes": {"current": 120078, "whole": 120078}, "cpu_ms": {"whole": 9.447, "current": 8.013}}
-{"fixture": "source", "size": [3840, 2160], "bytes": {"current": 169674, "whole": 169674}, "cpu_ms": {"whole": 18.174, "current": 14.871}}

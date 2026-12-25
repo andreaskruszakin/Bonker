@@ -74,7 +74,7 @@ export async function track(page: Page, targets: Locator[], { during, duration =
 export type FilmAction = { /** Milliseconds into the film. */ at: number; run: (page: Page) => unknown }
 export type FilmOptions = {
   path: string
-  /** Seconds. */
+  /** Milliseconds, like every other time in Bonker. */
   duration: number
   /** Default 60. */
   fps?: number
@@ -89,7 +89,7 @@ export type FilmOptions = {
 }
 /** Every frame is drawn at its own exact time and none is dropped, however slow the machine is. */
 export async function film(page: Page, { path, duration, fps = 60, crf = 14, actions = [], lanes = [], lossless, onFrame }: FilmOptions) {
-  const total = Math.round(duration * fps)
+  const total = Math.round((duration * fps) / 1000)
   await mkdir(dirname(path), { recursive: true })
   const partial = `${path}.part.mp4`
   const encoder = spawn(ffmpegPath(), ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', lossless ? 'png' : 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', String(crf), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', partial], { stdio: ['pipe', 'ignore', 'pipe'] })

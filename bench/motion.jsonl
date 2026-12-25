@@ -1,0 +1,10 @@
+{"way":"playwright boundingBox","engine":"chromium","round":0,"px":48.266,"positions":19,"load":39}
+{"way":"playwright script","engine":"chromium","round":0,"px":3.097,"positions":19,"load":39}
+{"way":"playwright video","engine":"chromium","round":0,"px":108.675,"positions":10,"load":39}
+{"way":"bonker track","engine":"chromium","round":0,"px":0,"positions":19,"load":37}
+{"way":"bonker film","engine":"chromium","round":0,"px":0.087,"positions":19,"load":37}
+{"way":"playwright boundingBox","engine":"webkit","round":0,"px":4.192,"positions":78,"load":37}
+{"way":"playwright script","engine":"webkit","round":0,"px":3.301,"positions":21,"load":35}
+{"way":"playwright video","engine":"webkit","round":0,"px":103.112,"positions":10,"load":35}
+{"way":"bonker track","engine":"webkit","round":0,"px":0,"positions":19,"load":35}
+{"way":"bonker film","engine":"webkit","round":0,"px":0.087,"positions":19,"load":34}

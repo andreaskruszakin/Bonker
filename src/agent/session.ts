@@ -388,7 +388,7 @@ export class Session {
   /** film out.mp4 --for 4s [--at "500 click Save"]… */
   private async film({ args, flags, cwd }: Call): Promise<Reply> {
     const path = resolve(cwd, args[0] ?? 'film.mp4')
-    const duration = milliseconds(flags.for, 4000) / 1000
+    const duration = milliseconds(flags.for, 4000)
     const fps = Number(flags.fps ?? 60)
     const steps = await Promise.all(String(flags.at ?? '').split('\n').filter(Boolean).map(async (line) => {
       const [, when, step] = /^([\d.]+(?:ms|s)?)\s+(.*)$/.exec(line.trim()) ?? []
@@ -400,7 +400,7 @@ export class Session {
     const { frames } = await this.page.film({ path, duration, fps, actions: steps, crf: flags.crf ? Number(flags.crf) : undefined, lossless: Boolean(flags.lossless) })
     const view = this.page.viewportSize()!
     const scale = await this.page.evaluate(() => devicePixelRatio)
-    return { text: `saved ${path}\n${frames} frames, ${duration}s at ${fps} fps, ${view.width * scale}x${view.height * scale}, drawn in ${((performance.now() - began) / 1000).toFixed(1)}s` }
+    return { text: `saved ${path}\n${frames} frames, ${duration / 1000}s at ${fps} fps, ${view.width * scale}x${view.height * scale}, drawn in ${((performance.now() - began) / 1000).toFixed(1)}s` }
   }
 
   private async save({ args, flags, cwd }: Call): Promise<Reply> {

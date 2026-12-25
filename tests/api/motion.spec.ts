@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { test, expect, type Page } from 'bonker-browser'
 
 // Each box moves 300px. What moves it differs, and the exact answer is known for every one.
@@ -43,4 +44,12 @@ test('timers and frames go back to the browser afterwards', async ({ page: p }) 
   await p.track(p.locator('#box'), { duration: 200 })
   const before = await p.evaluate(() => (window as any).ticks)
   await expect.poll(() => p.evaluate(() => (window as any).ticks)).toBeGreaterThan(before + 3)
+})
+test('a film holds one frame for each moment, however long a frame takes to draw', async ({ page: p }, info) => {
+  await open(p, page('transition: transform 400ms linear', "go.onclick = () => { box.style.transform = 'translateX(300px)' }"))
+  const path = info.outputPath('film.mp4')
+  const { frames } = await p.film({ path, duration: 500, fps: 30, actions: [{ at: 100, run: () => p.getByRole('button').click() }] })
+  expect(frames).toBe(15)
+  const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_entries', 'stream=nb_read_frames,r_frame_rate', '-of', 'json', path], { encoding: 'utf8' }))
+  expect(streams[0]).toMatchObject({ nb_read_frames: '15', r_frame_rate: '30/1' })
 })

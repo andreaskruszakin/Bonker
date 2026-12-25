@@ -1,0 +1,8 @@
+{"flow":"checkout","tool":"bonker","engine":"chromium","round":0,"ms":560,"cpu":579.021,"memory":153.12109375,"load":64}
+{"flow":"checkout","tool":"playwright","engine":"chromium","round":0,"ms":1018,"cpu":1146.71,"memory":231.33203125,"load":64}
+{"flow":"checkout","tool":"bonker","engine":"webkit","round":0,"ms":1320,"cpu":1470.964,"memory":291.07421875,"load":64}
+{"flow":"checkout","tool":"playwright","engine":"webkit","round":0,"ms":1574,"cpu":2024.602,"memory":373.703125,"load":64}
+{"flow":"counter","tool":"bonker","engine":"chromium","round":0,"ms":2162,"cpu":1443.849,"memory":151.828125,"load":63}
+{"flow":"counter","tool":"playwright","engine":"chromium","round":0,"ms":2446,"cpu":2364.621,"memory":235.2421875,"load":63}
+{"flow":"counter","tool":"bonker","engine":"webkit","round":0,"ms":3259,"cpu":3621.852,"memory":281.8828125,"load":64}
+{"flow":"counter","tool":"playwright","engine":"webkit","round":0,"ms":3300,"cpu":3529.577,"memory":369.92578125,"load":63}
