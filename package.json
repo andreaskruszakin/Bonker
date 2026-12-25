@@ -1,23 +1,41 @@
 {
   "name": "bonker-browser",
   "version": "0.2.0",
-  "description": "Drives Chromium and WebKit for tests, screenshots and films. Runs Playwright test files as they are.",
+  "description": "A browser driver for AI agents and tests. Drives Chromium and WebKit, runs Playwright test files as they are, and measures and films motion frame by frame.",
   "license": "MIT",
   "author": "Andreas Kruszakin",
-  "repository": { "type": "git", "url": "git+https://github.com/andreaskruszakin/Bonker.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andreaskruszakin/Bonker.git"
+  },
   "homepage": "https://github.com/andreaskruszakin/Bonker",
   "type": "module",
-  "engines": { "node": ">=22.15" },
-  "bin": { "bonker": "dist/cli.js" },
+  "engines": {
+    "node": ">=22.15"
+  },
+  "bin": {
+    "bonker": "dist/cli.js"
+  },
   "main": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/types/index.d.ts", "default": "./dist/index.js" },
-    "./test": { "types": "./dist/types/index.d.ts", "default": "./dist/index.js" },
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./test": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./register": "./dist/register.js",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -26,7 +44,23 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "esbuild": "^0.27.0",
-    "typescript": "^5.9.3"
-  }
+    "typescript": "^5.9.3",
+    "@playwright/test": "1.63.0"
+  },
+  "keywords": [
+    "browser-automation",
+    "testing",
+    "playwright",
+    "chromium",
+    "webkit",
+    "ai-agents",
+    "mcp",
+    "screenshots",
+    "animation",
+    "e2e"
+  ],
+  "dependencies": {
+    "esbuild": "^0.27.0"
+  },
+  "packageManager": "pnpm@12.30.1"
 }

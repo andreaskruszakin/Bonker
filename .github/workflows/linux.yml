@@ -8,67 +8,38 @@ permissions:
   contents: read
 
 jobs:
-  installed:
+  test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['ubuntu:24.04', 'debian:12-slim']
-    container: ${{ matrix.image }}
-    env:
-      DEBIAN_FRONTEND: noninteractive
-      PYTHONSAFEPATH: '1'
-      COMPARE: ${{ matrix.image == 'ubuntu:24.04' && (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/') || startsWith(github.head_ref, 'test/')) }}
+    timeout-minutes: 20
     steps:
-      - name: Install the distro Python and FFmpeg
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git build-essential python3-dev python3-venv libdeflate0 ffmpeg
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Install WebKit and build the package
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install the browsers and FFmpeg
         run: |
-          npx -y playwright@1.66.1 install --with-deps webkit
-          python3 -m venv .venv
-          .venv/bin/python -m pip install .
-      - name: Test the installed wheel with native PNG support
-        run: |
-          .venv/bin/bonker doctor
-          .venv/bin/python -c 'from bonker import png; assert png.compress_rows and png.zlib_ng'
-          .venv/bin/python -m unittest discover -s tests -v
-          .venv/bin/python -m unittest discover -s bench -v
-          .venv/bin/bonker test examples/checkout.html examples/checkout.json
-      - name: Verify film transports produce the same decoded frames
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/')
-        run: |
-          PYTHONPATH="$PWD/bench" FILM_FPS=60 FILM_FRAMES=36 .venv/bin/python bench/film.py 1
-      - name: Get the original Linux alpha
-        if: env.COMPARE == 'true'
-        uses: actions/checkout@v4
-        with:
-          ref: 8de784536073c0bd64db2166bc19edf91f0e81f2
-          path: out/alpha
-          persist-credentials: false
-      - name: Compare installed builds and browser drivers on the same CPU
-        if: env.COMPARE == 'true'
-        run: |
-          python3 -m venv out/original
-          out/original/bin/python -m pip install ./out/alpha
-          npm ci --prefix bench
-          bench/node_modules/.bin/playwright-core install --with-deps chromium
-          export BONKER_BASELINE="$PWD/out/original/bin/cruncher"
-          export PATH="$PWD/.venv/bin:$PATH"
-          python bench/layout.py
-          PYTHONPATH="$PWD/bench" python bench/stills.py
-          python bench/compare.py 5 > out/measurements.jsonl
+          pnpm exec playwright install --with-deps --only-shell chromium
+          pnpm exec playwright install --with-deps webkit
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: node dist/cli.js doctor
+      - name: Bonker's own tests, in both engines
+        run: node dist/cli.js test
+      - name: The same parity file on Playwright
+        run: pnpm exec playwright test -c tests/playwright.config.ts
+      - name: Install the package in an empty project and use it
+        run: bash scripts/try-package.sh
       - uses: actions/upload-artifact@v4
-        if: env.COMPARE == 'true'
+        if: failure()
         with:
-          name: linux-capture-measurements
-          path: out/measurements.jsonl
-          retention-days: 14
+          name: test-results
+          path: test-results
+          retention-days: 7

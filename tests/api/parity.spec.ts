@@ -9,6 +9,7 @@ let base = ''
 const pages: Record<string, string> = {
   '/': '<title>Home</title><h1>Home</h1><a href="/next">Next</a>',
   '/next': '<title>Next</title><h1>Next</h1>',
+  '/report': '<title>Report</title><a href="/file" download>Report</a>',
   '/frame': '<title>Frames</title><iframe name="inner" src="/form"></iframe>',
   '/form': '<title>Form</title><form><label>Name <input name="name"></label><label>Size <select name="size"><option value="s">Small</option><option value="l">Large</option></select></label><label><input type="checkbox"> Agree</label><label>File <input type="file" multiple></label><button type="button" onclick="document.querySelector(\'output\').textContent = [...document.querySelector(\'[type=file]\').files].map((file) => file.name + \':\' + file.size).join()">List files</button><output></output></form>',
   '/slow': '<title>Slow</title><script>setTimeout(() => { document.body.innerHTML = "<button disabled>Pay</button>"; setTimeout(() => { document.querySelector("button").disabled = false }, 150) }, 150)</script><body></body>',
@@ -95,8 +96,7 @@ test('uploads files from memory and through the chooser', async ({ page }) => {
   await expect(page.locator('output')).toHaveText('c.txt:4')
 })
 test('downloads', async ({ page }) => {
-  await page.goto(base)
-  await page.setContent(`<a href="${base}/file">Report</a>`)
+  await page.goto(`${base}/report`)
   const waiting = page.waitForEvent('download')
   await page.getByText('Report').click()
   const download = await waiting

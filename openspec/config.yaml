@@ -1,10 +1,9 @@
 schema: spec-driven
 context: |
-  Linux, Python 3.10+, headless WPE WebKit, optional C extension and FFmpeg.
-  Implementation in bonker/, examples in examples/, measurements in bench/.
-  Run python -m unittest discover -s tests -v and openspec validate --specs --strict.
+  One TypeScript package for Node 22.15 or newer that drives Chromium and WebKit.
+  Implementation in src/, examples in examples/, measurements in bench/.
+  Run pnpm typecheck, pnpm test and openspec validate --specs --strict.
   Commit as type: what changed and why.
 rules:
   specs:
     - Describe observable behaviour. Include a failure scenario for each operation that writes a file.
-    - Preserve the difference between instant and settled captures.

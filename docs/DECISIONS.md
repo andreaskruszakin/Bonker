@@ -1,70 +1,54 @@
 # Decisions
 
-## One worker per session, 25 December 2026
+## One TypeScript package, 25 December 2026
 
-Each job starts a fresh WebKit network session and keeps the view until the client closes.
-This costs memory per concurrent job. A shared background service would need another
-protocol for ownership, cancellation and idle cleanup.
+Version 0.1 was a Python program that drove one WebKit build on Linux. It took quick pictures, but it
+could not press a key, run a test file or open Chromium, so everyone who tried it kept Playwright
+next to it. Version 0.2 is a new package. The old driver is under the tag
+[`v0.1.0`](https://github.com/andreaskruszakin/Bonker/tree/v0.1.0).
 
-## Leave the display policy up to each job
+## Playwright's names, so existing tests run as they are
 
-WPE normally forces compositing, which keeps display buffers alive even while
-an agent only reads page state. `--low-memory` clears `ForceCompositingMode` on
-the session's own view before loading a page. WebKit can still composite layers
-when needed. Canvas, WebGL, resolution and motion settings stay available.
+People have years of test files. A new API, however good, asks them to rewrite those first. Bonker
+answers to `@playwright/test`, and `bonker test` points that import at itself while a file loads. The
+project's files stay as they are. `tests/api/parity.spec.ts` runs on both tools to keep that honest.
 
-Without forced compositing, WebKit can paint without a `buffer-rendered` signal.
-The first experiment missed a background alternating between two colours because
-the first and third exports matched. Low-memory sessions check the middle export
-on every settled capture and restart after any change. This costs time on pages that
-already look still, so the existing display policy stays the default.
+## A private pipe
 
-## Keep the renderer separate from the encoder
+Bonker writes to the browser's own pipe from your process. No port opens, so nothing else on the
+machine can reach the browser. The browser goes away with the process that started it.
 
-WPE WebKit supplies browser input and pixels. FFmpeg handles colour conversion and H.264.
-The film page controls time. A synchronous write finishes before WebKit releases its frame.
-Instant screenshots encode while WebKit owns the pixels too. For settled screenshots
-the worker keeps a reference to WebKit's immutable bytes until the comparison and
-encoding finish.
+## Wait inside the page
 
-## Pack large flat screenshots in strips
+A locator, an assertion or a click sends one message. The page looks for the element on each frame
+and answers once it is there, still and uncovered. Polling from outside would add a round trip per look.
 
-Packing one 4K frame into RGB used another 23.7 MiB before compression. The worker
-now feeds whole rows to one zlib-ng stream in batches of at most 256 KiB. It chooses
-the encoder from samples across the full image before packing the first row. A detailed
-band halfway down the page cannot change the filter or break the stream.
+Waiting less than Playwright broke real tests, so these rules hold:
 
-Below two million pixels, small batches sometimes took more CPU than packing the frame
-in one pass. Those images keep the previous path. The cutoff is a choice for the tested
-Linux CPU. Neither path skips a pixel or reuses a screenshot.
+- `goto` waits for the scripts and requests that are running when the page loads, for at most 150 ms.
+- The first click or key on a new page waits until the page has stopped building itself: two frames
+  in a row without a new element, and a main thread that answers. At most 500 ms.
+- After a click or a key, the next look at the page waits for one drawn frame. Ten key presses in a
+  row wait once.
+- An assertion that had to wait answers after a drawn frame, so the next line sees what a person would.
 
-## Keep one copy of the last patch frame
+## Motion gets its own clock
 
-An agent can ask for a patch long after WebKit has released the image. Holding a
-native reference across calls increased CPU in our first trial. The worker now
-owns one baseline. It compares the new export against that baseline and encodes the
-changed rectangle while the export is alive. After encoding succeeds, one copy
-updates the rows from the first through the last change. Copying whole rows keeps
-the update in one operation, even when the rectangle is only a few pixels wide.
+A recording made in real time shows what the machine managed that second. `track` and `film` take the
+page's clock instead: timers, animation frames, CSS transitions and videos move only when Bonker says
+so. Each frame is exact, and it can take as long as it needs to draw. The clock only listens until a
+measurement starts, so a page runs on the browser's timers the rest of the time.
 
-## Bound the FFmpeg stream, 25 December 2026
+The cost: a film says what the design does, and cannot show a frame your visitor's laptop dropped.
+Smooth scrolling stays on the browser's clock.
 
-An ordinary pipe can block inside a frame write with no deadline. A Unix socket pair
-lets the worker put a timeout on `sendall` and pass the other endpoint to FFmpeg
-as standard input. The worker closes its copy of the reader immediately so it can
-detect an encoder exit. Keeping the writer synchronous lets WebKit reclaim a frame
-as soon as the kernel accepts it. There is no unbounded queue of 32 MiB frames.
+## Longest test first
 
-## Let the scene choose whether it needs a visible view
+Six workers that take files in order often leave one of them alone with the slowest file at the end.
+Bonker remembers how long each test took and starts the long ones first. With one worker the order in
+the files holds, because a suite may count on it.
 
-WebKit also draws the display while exporting each requested frame. The launch
-scene sets the entire SVG from time alone, so it can skip that display work.
-An ordinary page may wait for an animation callback that never fires while hidden.
-Only `window.render.canRunHidden = true` opts in, and the worker restores the view
-even if rendering throws.
+## No browser download of its own
 
-## Require a state check
-
-A heading can change before the selected navigation link. Wait for both when both
-matter. On twelve live page switches the selected link and main content matched each
-time, but an unrelated theme indicator still changed. A stable crop is useful there.
+Bonker uses the Chromium and WebKit builds that `npx playwright install` puts on the machine. They are
+patched, tested builds, and most people who try Bonker already have them.

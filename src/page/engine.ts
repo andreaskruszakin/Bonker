@@ -675,7 +675,8 @@ class Engine {
   private restoreMotion?: () => void
   /** Jumps every finite animation to its last frame. */
   finishMotion() { let count = 0; for (const animation of document.getAnimations()) if (animation.playState === 'running' && animation.playbackRate && Number.isFinite(animation.effect?.getComputedTiming().endTime as number)) { try { animation.finish(); count++ } catch {} } return count }
-  async painted() { await document.fonts?.ready; await frame(); await frame(); return true }
+  /** The engine draws a fresh frame for a picture by itself, so only fonts are worth a wait. */
+  async painted() { await document.fonts?.ready; return true }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {
     let before = ''

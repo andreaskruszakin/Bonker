@@ -547,7 +547,8 @@ export class Page extends LocatorOwner implements PageHost {
         return await this.driver.screenshot({ rect, type, quality: options.quality, wholePage: wholePage && !inside, transparent: Boolean(options.omitBackground) && type !== 'jpeg', cssScale: options.scale === 'css', compact: options.compact })
       } finally {
         await covers?.()
-        await dress(false)
+        // Nothing reads the answer, and whatever comes next is sent after it on the same pipe.
+        void dress(false)
       }
     }
     const data = await within(work(), limit, () => `page.screenshot: Timeout ${limit.limit}ms exceeded.`)

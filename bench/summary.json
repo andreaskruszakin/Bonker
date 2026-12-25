@@ -1,0 +1,147 @@
+{
+ "jobs": {
+  "checkout": {
+   "chromium": {
+    "bonker": {
+     "ms": 408,
+     "cpu": 458,
+     "memory": 155
+    },
+    "playwright": {
+     "ms": 663,
+     "cpu": 911,
+     "memory": 231
+    },
+    "less": {
+     "ms": 38,
+     "cpu": 50,
+     "memory": 33
+    },
+    "won": 10,
+    "of": 10
+   },
+   "webkit": {
+    "bonker": {
+     "ms": 720,
+     "cpu": 1190,
+     "memory": 292
+    },
+    "playwright": {
+     "ms": 881,
+     "cpu": 1484,
+     "memory": 376
+    },
+    "less": {
+     "ms": 18,
+     "cpu": 20,
+     "memory": 22
+    },
+    "won": 10,
+    "of": 10
+   }
+  },
+  "counter": {
+   "chromium": {
+    "bonker": {
+     "ms": 1834,
+     "cpu": 1216,
+     "memory": 153
+    },
+    "playwright": {
+     "ms": 1877,
+     "cpu": 1959,
+     "memory": 235
+    },
+    "less": {
+     "ms": 2,
+     "cpu": 38,
+     "memory": 35
+    },
+    "won": 6,
+    "of": 10
+   },
+   "webkit": {
+    "bonker": {
+     "ms": 2370,
+     "cpu": 2849,
+     "memory": 282
+    },
+    "playwright": {
+     "ms": 2274,
+     "cpu": 2583,
+     "memory": 369
+    },
+    "less": {
+     "ms": -4,
+     "cpu": -10,
+     "memory": 24
+    },
+    "won": 1,
+    "of": 10
+   }
+  }
+ },
+ "motion": {
+  "playwright boundingBox": {
+   "chromium": {
+    "px": 44.746,
+    "worst": 45.935,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 2.937,
+    "worst": 9.079,
+    "positions": 113
+   }
+  },
+  "playwright script": {
+   "chromium": {
+    "px": 0.006,
+    "worst": 0.241,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 0.23,
+    "worst": 3.03,
+    "positions": 20
+   }
+  },
+  "playwright video": {
+   "chromium": {
+    "px": 66.255,
+    "worst": 108.589,
+    "positions": 9
+   },
+   "webkit": {
+    "px": 99.902,
+    "worst": 123.009,
+    "positions": 10
+   }
+  },
+  "bonker track": {
+   "chromium": {
+    "px": 0,
+    "worst": 0,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 0,
+    "worst": 0,
+    "positions": 19
+   }
+  },
+  "bonker film": {
+   "chromium": {
+    "px": 0.087,
+    "worst": 0.087,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 0.087,
+    "worst": 0.087,
+    "positions": 19
+   }
+  }
+ },
+ "suites": []
+}

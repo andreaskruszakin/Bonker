@@ -21,3 +21,13 @@ test.describe('hooks', () => {
   test('first', () => { expect(order).toEqual(['all', 'each']) })
   test('second', () => { expect(order).toEqual(['all', 'each', 'after', 'each']) })
 })
+test('a picture shows the change made on the line before it', async ({ page }) => {
+  await page.setViewportSize({ width: 40, height: 40 })
+  await page.setContent('<style>body{margin:0}</style>')
+  const read = await page.context().newPage()
+  for (const color of ['rgb(200, 30, 40)', 'rgb(10, 180, 90)', 'rgb(40, 60, 220)', 'rgb(255, 255, 255)', 'rgb(0, 0, 0)']) {
+    await page.evaluate((value) => { document.body.style.background = value }, color)
+    const picture = (await page.screenshot()).toString('base64')
+    expect(await read.evaluate(async (data) => { const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode(); const pen = document.createElement('canvas').getContext('2d')!; pen.drawImage(image, 0, 0); return `rgb(${[...pen.getImageData(5, 5, 1, 1).data].slice(0, 3).join(', ')})` }, picture)).toBe(color)
+  }
+})

@@ -1,23 +1,38 @@
 # Bonker
 
-Linux CLI, Python client and MCP stdio server for testing trusted web apps. A Python
-worker drives a headless WPE WebKit view. Each session owns its worker and storage.
+A browser driver for agents and tests, in one TypeScript package. It drives Chromium and WebKit
+over a private pipe, runs Playwright test files unchanged, and has commands an agent types in a shell.
 
 ## Run
 
-- Follow [README.md](README.md) to install WebKit, Python dependencies and FFmpeg.
-- Develop with `python -m pip install -e .` and check the runtime with `bonker doctor`.
-- Test with `python -m unittest discover -s tests -v`. Build with `uv build`.
-- Validate the [behaviour spec](openspec/specs/linux-capture/spec.md) with
+- `pnpm install`, then `pnpm build` (types included) or `node scripts/build.mjs --fast` while you work.
+- `pnpm typecheck`, then `pnpm test`: Bonker tests itself, in both engines.
+- `pnpm exec playwright test -c tests/playwright.config.ts` runs `tests/api/parity.spec.ts` on Playwright.
+  What that file expects has to be true there first, so a new Playwright feature starts as a test in it.
+- `bash scripts/try-package.sh` packs Bonker, installs it in an empty folder and follows the README.
+- The [spec](openspec/specs/bonker/spec.md) passes
   `npx --yes @fission-ai/openspec@1.14.3 validate --specs --strict`.
+
+## Where things are
+
+| Folder | What it holds |
+| --- | --- |
+| `src/engine/` | The pipe and the two protocols. `driver.ts` is the contract both engines meet |
+| `src/page/` | Code that runs inside the page: finding, waiting, roles and names, the clock |
+| `src/api/` | `Page`, `Locator`, `Frame` and the rest, with Playwright's names and behaviour. `motion.ts` is ours |
+| `src/runner/` | `bonker test`: config, fixtures, workers, `expect`, reporters |
+| `src/agent/` | The shell commands, the background session, before and after pictures, MCP |
+| `src/media/` | PNG decoding and naming a curve from samples |
+| `bench/` | The same script on both tools, the raw rows, and the charts drawn from them |
 
 ## Decisions that hold
 
-- Never bundle browsers, fonts, private design assets or FFmpeg. Keep the dashboard license.
-- Test ABI changes against the pinned runtime. Keep the Pillow path working without a compiler.
-- An instant capture skips readiness checks. Label benchmark modes and compare decoded pixels.
-- Keep the master in `exports/` through Git LFS. The original film scene lives in `film/`.
-- The repo is public under the MIT license since 25-12-2026. Uploading a package to PyPI still
-  needs Andreas's decision.
-- Quote a speed only next to what it was measured against. `bench/job.py` is the like-for-like
-  comparison: a whole job, launch to exit, against Playwright as its docs show it.
+- Where Bonker copies a Playwright name, it copies the behaviour too. A difference is a bug.
+- A test that fails at random is worse than a slow one. Speed comes from fewer round trips and from
+  waiting inside the page, never from skipping a check. The waiting rules are in [DECISIONS](docs/DECISIONS.md).
+- Every length of time is in milliseconds.
+- Never bundle a browser, FFmpeg, a font or a private design asset.
+- Quote a speed only next to what it was measured against, and draw it from `bench/`.
+- The repo is public under the MIT license since 25-12-2026, so nothing private goes in it: no
+  internal hosts, home paths or app names. Uploading to npm needs Andreas's decision.
+- Video masters stay in `exports/` through Git LFS. The film's scene lives in `film/`.
