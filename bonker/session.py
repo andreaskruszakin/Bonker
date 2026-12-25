@@ -15,6 +15,7 @@ class BonkError(RuntimeError):
 
 
 MAX_CHECKS = 32
+STOPPED = "WebKit worker stopped. Start a new session, or check the runtime with bonker doctor."
 
 
 def validate_checks(checks, *, instant=False):
@@ -76,7 +77,7 @@ def address(source):
         return text
     if not parts.scheme and Path(text).is_file():
         return Path(text).resolve().as_uri()
-    raise BonkError("Expected an existing HTML file or an HTTP(S) URL.")
+    raise BonkError("Expected an HTML file that exists or a URL that starts with http://.")
 
 
 class Session:
@@ -141,8 +142,11 @@ class Session:
             except TimeoutError as exc:
                 self.close()
                 raise BonkError("Browser stopped responding. Session closed.") from exc
+            except ConnectionResetError:
+                line = b""
             if not line:
-                raise BonkError("WebKit worker stopped. Check the runtime with bonker doctor.")
+                self.close()
+                raise BonkError(STOPPED)
             reply = json.loads(line)
             if "progress" in reply:
                 continue
@@ -156,7 +160,11 @@ class Session:
         if op == "wait_all" or (op in ("capture", "png") and "checks" in args):
             validate_checks(args.get("checks"), instant=args.get("instant", False))
         message = json.dumps([op, args], allow_nan=False)
-        self.sock.sendall(message.encode() + b"\n")
+        try:
+            self.sock.sendall(message.encode() + b"\n")
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            self.close()
+            raise BonkError(STOPPED) from exc
         return self._receive()
 
     def open(self, source):
@@ -167,6 +175,10 @@ class Session:
 
     def click(self, target):
         return self.request("click", target=target)
+
+    def scroll(self, target):
+        """Bring an element to the middle of the viewport."""
+        return self.request("scroll", target=target)
 
     def fill(self, target, value):
         return self.request("fill", target=target, value=value)

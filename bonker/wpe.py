@@ -12,6 +12,7 @@ import ctypes as c
 import time
 from collections.abc import Callable
 from functools import cache
+from math import inf
 from typing import TypeVar
 from weakref import finalize
 
@@ -21,7 +22,9 @@ LIBRARY = "libWPEWebKit-2.0.so.1"
 
 POINTER_DOWN, POINTER_UP, POINTER_MOVE = 1, 2, 3
 BUTTON1_HELD = 1 << 8
-LOAD_STARTED, LOAD_FINISHED = 0, 3
+LOAD_STARTED, LOAD_COMMITTED, LOAD_FINISHED = 0, 2, 3
+DIALOGS = {0: "alert", 1: "confirm", 2: "prompt"}
+LEAVE_PAGE = 3
 NETWORK_ERROR_CANCELLED, POLICY_ERROR_INTERRUPTED = 302, 102
 
 _ptr, _int, _uint, _str, _double = c.c_void_p, c.c_int, c.c_uint, c.c_char_p, c.c_double
@@ -35,6 +38,10 @@ class DocumentChanged(WebKitError):
     """A navigation invalidated a pending WebKit call."""
 
 
+class PageError(WebKitError):
+    """The server answered with an error status and its page is now open."""
+
+
 class _GError(c.Structure):
     _fields_ = [("domain", c.c_uint32), ("code", _int), ("message", _str)]
 
@@ -45,6 +52,8 @@ _LoadChanged = c.CFUNCTYPE(None, _ptr, _int, _ptr)
 _LoadFailed = c.CFUNCTYPE(_int, _ptr, _int, _str, _error, _ptr)
 _Terminated = c.CFUNCTYPE(None, _ptr, _int, _ptr)
 _BufferRendered = c.CFUNCTYPE(None, _ptr, _ptr, _ptr)
+_ScriptDialog = c.CFUNCTYPE(_int, _ptr, _ptr, _ptr)
+_Create = c.CFUNCTYPE(_ptr, _ptr, _ptr, _ptr)
 _AsyncReady = c.CFUNCTYPE(None, _ptr, _ptr, _ptr)
 _Tick = c.CFUNCTYPE(_int, _ptr)
 
@@ -76,6 +85,11 @@ _SIGNATURES = {
     "webkit_web_view_get_main_resource": (_ptr, _ptr),
     "webkit_web_resource_get_response": (_ptr, _ptr),
     "webkit_uri_response_get_status_code": (_uint, _ptr),
+    "webkit_script_dialog_get_dialog_type": (_int, _ptr),
+    "webkit_script_dialog_get_message": (_str, _ptr),
+    "webkit_script_dialog_confirm_set_confirmed": (None, _ptr, _int),
+    "webkit_navigation_action_get_request": (_ptr, _ptr),
+    "webkit_uri_request_get_uri": (_str, _ptr),
     "webkit_web_view_call_async_javascript_function": (
         None,
         _ptr,
@@ -182,12 +196,17 @@ class View:
     ) -> None:
         self._timeout = timeout
         self._deadline = 0.0
+        # The worker lowers this so one command cannot outlast its own budget.
+        self.until = inf
+        # Things the page tried that a headless view cannot show.
+        self.notices: list[str] = []
         self._pixels = (width * scale, height * scale)
         self.presentations = 0
         self._crash: str | None = None
         self._load_error: str | None = None
         self._navigation = 0
         self._load_started = self._load_cancelled = self._loaded = False
+        self._pending = self._interrupted = False
         self._requests: dict[int, Callable[[int], None]] = {}
         self._outstanding = 0
         self._next_request = 1
@@ -245,6 +264,8 @@ class View:
                 (self._view, b"load-changed", _LoadChanged(self._on_load_changed)),
                 (self._view, b"load-failed", _LoadFailed(self._on_load_failed)),
                 (self._view, b"web-process-terminated", _Terminated(self._on_terminated)),
+                (self._view, b"script-dialog", _ScriptDialog(self._on_dialog)),
+                (self._view, b"create", _Create(self._on_create)),
                 (self._surface, b"buffer-rendered", _BufferRendered(self._on_buffer_rendered)),
             )
         ]
@@ -258,9 +279,11 @@ class View:
         """
         self._begin()
         self._crash = self._load_error = None
-        self._load_started = self._load_cancelled = self._loaded = False
+        self._load_started = self._load_cancelled = self._loaded = self._interrupted = False
         self._lib.webkit_web_view_load_uri(self._view, url.encode())
         self._finish_load(url)
+        if self._interrupted:
+            raise WebKitError(f"could not load {url}: it is a file or an empty response")
 
     def _finish_load(self, url: str, *, require_document=False) -> None:
         def done() -> object:
@@ -270,7 +293,7 @@ class View:
                 and not self._load_started
                 and not self._lib.webkit_web_view_is_loading(self._view)
             )
-            return self._loaded or self._load_error or moved
+            return self._loaded or self._load_error or self._interrupted or moved
 
         try:
             self._wait(done, f"loading {url}")
@@ -279,16 +302,31 @@ class View:
             raise
         if self._load_error:
             raise WebKitError(f"could not load {url}: {self._load_error}")
+        if self._interrupted:
+            return
         resource = self._lib.webkit_web_view_get_main_resource(self._view)
         response = resource and self._lib.webkit_web_resource_get_response(resource)
         status = self._lib.webkit_uri_response_get_status_code(response) if response else 0
         if status >= 400:
-            raise WebKitError(f"could not load {url}: HTTP {status}")
+            raise PageError(f"could not load {url}: HTTP {status}")
 
-    def wait_for_document(self) -> None:
+    def wait_for_document(self) -> bool:
+        """Finish loading a clicked page. False means the current page stayed."""
         # The link's click event can finish before the UI process receives
         # LOAD_STARTED. Absence of a pending load is not a completion signal.
         self._finish_load("clicked page", require_document=True)
+        return not self._interrupted
+
+    def _arrive(self) -> None:
+        """Let a started navigation replace the document before using the page.
+
+        Until WebKit commits the new document, scripts and snapshots still reach
+        the one that is leaving. A script sent in that gap never gets an answer.
+        """
+        self._wait(lambda: not self._pending, "opening the next page")
+        if self._load_error:
+            message, self._load_error = self._load_error, None
+            raise WebKitError(f"could not load the next page: {message}")
 
     def evaluate(self, body: str) -> str:
         """Run `body` as an async function in the page and return its result.
@@ -297,6 +335,7 @@ class View:
         converted the way String() does it.
         """
         self._begin()
+        self._arrive()
         return self._evaluate(body, None)
 
     def move(self, x: float, y: float) -> None:
@@ -311,7 +350,7 @@ class View:
     def press(self, x: float, y: float) -> bool:
         """Press and release, reporting whether a document load has started."""
         self._begin()
-        self._load_started = self._load_cancelled = self._loaded = False
+        self._load_started = self._load_cancelled = self._loaded = self._interrupted = False
         self._load_error = None
         lib, view = self._lib, self._surface
         now = time.monotonic_ns() // 1_000_000 & 0xFFFFFFFF
@@ -376,6 +415,7 @@ class View:
                 self._lib.g_object_unref(image)
 
         self._begin()
+        self._arrive()
         return self._request(start, finish, "taking a snapshot")
 
     def park(self) -> None:
@@ -472,7 +512,7 @@ class View:
     def _begin(self) -> None:
         """Start a public call, whose waits all share one deadline."""
         self._check_open()
-        self._deadline = time.monotonic() + self._timeout
+        self._deadline = min(time.monotonic() + self._timeout, self.until)
 
     def _check_open(self) -> None:
         if self._closed:
@@ -539,24 +579,52 @@ class View:
         if event == LOAD_STARTED:
             self._navigation += 1
             self._load_started, self._load_cancelled, self._loaded = True, False, False
+            self._pending, self._interrupted, self._load_error = True, False, None
+        elif event == LOAD_COMMITTED:
+            self._pending = False
         elif event == LOAD_FINISHED and self._load_started and not self._load_cancelled:
             self._loaded = True
+            self._pending = False
 
     def _on_load_failed(
-        self, _view: int, _event: int, _uri: bytes, error: c._Pointer, _data: None
+        self, _view: int, _event: int, uri: bytes, error: c._Pointer, _data: None
     ) -> int:
+        self._pending = False
         # A newer navigation, such as the next open(), cancels the one before it.
         # WebKit then reports the old one as finished, which must not count.
         kind = error.contents.domain, error.contents.code
         if kind == (self._lib.webkit_network_error_quark(), NETWORK_ERROR_CANCELLED):
             self._load_cancelled = True
-        elif self._load_started or kind != (
-            self._lib.webkit_policy_error_quark(),
-            POLICY_ERROR_INTERRUPTED,
-        ):
-            # An interruption before the start is only a move to a fragment.
+        elif kind != (self._lib.webkit_policy_error_quark(), POLICY_ERROR_INTERRUPTED):
             self._load_error = _message(error)
+        elif self._load_started:
+            # A download or an empty response leaves the current page in place.
+            # An interruption before the start is only a move to a fragment.
+            self._interrupted = True
+            self._note(f"{_text(uri)} did not open a page. Bonker does not save downloads.")
         return 1  # keep WebKit from loading its own error page
+
+    def _note(self, text: str) -> None:
+        if len(self.notices) < 20:
+            self.notices.append(text)
+
+    def _on_dialog(self, _view: int, dialog: int, _data: None) -> int:
+        kind = self._lib.webkit_script_dialog_get_dialog_type(dialog)
+        if kind == LEAVE_PAGE:
+            # Staying would leave the click waiting for a page that never comes.
+            self._lib.webkit_script_dialog_confirm_set_confirmed(dialog, True)
+            self._note("The page asked to confirm leaving. Bonker left.")
+            return 1
+        kind = DIALOGS.get(kind, "script")
+        message = _text(self._lib.webkit_script_dialog_get_message(dialog))
+        answer = "closed it" if kind == "alert" else "answered Cancel"
+        self._note(f"The page opened a {kind} dialog, {message!r}. Bonker {answer}.")
+        return 0  # WebKit closes it, which counts as Cancel
+
+    def _on_create(self, _view: int, action: int, _data: None) -> None:
+        request = self._lib.webkit_navigation_action_get_request(action)
+        uri = _text(self._lib.webkit_uri_request_get_uri(request))
+        self._note(f"The page tried to open {uri or 'a page'} in a new window. Bonker blocked it.")
 
     def _on_terminated(self, _view: int, reason: int, _data: None) -> None:
         reasons = ("crashed", "ran out of memory", "was terminated")
@@ -566,6 +634,10 @@ class View:
         # Composited text and edges can differ from snapshot pixels. Use the
         # event only as a hint to sample sooner, never as the exported image.
         self.presentations += 1
+
+
+def _text(value: bytes | None) -> str:
+    return (value or b"").decode(errors="replace")[:240]
 
 
 def _message(error: c._Pointer) -> str:

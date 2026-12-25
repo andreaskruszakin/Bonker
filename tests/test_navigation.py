@@ -12,6 +12,7 @@ class NavigationTests(unittest.TestCase):
         view._lib.webkit_web_view_is_loading.return_value = False
         view._lib.webkit_web_view_get_main_resource.return_value = None
         view._load_started = view._loaded = view._closed = False
+        view._pending = view._interrupted = False
         view._load_error = None
         view._navigation = view._outstanding = 0
         view._requests = {}

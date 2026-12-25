@@ -2,6 +2,11 @@
 
 ## 25-12-2026
 
+- Checks and screenshots now follow a page that moves by itself. `View._arrive` waits for a started navigation to commit, and `Browser.handle` retries reads on the new page inside one time budget, so a login redirect or a form post no longer breaks the next `wait`. `tests/test_flows.py` runs these against a real server.
+- A checked screenshot fails when the checked text is covered, clipped, off screen or faded out. `shown` and `holders` in `page.js` look at what a person can see. Before this, "Paid" under an error panel passed.
+- `scroll` is a new action in Python, JSON flows and MCP. Clicks scroll a clipped row into view and `capture --region` reaches elements below the fold. `fill` picks dropdown options and sets number, date and time fields.
+- Replies carry `notices` when a page opens a dialog, a new window or a download. `View._on_dialog` leaves a page that guards unsaved edits, where a click used to time out. A 4xx or 5xx page after a click stays open to read.
+- `mcp.serve` starts a new browser on the next action after a worker dies. `Session` closes itself and says so.
 - `page.js` no longer fails a settled screenshot when a visible image is missing or corrupt. It waits for every image to load or fail, including a fallback that `onerror` swaps in. `tests/test_browser.py` covers all three cases.
 - `bench/parallel.py` and `bench/parallel.cjs` compare three Bonker workers with three isolated contexts in one Playwright browser. `bench/report.py` checks both screenshot schedules before drawing the results. `docs/LINUX.md` explains why shared Chromium used less memory here.
 - `README.md` opens with what Bonker is, badges, page links, an architecture diagram and an MCP config to copy. The bat was nearly invisible on GitHub's dark theme, so `assets/mark-dark.svg` replaces it there. `tests/test_name.py` fails when the version, Python or MCP tool badge falls behind the code.

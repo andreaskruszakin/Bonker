@@ -33,9 +33,14 @@ TOOLS = {
         {"target": "ID or selector"},
         ["target"],
     ),
+    "scroll": (
+        "Bring an element to the middle of the viewport.",
+        {"target": "ID or selector"},
+        ["target"],
+    ),
     "fill": (
-        "Fill a text field and check that its edit handlers kept the requested text.",
-        {"target": "ID or selector", "value": "New text"},
+        "Fill a text or date field, or choose a dropdown option. Checks that the page kept it.",
+        {"target": "ID or selector", "value": "New text, or the option's label"},
         ["target", "value"],
     ),
     "wait": (
@@ -49,7 +54,8 @@ TOOLS = {
         ["checks"],
     ),
     "capture": (
-        "Return a PNG. Optional checks must hold as the image settles. Omit instant with checks.",
+        "Return a PNG of the viewport or one element. Optional checks must hold and be on screen. "
+        + "Omit instant with checks.",
         {"region": "CSS selector", "instant": INSTANT, "checks": CHECKS},
         [],
     ),
@@ -134,6 +140,11 @@ def serve(source, **settings):
         def invoke(name, args):
             nonlocal session, loaded, generation
             validate(name, args)
+            if session is not None and session.process.returncode is not None:
+                # The last call reported that the worker died. Start over.
+                resources.close()
+                session = None
+                loaded = False
             if name == "release":
                 resources.close()
                 session = None

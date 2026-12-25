@@ -17,4 +17,7 @@ worker drives a headless WPE WebKit view. Each session owns its worker and stora
 - Test ABI changes against the pinned runtime. Keep the Pillow path working without a compiler.
 - An instant capture skips readiness checks. Label benchmark modes and compare decoded pixels.
 - Keep the master in `exports/` through Git LFS. The original film scene lives in `film/`.
-- The source has an MIT license. Publication and package uploads require a separate decision.
+- The repo is public under the MIT license since 25-12-2026. Uploading a package to PyPI still
+  needs Andreas's decision.
+- Quote a speed only next to what it was measured against. `bench/job.py` is the like-for-like
+  comparison: a whole job, launch to exit, against Playwright as its docs show it.

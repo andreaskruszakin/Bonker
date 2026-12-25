@@ -10,9 +10,11 @@ import time
 from pathlib import Path
 
 from . import media, png
-from .wpe import DocumentChanged, View
+from .wpe import DocumentChanged, PageError, View
 
 PAGE = Path(__file__).with_name("page.js").read_text()
+# These only read the page, so they can start again on the page that replaced it.
+RESUMABLE = {"inspect", "wait", "wait_all", "changes", "capture", "png"}
 TICK = "await new Promise(r=>requestAnimationFrame(r));return 'ok'"
 
 
@@ -21,6 +23,7 @@ class Browser:
         self.size = width * scale, height * scale
         self.scale = scale
         self.timeout = timeout
+        self.until = math.inf
         self.low_memory = low_memory
         self.view = View(
             width, height, scale, timeout, reduced_motion=reduced_motion, low_memory=low_memory
@@ -32,7 +35,8 @@ class Browser:
         self.parked = False
 
     def js(self, op, **args):
-        data = json.dumps({"op": op, "args": args, "timeout": self.timeout * 950}, allow_nan=False)
+        left = min(self.timeout, max(0, self.until - time.monotonic()))
+        data = json.dumps({"op": op, "args": args, "timeout": left * 950}, allow_nan=False)
         # Navigation creates a new global. Install the helper once there.
         key = 'globalThis[Symbol.for("bonker.run")]'
         result = self.view.evaluate(f"return {key}?.({data}) ?? ''")
@@ -84,45 +88,66 @@ class Browser:
                 raise ValueError("Instant capture requires the full viewport.")
             return self.view.snapshot(previous=self.previous, retain=True), (0, 0, *self.size)
 
-        deadline = time.monotonic() + self.timeout
+        deadline = min(time.monotonic() + self.timeout, self.until)
         box = self.region(selector, ready=True, checks=checks)
         view = self.view
         last = self.sample(box, None if selector else self.previous)
         initial = view.presentations
         ticks = 0
         stable = 0
-        while time.monotonic() < deadline:
-            ticks += 1
-            if selector or checks:
-                next_box = self.region(selector, checks=checks)
-                if next_box != box:
-                    box = next_box
-                    stable = 0
-                    last = self.sample(box)
-                    ticks = 0
-                    initial = view.presentations
+        changed = False
+        try:
+            while time.monotonic() < deadline:
+                ticks += 1
+                if selector or checks:
+                    next_box = self.region(selector, checks=checks)
+                    if next_box != box:
+                        box = next_box
+                        stable = 0
+                        last = self.sample(box)
+                        ticks = 0
+                        initial = view.presentations
+                        continue
+                else:
+                    view.evaluate(TICK)
+                # A non-composited paint sends no presentation signal. In that
+                # mode we must sample the middle frame to detect a two-frame cycle.
+                if not self.low_memory and ticks == 1 and initial == view.presentations:
                     continue
-            else:
-                view.evaluate(TICK)
-            # A non-composited paint sends no presentation signal. In that
-            # mode we must sample the middle frame to detect a two-frame cycle.
-            if not self.low_memory and ticks == 1 and initial == view.presentations:
-                continue
-            current = self.sample(box, last)
-            same = current == last
-            last = current
-            if same:
-                stable += 1
-                if stable >= 2 or (
-                    not self.low_memory and ticks >= 2 and initial == view.presentations
-                ):
-                    return current, box
-            else:
-                stable = ticks = 0
-                initial = view.presentations
+                current = self.sample(box, last)
+                same = current == last
+                last = current
+                if same:
+                    stable += 1
+                    if stable >= 2 or (
+                        not self.low_memory and ticks >= 2 and initial == view.presentations
+                    ):
+                        return current, box
+                else:
+                    changed = True
+                    stable = ticks = 0
+                    initial = view.presentations
+        except TimeoutError:
+            # The budget ran out inside a step. Say why if the page never held still.
+            if not changed:
+                raise
         raise TimeoutError("Pixels kept changing. Choose a stable region.")
 
     def handle(self, op, args, progress):
+        # Retries and multi-step commands share one budget. The client gives up
+        # two seconds after it.
+        self.until = math.inf if op == "record" else time.monotonic() + self.timeout
+        self.view.until = self.until
+        while True:
+            try:
+                return self.perform(op, args, progress)
+            except DocumentChanged as exc:
+                # The page moved on by itself, such as a redirect after login.
+                self.previous = None
+                if op not in RESUMABLE:
+                    raise DocumentChanged("The page changed. Inspect it again.") from exc
+
+    def perform(self, op, args, progress):
         if op == "park" and self.parked:
             return {"parked": True}
         if self.parked:
@@ -151,11 +176,18 @@ class Browser:
                 except DocumentChanged:
                     navigated = True
             if navigated:
-                self.view.wait_for_document()
-                self.previous = None
+                try:
+                    if self.view.wait_for_document():
+                        self.previous = None
+                except PageError as exc:
+                    # The error page is what a person would see, so the agent
+                    # can read it. Other failures leave the previous page up.
+                    self.loaded = True
+                    self.previous = None
+                    raise PageError(f"{exc}. The page it returned is open.") from exc
             self.loaded = True
             return dict(clicked=True, **point)
-        if op in ("fill", "wait", "wait_all"):
+        if op in ("fill", "scroll", "wait", "wait_all"):
             return self.js(op, **args)
         if op == "changes":
             pixels, full = self.image(None, args.get("instant", False))
@@ -254,6 +286,9 @@ def main():
                     except Exception as exc:  # noqa: BLE001 - serialize failures at the IPC boundary
                         send(error=str(exc))
                     else:
+                        if isinstance(result, dict) and browser.view.notices:
+                            result["notices"] = browser.view.notices
+                            browser.view.notices = []
                         send(result=result)
                         del result  # Do not retain a large inline image until the next request.
         finally:
