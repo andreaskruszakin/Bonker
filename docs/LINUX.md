@@ -14,6 +14,16 @@ The [second run](../bench/memory-verified.jsonl) added a full settled PNG after 
 
 These measurements use the same 1280 × 720 CSS viewport, 2× scale and normal motion. RAM is process-tree proportional memory immediately after eight switches. Action CPU excludes startup. Each time total adds readiness and the eight timed actions before taking the median across runs. [Reproduce the two runs](../bench/README.md#compare-session-memory).
 
+## When three agents work together
+
+Use shared Chromium when RAM limits the number of agents you can run together. Three agents each switched between two documentation pages eight times. Playwright shared one browser across three isolated contexts. Bonker started a separate worker per session. Before taking their screenshots, the three agents used 846 MiB in low-memory Bonker and 514 MiB in standard Chromium in the simultaneous run.
+
+![Combined time, CPU and session memory for three agents](../assets/parallel.svg)
+
+With all three screenshots requested together, tuned Chromium finished first at 1.10 seconds. Low-memory Bonker took 1.20 seconds and used 2.16 seconds of CPU after startup against 2.62 seconds for tuned Chromium. Standard Chromium used about the same CPU as low-memory Bonker and wrote the smallest set of PNGs, 433 KB against 463 KB. The single-agent launch figures do not predict this workload.
+
+When the agents took turns capturing, tuned Chromium also finished first. The schedules ran at different times on a shared host. Even the stages before the screenshots varied, so the difference between schedules cannot be attributed to capture order alone. [Reproduce both runs](../bench/README.md#three-agents-on-the-same-site).
+
 ## What changed on a real app
 
 A private documentation site has two pages that an agent can switch between. One has a grid of drawings, the other a colour reference. Each step locates the next control, clicks it, waits for the selected link, heading and page content, then saves a verified 2560 × 1440 PNG. Normal motion stays on.

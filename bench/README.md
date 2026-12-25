@@ -225,6 +225,16 @@ env -u BONKER_BASELINE python bench/switches.py out/site.json --browsers --compa
 
 The [session comparison](../docs/LINUX.md#low-memory-sessions) uses the same installed wheel for both modes. Compare elapsed time within a workload. The state-only run can start the next action while the previous transition is still playing.
 
+### Three agents on the same site
+
+Run `python bench/parallel.py out/site.json` with the read-only navigation fixture above. Each trial starts three independent sessions, waits for all three to be ready, checks the links concurrently and saves a final screenshot for each agent. All three pages stay open until the last screenshot. Five rounds rotate the driver order. The [recorded run](parallel.jsonl) used two links, four cycles per agent and three assertions per action, for 600 checked actions and 75 final images.
+
+One Python client starts three Bonker workers. One Node client opens three Playwright contexts in a single browser. Bonker uses `inspect`, a native click and `wait_all`. Playwright locates a visible link by its label and checks the centre before a mouse click. Both verify the heading, page content and selected link together. Each screenshot must settle and the final state must still match. A reference per browser covers all agents and rounds. Both Bonker modes share one reference. Only the moving theme indicator is excluded from repeat comparisons.
+
+Time through the checks is readiness plus the action stage. Time through the screenshots adds the save stage. The harness stops the timers while reading Linux process clocks and proportional memory. CPU excludes startup and shutdown. A new child adds its time since birth. A measured child disappearing fails the run. A process born and gone between samples can escape the count. Memory is the sum for the client and its browser processes at each checkpoint, not the peak.
+
+The [second run](simultaneous.jsonl) uses `python bench/parallel.py out/site.json --simultaneous` to start all three captures together. We separated the schedules after Playwright WebKit failed to get two matching images within ten seconds on the first simultaneous attempt. A later attempt passed. We kept the same image checks and timeout. The [comparison](../docs/LINUX.md#when-three-agents-work-together) uses five completed rounds per schedule, with 1,200 checked actions and 150 output images in total. A failed run does not enter the medians.
+
 ### Memory while checking one element
 
 Run `python bench/switches.py out/site.json --together --region h2 --rounds 8` with a previous `BONKER_BASELINE` and a heading on both pages. The [recorded run](region-live.jsonl) used the two documentation pages above. Both builds captured the same 1872 × 71 heading after checking the content, heading and active link. Region comparisons ignore no pixels, including when the full-screen test has a mask. All 128 crops matched the corresponding reference and each eight-image set contained 50,252 PNG bytes.

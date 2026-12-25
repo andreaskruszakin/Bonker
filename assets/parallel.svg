@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-label="Memory and time for five Linux drivers">
+<rect width="920" height="612" rx="18" fill="#fafafa"/>
+<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">
+<text x="22" y="38" font-size="20" font-weight="600">Three agents, 24 checks, final screenshots one at a time</text>
+<text x="185" y="78" font-weight="600">Ready + actions (+1%)</text>
+<text x="22" y="114">Bonker</text>
+<rect x="185" y="102" width="57.4" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="114" text-anchor="end">2,579 ms</text>
+<text x="22" y="153">Low memory</text>
+<rect x="185" y="141" width="58.2" height="12" rx="3" fill="#1859de"/>
+<text x="408" y="153" text-anchor="end">2,615 ms</text>
+<text x="22" y="192">Chromium</text>
+<rect x="185" y="180" width="42.7" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="192" text-anchor="end">1,919 ms</text>
+<text x="22" y="231">Tuned Chromium</text>
+<rect x="185" y="219" width="36.4" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="231" text-anchor="end">1,637 ms</text>
+<text x="22" y="270">Playwright WebKit</text>
+<rect x="185" y="258" width="130.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="270" text-anchor="end">5,841 ms</text>
+<text x="427" y="78" font-weight="600">Action CPU (-44%)</text>
+<rect x="427" y="102" width="51.6" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="114" text-anchor="end">4,992 ms</text>
+<rect x="427" y="141" width="28.9" height="12" rx="3" fill="#1859de"/>
+<text x="650" y="153" text-anchor="end">2,798 ms</text>
+<rect x="427" y="180" width="25.3" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="192" text-anchor="end">2,452 ms</text>
+<rect x="427" y="219" width="30.9" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="231" text-anchor="end">2,988 ms</text>
+<rect x="427" y="258" width="130.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="270" text-anchor="end">12,580 ms</text>
+<text x="669" y="78" font-weight="600">Active RAM (-21%)</text>
+<rect x="669" y="102" width="104.3" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="114" text-anchor="end">1,060 MiB</text>
+<rect x="669" y="141" width="82.1" height="12" rx="3" fill="#1859de"/>
+<text x="892" y="153" text-anchor="end">834 MiB</text>
+<rect x="669" y="180" width="53.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="192" text-anchor="end">538 MiB</text>
+<rect x="669" y="219" width="54.1" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="231" text-anchor="end">550 MiB</text>
+<rect x="669" y="258" width="130.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="270" text-anchor="end">1,320 MiB</text>
+<text x="22" y="318" font-size="20" font-weight="600">Three agents, 24 checks, final screenshots together</text>
+<text x="185" y="358" font-weight="600">Ready + actions (-24%)</text>
+<text x="22" y="394">Bonker</text>
+<rect x="185" y="382" width="82.2" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="394" text-anchor="end">1,579 ms</text>
+<text x="22" y="433">Low memory</text>
+<rect x="185" y="421" width="62.2" height="12" rx="3" fill="#1859de"/>
+<text x="408" y="433" text-anchor="end">1,195 ms</text>
+<text x="22" y="472">Chromium</text>
+<rect x="185" y="460" width="64.8" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="472" text-anchor="end">1,245 ms</text>
+<text x="22" y="511">Tuned Chromium</text>
+<rect x="185" y="499" width="57.4" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="511" text-anchor="end">1,104 ms</text>
+<text x="22" y="550">Playwright WebKit</text>
+<rect x="185" y="538" width="130.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="408" y="550" text-anchor="end">2,499 ms</text>
+<text x="427" y="358" font-weight="600">Action CPU (-56%)</text>
+<rect x="427" y="382" width="63.8" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="394" text-anchor="end">4,910 ms</text>
+<rect x="427" y="421" width="28.0" height="12" rx="3" fill="#1859de"/>
+<text x="650" y="433" text-anchor="end">2,155 ms</text>
+<rect x="427" y="460" width="28.5" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="472" text-anchor="end">2,193 ms</text>
+<rect x="427" y="499" width="34.1" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="511" text-anchor="end">2,623 ms</text>
+<rect x="427" y="538" width="130.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="650" y="550" text-anchor="end">10,012 ms</text>
+<text x="669" y="358" font-weight="600">Active RAM (-21%)</text>
+<rect x="669" y="382" width="103.8" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="394" text-anchor="end">1,074 MiB</text>
+<rect x="669" y="421" width="82.2" height="12" rx="3" fill="#1859de"/>
+<text x="892" y="433" text-anchor="end">851 MiB</text>
+<rect x="669" y="460" width="52.1" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="472" text-anchor="end">540 MiB</text>
+<rect x="669" y="499" width="54.8" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="511" text-anchor="end">568 MiB</text>
+<rect x="669" y="538" width="130.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="892" y="550" text-anchor="end">1,346 MiB</text>
+<text x="22" y="590">Percentages compare low memory to default Bonker. Shorter bars are better.</text>
+</g></svg>
