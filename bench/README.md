@@ -28,7 +28,20 @@ The [announcement run](launch.jsonl) used the installed Bonker 0.1.0 Linux wheel
 
 The 6.2× speed ratio and 33% PNG reduction use unrounded medians against **standard Playwright Chromium**. Against tuned Chromium, the speed ratio is 3.0×. These figures exclude startup and waiting for motion. Every repeat matched its own driver's initial pixels. Different engines draw different pixels. See [screenshot fidelity](#screenshot-fidelity) before using one to validate another.
 
-The 12-second announcement shows the original checkout at normal speed as an illustration. The measured page is `bench/dashboard.html`. The [film benchmark](#production-film) still uses `film/reference.html`, the unmodified eight-second animation. Historical logs retain the engine key `cruncher`.
+The 15-second announcement shows the original checkout at normal speed as an illustration. The measured page for the first comparison is `bench/dashboard.html`. The [film benchmark](#production-film) still uses `film/reference.html`, the unmodified eight-second animation. Historical logs retain the engine key `cruncher`.
+
+### Live app comparison
+
+The second comparison uses the [verified navigation measurements](memory-verified.jsonl). An agent switched between two live documentation pages eight times. Each action checked the heading, selected link and content together, then saved a settled 2560 × 1440 screenshot. Both drivers used normal motion. Only the moving theme indicator was excluded from repeat pixel comparisons. See [the setup and commands](#compare-session-memory).
+
+`bench/launch.py` compares default Bonker (`current`) with tuned Chromium (`chromium-fast`). It takes the median of five runs per driver. CPU is the process tree's CPU time during the eight actions. Elapsed time adds readiness to the eight action times **within each run** before taking the median.
+
+| Measurement | Tuned Chromium | Bonker | Reduction |
+| --- | ---: | ---: | ---: |
+| Action CPU time | 5,450 ms | 2,830 ms | 48.1% |
+| Elapsed time including startup | 3,376.42 ms | 3,137.43 ms | 7.1% |
+
+The film rounds these reductions to 48% and 7%. Bonker used less CPU in all five paired rounds and finished sooner in four. Against standard Chromium the corresponding medians were 3,560 ms of action CPU and 4,682.15 ms elapsed. The page and its data are private. The numbers describe this job on this host.
 
 ## Add the Linux Scene reference
 

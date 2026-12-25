@@ -6,9 +6,15 @@ Give your coding agent a Linux browser without starting Chrome or a desktop. Bon
 
 **Linux alpha.** Use it on trusted apps and fixtures. Bonker drives [WPE WebKit](https://wpewebkit.org/) directly. Playwright supplies the engine download. Each session owns a fresh browser view and discards its storage on exit.
 
+## What the launch numbers mean
+
+- **6.2× faster warm screenshots, 33% smaller PNGs.** One static [1600 × 900 dashboard](bench/README.md#bonker-announcement), instant capture against standard Playwright Chromium. Against tuned Chromium the speed ratio was 3.0×. This excludes launch and motion checks.
+- **48% less CPU time, 7% less elapsed time.** On a [live documentation site](bench/README.md#live-app-comparison), default Bonker checked eight page switches and saved eight settled screenshots against tuned Chromium. CPU time excludes startup. Elapsed time includes it. These are medians of five runs on one Linux host.
+- **Where to keep Chromium.** WebKit draws some pages differently. Test Chromium-specific behaviour in Chromium. Sharing one Chromium browser across isolated contexts can use less RAM than running several Bonker workers. The [low-memory option](docs/LINUX.md#low-memory-sessions) helps state checks but can slow frequent screenshots.
+
 ## Try a checkout
 
-Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ and Node 20+. Install Git LFS before cloning if you want the [Bonker announcement](exports/bonker-12s.mp4).
+Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ and Node 20+. Install Git LFS before cloning if you want the [Bonker announcement](exports/bonker-15s.mp4).
 
 ```sh
 python3 -m venv .venv
@@ -91,7 +97,7 @@ If your scene draws solely from the supplied time, set `window.render.canRunHidd
 bonker record examples/counter.html --width 1920 --height 1080 --frames 120 --fps 60 -o out/counter.mp4
 ```
 
-The [Bonker launch film](film/index.html) uses this API. Install Inter and run `bash film/render.sh` to rebuild the 12-second 4K master and GIF. The checkout plays at its original speed. The [faster nine-second cut](exports/bonker-9s.mp4) is still available. The [original eight-second scene](film/reference.html) and its [master](exports/cruncher-8s.mp4) remain the fixed inputs for the [recording comparisons](bench/README.md#production-film).
+The [Bonker launch film](film/index.html) uses this API. Install Inter and run `bash film/render.sh` to rebuild the 15-second 4K master and GIF. The checkout plays at its original speed, as in the [12-second cut](exports/bonker-12s.mp4). The [faster nine-second cut](exports/bonker-9s.mp4) is still available. The [original eight-second scene](film/reference.html) and its [master](exports/cruncher-8s.mp4) remain the fixed inputs for the [recording comparisons](bench/README.md#production-film).
 
 ## What gets faster?
 
