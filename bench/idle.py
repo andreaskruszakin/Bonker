@@ -65,6 +65,11 @@ def trial(executable, folder, *, settled=False):
             raise RuntimeError("Process tree changed during measurement")
         cpu = sum(end_cpu[pid] - start_cpu[pid] for pid in start_cpu) / (REPEATS * 1e6)
         active = usage(proc.pid, True)
+        # WebKit paints in a child process. Measure the encoder worker's
+        # own high-water mark separately from retained process-tree PSS.
+        (worker,) = Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()
+        status = Path(f"/proc/{worker}/status").read_text()
+        peak = int(status.split("VmHWM:")[1].split()[0]) / 1024
         start = now()
         ask(op="park")
         parking = now() - start
@@ -83,22 +88,26 @@ def trial(executable, folder, *, settled=False):
         if status:
             raise RuntimeError("Browser failed to exit cleanly")
     hashes = []
+    encoded = set()
     for name in (*warmups, *repeats, "resumed.png"):
+        encoded.add(hashlib.sha256((folder / name).read_bytes()).hexdigest())
         with Image.open(folder / name) as image:
             if image.size != (3840, 2160):
                 raise ValueError("Expected a 4K still")
             hashes.append(hashlib.sha256(image.convert("RGB").tobytes()).hexdigest())
-    if len(set(hashes)) != 1:
-        raise ValueError("Pixels changed after parking")
+    if len(set(hashes)) != 1 or len(encoded) != 1:
+        raise ValueError("Screenshots changed across captures or after parking")
     return {
         "repeat_ms": round(elapsed, 2),
         "cpu_ms": round(cpu, 2),
         "active_pss_mib": active,
+        "worker_peak_rss_mib": round(peak, 2),
         "parked_pss_mib": parked,
         "park_ms": round(parking, 2),
         "resume_ms": round(resume, 2),
         "bytes": info["bytes"],
         "rgb_sha256": hashes[0],
+        "png_sha256": encoded.pop(),
     }
 
 

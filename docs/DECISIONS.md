@@ -14,6 +14,17 @@ Instant screenshots encode while WebKit owns the pixels too. For settled screens
 the worker keeps a reference to WebKit's immutable bytes until the comparison and
 encoding finish.
 
+## Pack large flat screenshots in strips
+
+Packing one 4K frame into RGB used another 23.7 MiB before compression. The worker
+now feeds whole rows to one zlib-ng stream in batches of at most 256 KiB. It chooses
+the encoder from samples across the full image before packing the first row. A detailed
+band halfway down the page cannot change the filter or break the stream.
+
+Below two million pixels, small batches sometimes took more CPU than packing the frame
+in one pass. Those images keep the previous path. The cutoff is a choice for the tested
+Linux CPU. Neither path skips a pixel or reuses a screenshot.
+
 ## Keep one copy of the last patch frame
 
 An agent can ask for a patch long after WebKit has released the image. Holding a

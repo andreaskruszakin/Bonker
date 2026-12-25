@@ -44,25 +44,31 @@ static void pack_rgb_ssse3(uint8_t *dst, const uint8_t *src, int width) {
 static PyObject *pack_flat(PyObject *self, PyObject *args) {
     const uint8_t *pixels;
     Py_ssize_t length;
-    int w, h;
-    if (!PyArg_ParseTuple(args, "y#ii", &pixels, &length, &w, &h))
+    int w, h, start = 0, stop;
+    if (!PyArg_ParseTuple(args, "y#ii|ii", &pixels, &length, &w, &h, &start, &stop))
         return NULL;
-    if (w < 1 || h < 1 || w > 8192 || h > 8192 || w*h*4 != length) {
+    if (PyTuple_GET_SIZE(args) < 5) stop = h;
+    if (w < 1 || h < 1 || w > 8192 || h > 8192 || w*h*4 != length ||
+        start < 0 || stop > h || start >= stop) {
         PyErr_SetString(PyExc_ValueError, "Invalid BGRA frame.");
         return NULL;
     }
-    if (w < 64 || w*h < 65536) Py_RETURN_NONE;
-    int samples = 0, repeated = 0;
-    for (int y = 0; y < h; y += 11) {
-        const uint8_t *line = pixels + y*w*4;
-        for (int x = 1; x < w; x += 17) {
-            samples++;
-            repeated += memcmp(line + x*4, line + x*4 - 4, 4) == 0;
+    // Choose an encoder once from the whole frame, even when only the
+    // first rows are requested. Later strips can contain photographs.
+    if (!start) {
+        if (w < 64 || w*h < 65536) Py_RETURN_NONE;
+        int samples = 0, repeated = 0;
+        for (int y = 0; y < h; y += 11) {
+            const uint8_t *line = pixels + y*w*4;
+            for (int x = 1; x < w; x += 17) {
+                samples++;
+                repeated += memcmp(line + x*4, line + x*4 - 4, 4) == 0;
+            }
         }
+        if (repeated * 3 < samples * 2) Py_RETURN_NONE;
     }
-    if (repeated * 3 < samples * 2) Py_RETURN_NONE;
 
-    PyObject *raw = PyBytes_FromStringAndSize(NULL, (3*w+1)*h);
+    PyObject *raw = PyBytes_FromStringAndSize(NULL, (3*w+1)*(stop-start));
     if (!raw) return NULL;
     uint8_t *dst = (uint8_t *)PyBytes_AS_STRING(raw);
     void (*pack)(uint8_t *, const uint8_t *, int) = pack_rgb;
@@ -70,7 +76,8 @@ static PyObject *pack_flat(PyObject *self, PyObject *args) {
     if (__builtin_cpu_supports("ssse3")) pack = pack_rgb_ssse3;
 #endif
     Py_BEGIN_ALLOW_THREADS
-    for (int j = 0; j < h; ++j) {
+    pixels += start*w*4;
+    for (int j = start; j < stop; ++j) {
         *dst++ = 0;
         pack(dst, pixels, w);
         pixels += w*4;

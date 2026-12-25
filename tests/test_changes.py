@@ -116,6 +116,36 @@ class PatchTests(unittest.TestCase):
                 self.assertEqual(decoded.tobytes(), frame.tobytes())
 
     @unittest.skipUnless(png.compress_rows and png.zlib_ng, "native flat encoder unavailable")
+    def test_stream_keeps_detailed_rows_and_final_pixel(self):
+        width, height = 2049, 1025
+        frame = Image.new("RGB", (width, height), (251, 242, 234))
+        # One strip has no repeated pixels. The surrounding image still
+        # qualifies for flat encoding and must keep the same filter.
+        detail = Image.frombytes("RGB", (width, 85), bytes(range(255)) * width)
+        frame.paste(detail, (0, 42))
+        frame.putpixel((width - 1, height - 1), (1, 2, 3))
+        pixels = frame.tobytes("raw", "BGRX")
+        reference = png.pack_flat(pixels, width, height)
+        with patch.object(png, "pack_flat", wraps=png.pack_flat) as pack:
+            self.assertEqual(png._flat(pixels, width, height), png.zlib_ng.compress(reference, 3))
+            self.assertGreater(pack.call_count, 1)
+            for call in pack.call_args_list:
+                start, stop = call.args[-2:]
+                self.assertLessEqual((stop - start) * (width * 3 + 1), 256 * 1024)
+        data = png.encode(pixels, frame.size, (0, 0, *frame.size))
+        with Image.open(io.BytesIO(data)) as result:
+            self.assertEqual(result.tobytes(), frame.tobytes())
+
+    @unittest.skipUnless(png.compress_rows, "native packer unavailable")
+    def test_strip_bounds_must_be_inside_the_original_buffer(self):
+        pixels = bytes(321 * 245 * 4)
+        for start, stop in [(-1, 4), (0, 246), (3, 2), (4, 4), (0, -1), (245, 246)]:
+            with self.subTest(start=start, stop=stop), self.assertRaises(ValueError):
+                png.pack_flat(pixels, 321, 245, start, stop)
+        with self.assertRaises(ValueError):
+            png.pack_flat(pixels[:-1], 321, 245, 0, 10)
+
+    @unittest.skipUnless(png.compress_rows and png.zlib_ng, "native flat encoder unavailable")
     def test_only_large_flat_viewports_use_fast_path(self):
         size = (320, 240)
         flat = bytes(320 * 240 * 4)
