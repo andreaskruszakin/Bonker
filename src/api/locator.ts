@@ -312,7 +312,7 @@ export class Locator extends LocatorOwner {
       for (;;) {
         const { done, frame } = await this.must<{ x: number; y: number }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, ...target }], limit)
         if (options.trial) { await frame._ask('landed', [], () => []).catch(() => {}); return }
-        const offset = frame._parent ? await frame._offset() : { x: 0, y: 0 }
+        const offset = frame._parent ? await this.offset(frame, done, limit) : { x: 0, y: 0 }
         if (page._slowMo) await sleep(page._slowMo)
         await act(done.x + offset.x, done.y + offset.y)
         if (options.force) break
@@ -323,6 +323,16 @@ export class Locator extends LocatorOwner {
       }
     } finally { if (before) await page.keyboard.hold(before) }
     if (!options.noWaitAfter) await page._afterAction(limit)
+  }
+  /** Where the frame is once the point can be seen. A frame in another process has to ask its parent to scroll, and that takes a moment. */
+  private async offset(frame: Frame, { x, y }: { x: number; y: number }, limit: Deadline) {
+    const page = this.page()
+    const { width, height } = page.viewportSize() ?? await page.mainFrame().evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    for (let look = 0; ; look++) {
+      const at = await frame._offset()
+      if ((x + at.x >= 0 && y + at.y >= 0 && x + at.x <= width && y + at.y <= height) || look === 50 || limit.over()) return at
+      await sleep(20)
+    }
   }
   async click(options: PointOptions = {}) { await this.point('click', options, { enabled: true, guard: 'mouse' }, (x, y) => this.page().mouse.click(x, y, options)) }
   async dblclick(options: PointOptions = {}) { await this.point('dblclick', options, { enabled: true, guard: 'mouse' }, (x, y) => this.page().mouse.click(x, y, { ...options, clickCount: 2 })) }

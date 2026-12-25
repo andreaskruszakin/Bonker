@@ -14,6 +14,11 @@ class Session extends Hub {
     if (this.detached) return Promise.reject(new ProtocolError(method, 'Target page, context or browser has been closed'))
     return this.pipe.send(method, params, this.id ? { sessionId: this.id } : {}, this.id, now)
   }
+  /** Ids are only unique within a session, so outside the page's own one they carry its name. */
+  mark<T extends string | number>(id: T): T | string { return this.guest ? `${this.id}|${id}` : id }
+  own(remote: Remote): Remote { return this.guest && remote.objectId ? { ...remote, objectId: this.mark(remote.objectId) } : remote }
+  /** Set for a frame that lives in another process than its page. */
+  guest = false
   /** Fire and forget, for settings whose failure only means the page is gone. */
   post(method: string, params: Json = {}) { this.send(method, params).catch(() => {}) }
 }
@@ -224,10 +229,10 @@ async function run(client: Session, method: 'Runtime.evaluate' | 'Runtime.callFu
   if (exceptionDetails) throw asThrown(exceptionDetails)
   return result
 }
-const said = (event: Json): ConsoleInfo => {
+const said = (event: Json, client?: Session): ConsoleInfo => {
   const frame = event.stackTrace?.callFrames[0]
   return {
-    type: event.type, args: event.args, contextId: event.executionContextId, text: event.args.map(preview).join(' '),
+    type: event.type, args: client?.guest ? event.args.map((arg: Remote) => client.own(arg)) : event.args, contextId: client ? client.mark(event.executionContextId) : event.executionContextId, text: event.args.map(preview).join(' '),
     location: { url: frame?.url ?? '', lineNumber: frame?.lineNumber ?? 0, columnNumber: frame?.columnNumber ?? 0 },
   }
 }
@@ -248,10 +253,11 @@ class ChromiumWorker implements WorkerDriver {
 class ChromiumPage implements PageDriver {
   host!: PageHost
   ready!: Promise<void>
-  private readonly frames = new Set<string>()
+  /** Which session speaks for each frame. */
+  private readonly frames = new Map<string, Session>()
   private started = false
   private scripts: string[] = []
-  private readonly scriptIds: Promise<string>[] = []
+  private readonly scriptIds = new Map<Session, Promise<string>[]>()
   private routing = false
   private readonly asked = new Set<string>()
   private get logins() { return Boolean(this.emulation.credentials?.length || this.context.options.login?.username) }
@@ -274,39 +280,40 @@ class ChromiumPage implements PageDriver {
   start() {
     const { client } = this
     this.listen()
-    const frameTree = client.send('Page.getFrameTree', {}, ({ frameTree }) => this.adoptTree(frameTree))
+    const frameTree = client.send('Page.getFrameTree', {}, ({ frameTree }) => this.adoptTree(client, frameTree))
     const { routing } = this
-    this.scriptIds.push(...this.scripts.map((source) => this.addScript(source)))
+    const scripts = this.addScripts(client, this.scripts)
     this.started = true
     const steps = [
       client.send('Page.enable'), frameTree,
       client.send('Page.setLifecycleEventsEnabled', { enabled: true }), client.send('Runtime.enable'), client.send('Network.enable'), client.send('Log.enable'),
       ...this.bindings.map((name) => client.send('Runtime.addBinding', { name })),
       ...(this.context.borrowed ? [] : [client.send('Emulation.setFocusEmulationEnabled', { enabled: true })]), this.emulate(this.emulation),
-      ...this.scriptIds,
+      ...scripts,
       ...(routing || this.logins ? [this.setRouting(routing)] : []),
-      this.watchWorkers(client),
+      this.watchTargets(client),
       client.send('Runtime.runIfWaitingForDebugger'),
     ]
-    this.ready = Promise.all(steps).then(() => {})
+    // Frames of other sites that were already there have introduced themselves by now.
+    this.ready = Promise.all(steps).then(async () => { await Promise.all([...this.rooms.values()]) })
     this.ready.catch(() => {})
   }
 
-  private adoptTree(tree: Json) {
+  private adoptTree(client: Session, tree: Json, parentId = tree.frame.parentId) {
     const { frame } = tree
-    this.frames.add(frame.id)
-    this.host.frameAttached(frame.id, frame.parentId)
-    this.host.frameNavigated({ id: frame.id, parentId: frame.parentId, url: frame.url + (frame.urlFragment ?? ''), name: frame.name, loaderId: frame.loaderId }, true)
-    for (const child of tree.childFrames ?? []) this.adoptTree(child)
+    this.frames.set(frame.id, client)
+    this.host.frameAttached(frame.id, parentId)
+    // A frame that is only just moving in has nothing to show yet.
+    if (!client.guest || frame.url) this.host.frameNavigated({ id: frame.id, parentId, url: frame.url + (frame.urlFragment ?? ''), name: frame.name, loaderId: frame.loaderId }, true)
+    for (const child of tree.childFrames ?? []) this.adoptTree(client, child)
   }
 
-  private listen() {
-    const { client } = this
+  private listen(client = this.client) {
     const on = (name: string, handler: (event: Json) => void) => client.on(name, handler)
-    on('Page.frameAttached', ({ frameId, parentFrameId }) => { this.frames.add(frameId); this.host.frameAttached(frameId, parentFrameId) })
+    on('Page.frameAttached', ({ frameId, parentFrameId }) => { this.frames.set(frameId, client); this.host.frameAttached(frameId, parentFrameId) })
     on('Page.frameDetached', ({ frameId, reason }) => { if (reason !== 'swap') { this.frames.delete(frameId); this.host.frameDetached(frameId) } })
     on('Page.frameNavigated', ({ frame }) => {
-      this.frames.add(frame.id)
+      this.frames.set(frame.id, client)
       this.host.frameNavigated({ id: frame.id, parentId: frame.parentId, url: frame.url + (frame.urlFragment ?? ''), name: frame.name, loaderId: frame.loaderId }, false)
     })
     on('Page.navigatedWithinDocument', ({ frameId, url }) => this.host.frameMovedWithin(frameId, url))
@@ -316,16 +323,16 @@ class ChromiumPage implements PageDriver {
       if (name === 'load') this.host.frameLifecycle(frameId, 'load')
       else if (name === 'DOMContentLoaded') this.host.frameLifecycle(frameId, 'domcontentloaded')
     })
-    on('Runtime.executionContextCreated', ({ context }) => { if (context.auxData?.isDefault) this.host.contextCreated(context.auxData.frameId, context.id, client) })
-    on('Runtime.executionContextDestroyed', ({ executionContextId }) => this.host.contextDestroyed(executionContextId, client))
+    on('Runtime.executionContextCreated', ({ context }) => { if (context.auxData?.isDefault) this.host.contextCreated(context.auxData.frameId, client.mark(context.id), client) })
+    on('Runtime.executionContextDestroyed', ({ executionContextId }) => this.host.contextDestroyed(client.mark(executionContextId), client))
     on('Runtime.executionContextsCleared', () => this.host.contextsCleared(client))
-    on('Runtime.consoleAPICalled', (event) => this.host.consoleMessage(said(event)))
+    on('Runtime.consoleAPICalled', (event) => this.host.consoleMessage(said(event, client)))
     on('Log.entryAdded', ({ entry }) => {
-      if (entry.args) for (const arg of entry.args) if (arg.objectId) this.release(arg.objectId)
+      if (entry.args) for (const arg of entry.args) if (arg.objectId) client.post('Runtime.releaseObject', { objectId: arg.objectId })
       if (entry.source !== 'worker') this.host.consoleMessage({ type: entry.level === 'verbose' ? 'debug' : entry.level, text: entry.text, args: [], location: { url: entry.url ?? '', lineNumber: entry.lineNumber ?? 0, columnNumber: 0 } })
     })
     on('Runtime.exceptionThrown', ({ exceptionDetails }) => this.host.pageError(toError(exceptionDetails)))
-    on('Runtime.bindingCalled', ({ name, payload, executionContextId }) => this.host.bindingCalled(name, payload, executionContextId))
+    on('Runtime.bindingCalled', ({ name, payload, executionContextId }) => this.host.bindingCalled(name, payload, client.mark(executionContextId)))
     on('Page.javascriptDialogOpening', ({ type, message, defaultPrompt }) => this.host.dialogOpened({
       type, message, defaultValue: defaultPrompt ?? '', answer: (accept, promptText) => client.send('Page.handleJavaScriptDialog', { accept, promptText }),
     }))
@@ -339,11 +346,40 @@ class ChromiumPage implements PageDriver {
     this.listenToNetwork(client)
   }
 
+  /** Frames that live in another process, because they belong to another site. Settles when each can be used. */
+  private readonly rooms = new Map<Session, Promise<unknown>>()
+  private get documents() { return [this.client, ...this.rooms.keys()] }
+  private moveIn(session: Session, frameId: string, parentId: string | undefined, held: boolean) {
+    session.guest = true
+    this.listen(session)
+    this.frames.set(frameId, session)
+    const tree = session.send('Page.getFrameTree', {}, ({ frameTree }) => { if (this.frames.get(frameId) === session) this.adoptTree(session, frameTree, parentId) })
+    this.rooms.set(session, Promise.all([
+      session.send('Page.enable'), tree, session.send('Page.setLifecycleEventsEnabled', { enabled: true }), session.send('Runtime.enable'), session.send('Network.enable'), session.send('Log.enable'),
+      ...this.bindings.map((name) => session.send('Runtime.addBinding', { name })),
+      ...this.settings(session), ...this.addScripts(session, this.scripts),
+      ...(this.emulation.headers ? [session.send('Network.setExtraHTTPHeaders', { headers: this.emulation.headers })] : []),
+      ...(this.emulation.offline ? [session.send('Network.emulateNetworkConditions', conditions(true))] : []),
+      ...(this.chooser ? [session.send('Page.setInterceptFileChooserDialog', { enabled: true })] : []),
+      ...(this.routing || this.logins ? [this.intercept(session), ...this.forget(session)] : []),
+      this.watchTargets(session, frameId),
+      ...(held ? [session.send('Runtime.runIfWaitingForDebugger')] : []),
+    ]).catch(() => {}))
+    session.onclose = () => {
+      this.rooms.delete(session)
+      this.scriptIds.delete(session)
+      this.host.contextsCleared(session)
+      // It went home to its parent's process, or it is gone. The parent tells of the first, if we give it a moment.
+      void this.client.send('Page.enable').catch(() => {}).then(() => { if (this.frames.get(frameId) === session) { this.frames.delete(frameId); this.host.frameDetached(frameId) } })
+    }
+  }
+
   /** Workers have a line of their own, and what they ask the network for is only told there. */
   private readonly crew = new Map<Session, string>()
-  private watchWorkers(client: Session, frameId?: string) {
+  private watchTargets(client: Session, frameId?: string) {
     client.on('Target.attachedToTarget', ({ sessionId, targetInfo, waitingForDebugger }) => {
       const session = this.browser.addSession(sessionId)
+      if (targetInfo.type === 'iframe') return this.moveIn(session, targetInfo.targetId, targetInfo.parentFrameId, waitingForDebugger)
       if (targetInfo.type !== 'worker') {
         if (waitingForDebugger) session.post('Runtime.runIfWaitingForDebugger')
         client.post('Target.detachFromTarget', { sessionId })
@@ -361,7 +397,7 @@ class ChromiumPage implements PageDriver {
       if (headers) session.post('Network.setExtraHTTPHeaders', { headers })
       if (offline) session.post('Network.emulateNetworkConditions', conditions(offline))
       if (this.routing || this.logins) this.intercept(session).catch(() => {})
-      this.watchWorkers(session, owner).catch(() => {})
+      this.watchTargets(session, owner).catch(() => {})
       worker.start()
     })
     client.on('Target.detachedFromTarget', ({ sessionId }) => this.browser.detached(sessionId))
@@ -373,7 +409,7 @@ class ChromiumPage implements PageDriver {
     const on = (name: string, handler: (event: Json) => void) => client.on(name, handler)
     on('Network.requestWillBeSent', (event) => {
       if (event.request.url.startsWith('data:')) return
-      if (owner) this.askedBy.set(event.requestId, client)
+      if (client !== this.client) this.askedBy.set(event.requestId, client)
       if (event.redirectResponse) this.response(event.requestId, event.redirectResponse, Boolean(event.redirectHasExtraInfo))
       const { request } = event
       this.host.requestSent({
@@ -382,7 +418,7 @@ class ChromiumPage implements PageDriver {
         resourceType: (event.type ?? 'other').toLowerCase(), redirectedFrom: event.redirectResponse ? event.requestId : undefined, time: event.wallTime * 1000,
       })
     })
-    on('Network.responseReceived', ({ requestId, response, hasExtraInfo }) => this.response(requestId, response, Boolean(hasExtraInfo)))
+    on('Network.responseReceived', ({ requestId, response, hasExtraInfo }) => { if (client !== this.client) this.askedBy.set(requestId, client); this.response(requestId, response, Boolean(hasExtraInfo)) })
     on('Network.requestWillBeSentExtraInfo', ({ requestId, headers }) => this.host.rawHeaders(requestId, 'request', headerList(headers)))
     on('Network.responseReceivedExtraInfo', ({ requestId, headers }) => this.host.rawHeaders(requestId, 'response', headerList(headers)))
     on('Network.loadingFinished', ({ requestId, encodedDataLength }) => {
@@ -442,17 +478,36 @@ class ChromiumPage implements PageDriver {
     })
   }
 
-  async evaluate(contextId: number, expression: string): Promise<Remote> {
-    return run(this.client, 'Runtime.evaluate', { expression, contextId, returnByValue: false, awaitPromise: false, userGesture: true })
+  /** The session an id came from, and the id as that session knows it. */
+  private at(id: string | number): [Session, string | number] {
+    const split = typeof id === 'string' ? id.indexOf('|') : -1
+    if (split < 0) return [this.client, id]
+    const name = (id as string).slice(0, split)
+    const session = [...this.rooms.keys()].find((entry) => entry.id === name)
+    if (!session) throw new ProtocolError('Runtime.callFunctionOn', 'Cannot find context with specified id')
+    return [session, (id as string).slice(split + 1)]
   }
-  async call(objectId: string, functionDeclaration: string, args: RemoteArg[], returnByValue: boolean): Promise<Remote> {
-    return run(this.client, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, awaitPromise: true, userGesture: true })
+  async evaluate(marked: number | string, expression: string): Promise<Remote> {
+    const [client, contextId] = this.at(marked)
+    return client.own(await run(client, 'Runtime.evaluate', { expression, contextId: Number(contextId), returnByValue: false, awaitPromise: false, userGesture: true }))
   }
-  release(objectId: string) { this.client.post('Runtime.releaseObject', { objectId }) }
+  async call(marked: string, functionDeclaration: string, args: RemoteArg[], returnByValue: boolean): Promise<Remote> {
+    const [client, objectId] = this.at(marked)
+    if (client.guest || args.some((arg) => arg.objectId?.includes('|'))) {
+      args = args.map((arg) => {
+        if (!arg.objectId) return arg
+        const [home, objectId] = this.at(arg.objectId)
+        if (home !== client) throw new Error('JSHandles can be evaluated only in the context they were created!')
+        return { objectId: objectId as string }
+      })
+    }
+    return client.own(await run(client, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, awaitPromise: true, userGesture: true }))
+  }
+  release(marked: string) { try { const [client, objectId] = this.at(marked); client.post('Runtime.releaseObject', { objectId }) } catch { /* it went with its frame */ } }
 
   async navigate(frameId: string, url: string, referrer?: string) {
     await this.use()
-    const { loaderId, errorText, isDownload } = await this.client.send('Page.navigate', { url, frameId, referrer, referrerPolicy: 'unsafeUrl' })
+    const { loaderId, errorText, isDownload } = await (this.frames.get(frameId) ?? this.client).send('Page.navigate', { url, frameId, referrer, referrerPolicy: 'unsafeUrl' })
     return { loaderId, error: isDownload ? 'Download is starting' : errorText }
   }
   async reload() { await this.client.send('Page.reload') }
@@ -480,6 +535,20 @@ class ChromiumPage implements PageDriver {
       }
       jobs.push(client.send('Emulation.setDeviceMetricsOverride', this.metrics))
     }
+    this.styled ||= Boolean(changed && touches('media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast'))
+    jobs.push(...this.documents.flatMap((session) => this.settings(session, changed)))
+    if (touches('headers') && next.headers) jobs.push(...this.everyone.map((session) => session.send('Network.setExtraHTTPHeaders', { headers: next.headers })))
+    if (touches('offline') && next.offline !== undefined) { const { offline } = next; jobs.push(...this.everyone.map((session) => session.send('Network.emulateNetworkConditions', conditions(offline)))) }
+    if (changed?.includes('credentials')) jobs.push(this.setRouting(this.routing))
+    await Promise.all(jobs)
+  }
+  /** Something asked for a look, so a borrowed tab no longer keeps its owner's. */
+  private styled = false
+  /** What each process has to be told, apart from the size, which belongs to the page. */
+  private settings(client: Session, changed?: (keyof Emulation)[]) {
+    const next = this.emulation
+    const touches = (...keys: (keyof Emulation)[]) => !changed || keys.some((key) => changed.includes(key))
+    const jobs: Promise<any>[] = []
     if (touches('hasTouch') && next.hasTouch) jobs.push(client.send('Emulation.setTouchEmulationEnabled', { enabled: true }))
     if (touches('userAgent', 'locale') && (next.userAgent || next.locale)) jobs.push(client.send('Emulation.setUserAgentOverride', { userAgent: next.userAgent ?? '', acceptLanguage: next.locale, userAgentMetadata: next.userAgent ? metadata(next.userAgent, next.isMobile) : undefined }))
     if (touches('locale') && next.locale) jobs.push(client.send('Emulation.setLocaleOverride', { locale: next.locale }).catch(() => {}))
@@ -487,11 +556,8 @@ class ChromiumPage implements PageDriver {
     if (touches('javaScriptEnabled') && next.javaScriptEnabled === false) jobs.push(client.send('Emulation.setScriptExecutionDisabled', { value: true }))
     if (touches('bypassCSP') && next.bypassCSP) jobs.push(client.send('Page.setBypassCSP', { enabled: true }))
     if (touches('ignoreHTTPSErrors') && next.ignoreHTTPSErrors) jobs.push(client.send('Security.setIgnoreCertificateErrors', { ignore: true }))
-    if (touches('headers') && next.headers) jobs.push(...this.everyone.map((session) => session.send('Network.setExtraHTTPHeaders', { headers: next.headers })))
-    if (touches('offline') && next.offline !== undefined) { const { offline } = next; jobs.push(...this.everyone.map((session) => session.send('Network.emulateNetworkConditions', conditions(offline)))) }
-    if (changed?.includes('credentials')) jobs.push(this.setRouting(this.routing))
     // Before anything asks for it, a borrowed tab keeps the look its owner chose.
-    if (changed || !this.context.borrowed ? touches('media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast') : false) {
+    if (this.styled || !this.context.borrowed ? touches('media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast') : false) {
       jobs.push(client.send('Emulation.setEmulatedMedia', {
         media: next.media ?? '',
         features: [
@@ -502,7 +568,7 @@ class ChromiumPage implements PageDriver {
         ],
       }))
     }
-    await Promise.all(jobs)
+    return jobs
   }
 
   /** An HTML drag leaves the page in Chromium: the browser takes the pointer over and hands the
@@ -573,13 +639,18 @@ class ChromiumPage implements PageDriver {
     this.rules = rules
     if (!this.started) return
     await Promise.all([
-      this.intercept(this.client),
-      // A worker may end while it is being told.
-      ...[...this.crew.keys()].map((session) => this.intercept(session).catch(() => {})),
-      // Turning the cache off for a moment also empties the memory of what came before the route.
-      ...(on ? [this.client.send('Network.setCacheDisabled', { cacheDisabled: true })] : []),
-      ...(!on || this.forgets ? [this.client.send('Network.setCacheDisabled', { cacheDisabled: false })] : []),
+      this.intercept(this.client), ...this.forget(this.client),
+      // A worker or a frame may end while it is being told.
+      ...[...this.crew.keys(), ...this.rooms.keys()].map((session) => this.intercept(session).catch(() => {})),
+      ...[...this.rooms.keys()].flatMap((session) => this.forget(session)).map((job) => job.catch(() => {})),
     ])
+  }
+  /** Turning the cache off for a moment also empties the memory of what came before the route. */
+  private forget(client: Session) {
+    return [
+      ...(this.routing ? [client.send('Network.setCacheDisabled', { cacheDisabled: true })] : []),
+      ...(!this.routing || this.forgets ? [client.send('Network.setCacheDisabled', { cacheDisabled: false })] : []),
+    ]
   }
   private intercept(client: Session) {
     if (!this.routing && !this.logins) return client.send('Fetch.disable')
@@ -594,7 +665,7 @@ class ChromiumPage implements PageDriver {
   /** The answer to a request a route let through. */
   private answered(client: Session, { requestId, networkId, responseStatusCode: status, responseStatusText, responseHeaders = [] }: Json) {
     if (status === undefined || (status >= 300 && status < 400 && status !== 304)) {
-      if (status !== undefined && !this.moved) { this.moved = true; this.client.post('Network.setCacheDisabled', { cacheDisabled: true }) }
+      if (status !== undefined && !this.moved) { this.moved = true; for (const session of this.documents) session.post('Network.setCacheDisabled', { cacheDisabled: true }) }
       return client.post('Fetch.continueRequest', { requestId })
     }
     client.post('Fetch.continueResponse', { requestId, responseCode: status, ...(responseStatusText && { responsePhrase: responseStatusText }), responseHeaders: this.keepOut(networkId, responseHeaders) })
@@ -612,7 +683,13 @@ class ChromiumPage implements PageDriver {
     return Buffer.from(body, base64Encoded ? 'base64' : 'utf8')
   }
 
-  private async addScript(source: string) { return (await this.client.send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier as string }
+  private addScripts(client: Session, sources: string[]) {
+    const added = sources.map(async (source) => (await client.send('Page.addScriptToEvaluateOnNewDocument', { source })).identifier as string)
+    const known = this.scriptIds.get(client)
+    if (known) known.push(...added)
+    else this.scriptIds.set(client, added)
+    return added
+  }
   async setInitScripts(sources: string[]) {
     const before = this.scripts
     this.scripts = [...sources]
@@ -620,25 +697,28 @@ class ChromiumPage implements PageDriver {
     // Scripts run in the order they were added, so everything after the first change is added again.
     let same = 0
     while (same < before.length && before[same] === sources[same]) same++
-    const stale = this.scriptIds.splice(same)
-    const added = sources.slice(same).map((source) => this.addScript(source))
-    this.scriptIds.push(...added)
-    await Promise.all([...stale.map(async (id) => this.client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: await id })), ...added])
+    await Promise.all(this.documents.map(async (client) => {
+      const stale = this.scriptIds.get(client)?.splice(same) ?? []
+      const work = Promise.all([...stale.map(async (id) => client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: await id })), ...this.addScripts(client, sources.slice(same))])
+      await (client.guest ? work.catch(() => {}) : work)
+    }))
   }
   /** The browser takes a binding once it reports contexts, so an earlier one waits for that. */
   private readonly bindings: string[] = []
-  /** The page and its workers. */
-  private get everyone() { return [this.client, ...this.crew.keys()] }
+  /** The page, its frames elsewhere and its workers. */
+  private get everyone() { return [...this.documents, ...this.crew.keys()] }
   /** Requests that came from a worker, whose answers are read there. */
   private readonly askedBy = new Map<string, Session>()
-  async addBinding(name: string) { if (this.started) await this.client.send('Runtime.addBinding', { name }); else this.bindings.push(name) }
-  async setFileChooser(on: boolean) { await this.client.send('Page.setInterceptFileChooserDialog', { enabled: on }) }
-  async contentFrameId(objectId: string) {
-    const { node } = await this.client.send('DOM.describeNode', { objectId })
+  async addBinding(name: string) { this.bindings.push(name); if (this.started) await Promise.all(this.documents.map((client) => client.send('Runtime.addBinding', { name }))) }
+  private chooser = false
+  async setFileChooser(on: boolean) { this.chooser = on; await Promise.all(this.documents.map((client) => client.send('Page.setInterceptFileChooserDialog', { enabled: on }))) }
+  async contentFrameId(marked: string) {
+    const [client, objectId] = this.at(marked)
+    const { node } = await client.send('DOM.describeNode', { objectId })
     return node.frameId as string | undefined
   }
-  async setFiles(objectId: string, files: string[]) { await this.client.send('DOM.setFileInputFiles', { objectId, files }) }
-  async adoptNode(executionContextId: number, backendNodeId: number) { return (await this.client.send('DOM.resolveNode', { backendNodeId, executionContextId })).object as Remote }
+  async setFiles(marked: string, files: string[]) { const [client, objectId] = this.at(marked); await client.send('DOM.setFileInputFiles', { objectId, files }) }
+  async adoptNode(marked: number | string, backendNodeId: number) { const [client, contextId] = this.at(marked); return client.own((await client.send('DOM.resolveNode', { backendNodeId, executionContextId: Number(contextId) })).object) }
   async collectGarbage() { await this.client.send('HeapProfiler.collectGarbage') }
   async pdf(options: Json) {
     const { stream } = await this.client.send('Page.printToPDF', { transferMode: 'ReturnAsStream', ...options })

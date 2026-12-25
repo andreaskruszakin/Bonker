@@ -75,7 +75,13 @@ function until<T>(timeout: number, check: Check<T>): Promise<{ done: T } | Failu
     timer = clock.setTimeout(run, 8)
   })
 }
-const frame = () => new Promise<number>((resolve) => real().requestAnimationFrame(() => resolve(real().now())))
+/** The next drawn frame. An iframe that is scrolled away is not drawn at all, so there a timer steps in. */
+const frame = () => new Promise<number>((resolve) => {
+  const clock = real()
+  const done = () => resolve(clock.now())
+  clock.requestAnimationFrame(done)
+  if (window !== window.parent) clock.setTimeout(done, 100)
+})
 
 class Strict extends Error {}
 function one(steps: Step[], handles: Element[], strict: boolean): Element | undefined {

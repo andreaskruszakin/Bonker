@@ -71,6 +71,24 @@ test('a tab nobody touched keeps its dialog and its look', async () => {
   } finally { await server.close() }
 })
 
+test('a frame from another site works in a tab that was open before we came', async () => {
+  const other = createServer((request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end(request.url === '/pay' ? '<h1>Pay</h1><button onclick="this.textContent = \'Paid\'">Pay</button>' : `<iframe src="http://localhost:${(other.address() as AddressInfo).port}/pay"></iframe>`) })
+  await new Promise<void>((resolve) => other.listen(0, resolve))
+  const server = await chromium.launchServer({ args: ['--site-per-process'] })
+  const door = `http://${new URL(server.wsEndpoint()).host}`
+  await fetch(`${door}/json/new?http://127.0.0.1:${(other.address() as AddressInfo).port}/shop`, { method: 'PUT' })
+  await expect.poll(async () => ((await (await fetch(`${door}/json/list`)).json()) as { type: string; url: string }[]).filter(({ type, url }) => type === 'iframe' && url.endsWith('/pay')).length).toBe(1)
+  const browser = await chromium.connectOverCDP(door)
+  const page = browser.contexts()[0]!.pages().find((entry) => entry.url().endsWith('/shop'))!
+  expect(page.frames().map((frame) => new URL(frame.url()).pathname)).toEqual(['/shop', '/pay'])
+  await page.frameLocator('iframe').getByRole('button').click()
+  await expect(page.frameLocator('iframe').getByRole('button')).toHaveText('Paid')
+  await browser.close()
+  await server.close()
+  other.closeAllConnections()
+  other.close()
+})
+
 test('two visitors share a browser, and one leaving ends nothing for the other', async () => {
   const { server } = await open()
   let ended = false
