@@ -19,6 +19,7 @@ jobs:
     env:
       DEBIAN_FRONTEND: noninteractive
       PYTHONSAFEPATH: '1'
+      COMPARE: ${{ matrix.image == 'ubuntu:24.04' && (github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/')) }}
     steps:
       - name: Install the distro Python and FFmpeg
         run: |
@@ -41,3 +42,26 @@ jobs:
           .venv/bin/python -c 'from cruncher import png; assert png.compress_rows and png.zlib_ng'
           .venv/bin/python -m unittest discover -s tests -v
           .venv/bin/cruncher test examples/checkout.html examples/checkout.json
+      - name: Get the original Linux alpha
+        if: env.COMPARE == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: 8de784536073c0bd64db2166bc19edf91f0e81f2
+          path: out/alpha
+          persist-credentials: false
+      - name: Compare installed builds and browser drivers on the same CPU
+        if: env.COMPARE == 'true'
+        run: |
+          python3 -m venv out/original
+          out/original/bin/python -m pip install ./out/alpha
+          npm ci --prefix bench
+          bench/node_modules/.bin/playwright-core install --with-deps chromium
+          export CRUNCHER_BASELINE="$PWD/out/original/bin/cruncher"
+          export PATH="$PWD/.venv/bin:$PATH"
+          python bench/compare.py 5 > out/measurements.jsonl
+      - uses: actions/upload-artifact@v4
+        if: env.COMPARE == 'true'
+        with:
+          name: linux-capture-measurements
+          path: out/measurements.jsonl
+          retention-days: 14

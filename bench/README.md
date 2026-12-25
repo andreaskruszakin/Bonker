@@ -22,11 +22,13 @@ cargo rustc --release --manifest-path engine/Cargo.toml -p scene-ffi --lib --cra
 export DORMER_SCENE="$PWD/engine/target/release/libdormer_scene.so"
 ```
 
-Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` reads the three checked-in logs under `bench/`, including Scene.
+Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` draws the charts from the checked-in measurements under `bench/`.
 
 ## Compare two installations
 
-Set `CRUNCHER_BASELINE` to the absolute path of the earlier `cruncher` executable. `compare.py` rotates it through the same measurements as the current executable on `PATH`. Both start from a temporary directory so each worker imports its own package. For each installation the driver checks four extra settled screenshots against the first instant capture. This catches pixel changes that a fast-path-only test would miss.
+Set `CRUNCHER_BASELINE` to the absolute path of the earlier `cruncher` executable. `compare.py` rotates it through the same measurements as the current executable on `PATH`. Both start from a temporary directory so each worker imports its own package. For each installation the driver checks four extra settled screenshots against the first instant capture. It compares the dashboard and the full ordered sequence of ten counter images across the two builds.
+
+On `perf/` pull requests and manual runs, the Ubuntu job runs five rounds against the original Linux alpha, Playwright Chromium, tuned Chromium and Playwright WebKit. Download `linux-capture-measurements` for the JSON lines. `settled_cpu_ms` is average process-tree CPU per settled capture. `settled_pss_mib` is memory after the fourth capture. Raw timings stay in the log. Only incorrect output fails the comparison because CI runner speeds vary.
 
 The adaptive encoder samples neighbouring pixels before picking a compression strategy. If at least two thirds of the sampled pairs match on a large full frame, it sends RGB rows without a predictor to zlib-ng. It keeps the original PNG Up predictor and libdeflate for small crops and detailed frames. The sample never determines whether two screenshots match. Both encoders still read every pixel.
 
@@ -36,7 +38,22 @@ The adaptive encoder samples neighbouring pixels before picking a compression st
 
 In six rotating rounds on a busy host, the warm dashboard median fell from 42.6 to 32.4 ms and the settled median from 171 to 156 ms. The ten-click run with ten screenshots fell from 608 to 384 ms. Cold startup went the other way, from 640 to 729 ms, and memory rose from 211 to 213 MiB. Load exceeded 40 on 12 logical CPUs during the run. Repeat on an idle machine before attributing the cold-start difference to the encoder. Scene still used less memory and rendered its dashboard faster.
 
-## Browser work
+## Settled capture results
+
+The [latest run](runtime.jsonl) rotated six configurations through six rounds. The dashboard and ten counter images matched the original alpha at every pixel. For a quiet page Cruncher now compares two actual exports across two animation ticks. WebKit's display buffer can draw edges differently, so its presentation count only determines whether we also need an intermediate export.
+
+| Engine | Cold PNG | Warm instant PNG | Memory after first PNG | Ten clicks and one instant PNG |
+| --- | ---: | ---: | ---: | ---: |
+| Dormer Scene | 201 ms | 14.6 ms | 27.8 MiB | Synthetic input only |
+| Cruncher | 221 ms | 17.4 ms | 225.9 MiB | 35.8 ms |
+| Original alpha | 229 ms | 26.1 ms | 232.2 MiB | 47.4 ms |
+| Tuned Chromium | 373 ms | 45.7 ms | 256.6 MiB | 51.4 ms |
+| Playwright WebKit | 495 ms | 69.5 ms | 318.9 MiB | 77.9 ms |
+| Playwright Chromium | 427 ms | 99.7 ms | 260.6 MiB | 86.9 ms |
+
+Settled dashboard capture took 66.6 ms and 45 ms of process-tree CPU, down from 84.2 ms and 53.8 ms. Memory after four settled captures was 238.1 MiB against 242.6 MiB. The first-shot memory ranking against Chromium has changed between runs. PSS shares library costs between running processes. Measure on your own runner before choosing for memory.
+
+## Original alpha measurements
 
 The [raw trials](results.jsonl) rotate engine order over ten rounds. Cold time starts before launching the client and ends after the first PNG is written. Warm time is the median of eight repeat captures per round, then the median across rounds. The dashboard uses 800 × 450 CSS pixels at 2×. The test checks decoded dimensions, contrast and repeatability within each renderer. Fonts and layout can differ between engines. We did not run Native Kit's macOS backend.
 

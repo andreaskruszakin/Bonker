@@ -140,11 +140,15 @@ def trial(engine, index, root):
             return row
         if native:
             samples = []
-            for _ in range(4):
+            cpu = usage(proc.pid)
+            for i in range(4):
                 start = now()
-                snap("settled", instant=False)
+                snap(f"settled{i}", instant=False)
                 samples.append(round(now() - start, 2))
-                if digest(root / "settled.png") != first:
+            row["settled_cpu_ms"] = round((usage(proc.pid) - cpu) / 4, 2)
+            row["settled_pss_mib"] = usage(proc.pid, True)
+            for i in range(4):
+                if digest(root / f"settled{i}.png") != first:
                     raise ValueError("Instant and settled pixels differ")
             row["settled_ms"] = samples
         for all_steps in [True, False] if index % 2 else [False, True]:
@@ -167,6 +171,8 @@ def trial(engine, index, root):
             hashes = [digest(root / f"{i}.png") for i in (range(1, 11) if all_steps else [10])]
             if len(set(hashes)) != len(hashes):
                 raise ValueError("Repeated counter image")
+            if all_steps:
+                row["counter_sha256"] = hashlib.sha256("".join(hashes).encode("ascii")).hexdigest()
             snap("check")
             if hashes[-1] != digest(root / "check.png"):
                 raise ValueError("Stale final capture")
@@ -181,12 +187,48 @@ def trial(engine, index, root):
             raise RuntimeError(f"{engine} failed")
 
 
+def summarize(rows):
+    """Check the paired builds before comparing their costs on a shared runner."""
+    if "baseline" in ENGINES:
+        for metric in ("dashboard_sha256", "counter_sha256"):
+            hashes = {r[metric] for r in rows if r["engine"] in ("baseline", "cruncher")}
+            if len(hashes) != 1:
+                raise ValueError(f"Baseline and candidate disagree on {metric}")
+    for engine in ENGINES:
+        samples = [r for r in rows if r["engine"] == engine]
+        report = {}
+        for key in (
+            "cold_ms",
+            "dashboard_ms",
+            "dashboard_cpu_ms",
+            "pss_mib",
+            "bytes",
+            "settled_ms",
+            "settled_cpu_ms",
+            "settled_pss_mib",
+        ):
+            if key in samples[0]:
+                values = [s[key] for s in samples]
+                if isinstance(values[0], list):
+                    values = [statistics.median(v) for v in values]
+                report[key] = round(statistics.median(values), 2)
+        for workflow in ("each", "final"):
+            if workflow in samples[0]:
+                for metric in ("ms", "cpu_ms", "bytes"):
+                    report[f"{workflow}_{metric}"] = round(
+                        statistics.median(s[workflow][metric] for s in samples), 2
+                    )
+        print(engine, json.dumps(report), file=sys.stderr)
+
+
 if __name__ == "__main__":
+    rows = []
     with tempfile.TemporaryDirectory() as folder:
         for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 10):
             offset = i % len(ENGINES)
             for engine in ENGINES[offset:] + ENGINES[:offset]:
                 row = trial(engine, i, Path(folder))
+                rows.append(row)
                 print(json.dumps(row), flush=True)
                 print(
                     i,
@@ -197,3 +239,4 @@ if __name__ == "__main__":
                     row.get("final", {}).get("ms"),
                     file=sys.stderr,
                 )
+    summarize(rows)

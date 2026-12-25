@@ -112,8 +112,7 @@ if (op === "ready") {
     if (performance.now() > until) throw new Error("Motion did not settle.")
     await tick()
   }
-  await tick()
-  if (!visible(node)) throw new Error("Region disappeared.")
+  if (args.region && !visible(node)) throw new Error("Region disappeared.")
   return JSON.stringify(args.region ? box(node) : [0,0,innerWidth,innerHeight])
 }
 throw new Error("Unknown page operation")

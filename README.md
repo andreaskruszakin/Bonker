@@ -42,7 +42,7 @@ with Session(800, 450, scale=2) as page:
 
 `inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. An ID expires on the next inspection. Cruncher rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
 
-- **One picture.** `capture` waits for fonts, visible images, finite animations and a short period of stable pixels. `--region` checks the visible part of one element. Use `--instant` only for a static viewport whose state you have checked.
+- **One picture.** `capture` waits for fonts, visible images and finite animations. It compares export pixels over two animation ticks and returns the image it checked. `--region` checks the visible part of one element. Use `--instant` only for a static viewport whose state you have checked.
 - **Every step.** Call `page.changes()` after each action. The first response carries a full base64 PNG. Paste each later PNG at the top left of `bounds` in device pixels. Advance `frame` even when there is no image. If `base` differs from your last frame, call `page.changes(reset=True)`. A change spanning the screen can cost as much as a full PNG.
 - **Two versions.** `cruncher compare before.png after.png -o pair.png --check` saves a side-by-side pair and reports the count and bounds of changed pixels. Exit codes are 0 for equal, 1 for different with `--check`, and 2 for errors.
 
@@ -79,7 +79,7 @@ On a ten-click counter, sending changed rectangles cut PNG data by 75%. We recon
 
 ![Linux medians for dashboard capture, ten clicks, patch sizes and film rendering. Shorter bars are better.](assets/benchmarks.svg)
 
-Tuned Chromium tied Cruncher on the ten-click test and used less memory. Daniel White's experimental Scene renderer was fastest on the static dashboard. The chart uses instant captures. Default captures spend extra time checking the page. [Methods, raw runs and limits](bench/README.md).
+Cruncher finished ten trusted clicks and one instant screenshot in 36 ms in the latest six-round run. Tuned Chromium took 51 ms. The original run was a tie. Daniel White's experimental Scene renderer remains faster and lighter on the static dashboard. The default settled screenshot now takes 21% less time than the original alpha on this fixture. [Methods, raw runs and limits](bench/README.md).
 
 ## Development
 

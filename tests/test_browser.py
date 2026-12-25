@@ -99,6 +99,22 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(image.size, (100, 100))
             self.assertEqual(image.getcolors(), [(10000, (255, 0, 0))])
 
+    def test_empty_document_can_paint_a_background(self):
+        self.html("<style>html{background:#123456}</style>")
+        path = self.root / "background.png"
+        self.page.capture(path)
+        with Image.open(path) as image:
+            self.assertEqual(image.getcolors(), [(960 * 640, (18, 52, 86))])
+
+    def test_two_frame_cycle_is_not_stable(self):
+        self.html("""<body style="min-height:100vh"><script>let n=0; function change(){
+        document.body.style.background = ++n % 2 ? 'red' : 'blue'
+        requestAnimationFrame(change)} window.onload=change</script>""")
+        with Session(320, 180, timeout=0.8) as page:
+            page.open(self.root / (self._testMethodName + ".html"))
+            with self.assertRaisesRegex(CrunchError, "kept changing"):
+                page.capture(self.root / "two-frame.png")
+
     def test_unstable_crop(self):
         self.html("""<div id="a" style="width:200px;height:80px">
         <i style="display:block;width:40px;height:40px"></i></div>

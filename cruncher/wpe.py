@@ -120,9 +120,6 @@ _SIGNATURES = {
         _double,
         _uint,
     ),
-    "wpe_buffer_get_width": (_int, _ptr),
-    "wpe_buffer_get_height": (_int, _ptr),
-    "wpe_buffer_import_to_pixels": (_ptr, _ptr, c.POINTER(_error)),
 }
 
 
@@ -155,9 +152,7 @@ class View:
         self._timeout = timeout
         self._deadline = 0.0
         self._pixels = (width * scale, height * scale)
-        self._tracking = False
-        self._frame: bytes | None = None
-        self._frame_error: str | None = None
+        self.presentations = 0
         self._crash: str | None = None
         self._load_error: str | None = None
         self._load_started = self._load_cancelled = self._loaded = False
@@ -193,11 +188,6 @@ class View:
         ]
         _open_views.add(self)
         lib.wpe_view_map(self._surface)
-
-    def track(self, enabled: bool) -> None:
-        """Map presentation buffers only during a stability check."""
-        self._tracking = enabled
-        self._frame = self._frame_error = None
 
     def open(self, url: str) -> None:
         """Load a file or HTTP URL and return once the page has finished loading.
@@ -257,14 +247,6 @@ class View:
                 # A click may navigate away and take the script context with it.
                 if self._crash:
                     raise
-
-    def frame(self) -> bytes | None:
-        """Return the last presented BGRA frame, or None if WebKit has not repainted."""
-        self._begin()
-        self._drain()
-        if self._frame_error:
-            raise WebKitError(f"could not read a frame: {self._frame_error}")
-        return self._frame
 
     def snapshot(self, write=None) -> bytes:
         """Paint now. A synchronous writer can consume the borrowed buffer before release."""
@@ -327,7 +309,6 @@ class View:
             self._lib.g_signal_handler_disconnect(target, handler)
         self._lib.g_object_unref(self._view)
         self._drain()
-        self._frame = None
         # A request that has not completed still points at our callback.
         if not self._requests:
             _open_views.discard(self)
@@ -459,30 +440,10 @@ class View:
         reasons = ("crashed", "ran out of memory", "was terminated")
         self._crash = f"the web process {reasons[reason] if reason < len(reasons) else 'stopped'}"
 
-    def _on_buffer_rendered(self, _surface: int, buffer: int, _data: None) -> None:
-        # A map-only step or a movie already has all the data it needs.
-        # Avoid mapping and copying a second full frame for every draw.
-        if not self._tracking:
-            return
-        lib = self._lib
-        # The view presents at its default size until the resize lands.
-        if (lib.wpe_buffer_get_width(buffer), lib.wpe_buffer_get_height(buffer)) != self._pixels:
-            return
-        error = _error()
-        try:
-            data = lib.wpe_buffer_import_to_pixels(buffer, c.byref(error))  # owned by the buffer
-            if not data:
-                raise WebKitError(_message(error))
-            size = c.c_size_t()
-            lib.g_bytes_get_data(data, c.byref(size))
-            self._frame = self._copy(data, size.value // self._pixels[1])
-        except WebKitError as failure:
-            self._frame_error = str(failure)
-        else:
-            self._frame_error = None
-        finally:
-            if error:
-                lib.g_error_free(error)
+    def _on_buffer_rendered(self, _surface: int, _buffer: int, _data: None) -> None:
+        # Composited text and edges can differ from snapshot pixels. Use the
+        # event only as a hint to sample sooner, never as the exported image.
+        self.presentations += 1
 
 
 def _message(error: c._Pointer) -> str:

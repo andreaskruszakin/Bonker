@@ -1,47 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 710" role="img" aria-label="Linux benchmark medians. Shorter bars are better.">
-<rect width="800" height="710" fill="#fafafa" rx="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 966" role="img" aria-label="Linux benchmark medians. Shorter bars are better.">
+<rect width="800" height="966" fill="#fafafa" rx="18"/>
 <g font-family="Inter,system-ui,sans-serif" font-size="18" fill="#222">
 <text x="28" y="42" font-weight="600" font-size="21">Warm dashboard PNG at 1600 × 900, instant capture</text>
 <text x="28" y="78">Dormer Scene</text>
-<rect x="250" y="65" width="68.82" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="78" text-anchor="end">21.6 ms</text>
+<rect x="250" y="65" width="56.27" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="78" text-anchor="end">14.6 ms</text>
 <text x="28" y="114">Cruncher</text>
-<rect x="250" y="101" width="106.89" height="14" rx="4" fill="#1859de"/>
-<text x="770" y="114" text-anchor="end">33.6 ms</text>
+<rect x="250" y="101" width="67.20" height="14" rx="4" fill="#1859de"/>
+<text x="770" y="114" text-anchor="end">17.4 ms</text>
 <text x="28" y="150">Tuned Chromium</text>
-<rect x="250" y="137" width="175.00" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="150" text-anchor="end">55.0 ms</text>
+<rect x="250" y="137" width="176.36" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="150" text-anchor="end">45.7 ms</text>
 <text x="28" y="186">Playwright WebKit</text>
-<rect x="250" y="173" width="297.88" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="186" text-anchor="end">93.6 ms</text>
+<rect x="250" y="173" width="268.58" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="186" text-anchor="end">69.5 ms</text>
 <text x="28" y="222">Playwright Chromium</text>
 <rect x="250" y="209" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="222" text-anchor="end">121.0 ms</text>
+<text x="770" y="222" text-anchor="end">99.7 ms</text>
 <text x="28" y="278" font-weight="600" font-size="21">Ten clicks, ten checks, one final PNG</text>
 <text x="28" y="314">Cruncher</text>
-<rect x="250" y="301" width="202.46" height="14" rx="4" fill="#1859de"/>
-<text x="770" y="314" text-anchor="end">80.4 ms</text>
+<rect x="250" y="301" width="158.51" height="14" rx="4" fill="#1859de"/>
+<text x="770" y="314" text-anchor="end">35.8 ms</text>
 <text x="28" y="350">Tuned Chromium</text>
-<rect x="250" y="337" width="200.88" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="350" text-anchor="end">79.8 ms</text>
+<rect x="250" y="337" width="227.71" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="350" text-anchor="end">51.4 ms</text>
 <text x="28" y="386">Playwright WebKit</text>
-<rect x="250" y="373" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="386" text-anchor="end">152.9 ms</text>
+<rect x="250" y="373" width="345.18" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="386" text-anchor="end">77.9 ms</text>
 <text x="28" y="422">Playwright Chromium</text>
-<rect x="250" y="409" width="283.76" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="422" text-anchor="end">112.7 ms</text>
-<text x="28" y="478" font-weight="600" font-size="21">PNG data for ten counter images</text>
-<text x="28" y="514">Full frames</text>
+<rect x="250" y="409" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="422" text-anchor="end">86.9 ms</text>
+<text x="28" y="478" font-weight="600" font-size="21">Settled dashboard PNG, elapsed time (-21%)</text>
+<text x="28" y="514">Original alpha</text>
 <rect x="250" y="501" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="514" text-anchor="end">161.2 kB</text>
-<text x="28" y="550">Cruncher patches</text>
-<rect x="250" y="537" width="95.43" height="14" rx="4" fill="#1859de"/>
-<text x="770" y="550" text-anchor="end">40.0 kB</text>
-<text x="28" y="606" font-weight="600" font-size="21">48 frames to FFmpeg at 1920 × 1080</text>
-<text x="28" y="642">PNG pipe</text>
+<text x="770" y="514" text-anchor="end">84.2 ms</text>
+<text x="28" y="550">Cruncher</text>
+<rect x="250" y="537" width="304.83" height="14" rx="4" fill="#1859de"/>
+<text x="770" y="550" text-anchor="end">66.6 ms</text>
+<text x="28" y="606" font-weight="600" font-size="21">Settled dashboard PNG, CPU time (-16%)</text>
+<text x="28" y="642">Original alpha</text>
 <rect x="250" y="629" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
-<text x="770" y="642" text-anchor="end">2,087.4 ms</text>
-<text x="28" y="678">Cruncher raw pipe</text>
-<rect x="250" y="665" width="233.88" height="14" rx="4" fill="#1859de"/>
-<text x="770" y="678" text-anchor="end">1,268.1 ms</text>
+<text x="770" y="642" text-anchor="end">53.8 ms</text>
+<text x="28" y="678">Cruncher</text>
+<rect x="250" y="665" width="322.33" height="14" rx="4" fill="#1859de"/>
+<text x="770" y="678" text-anchor="end">45.0 ms</text>
+<text x="28" y="734" font-weight="600" font-size="21">PNG data for ten counter images</text>
+<text x="28" y="770">Full frames</text>
+<rect x="250" y="757" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="770" text-anchor="end">161.2 kB</text>
+<text x="28" y="806">Cruncher patches</text>
+<rect x="250" y="793" width="95.43" height="14" rx="4" fill="#1859de"/>
+<text x="770" y="806" text-anchor="end">40.0 kB</text>
+<text x="28" y="862" font-weight="600" font-size="21">48 frames to FFmpeg at 1920 × 1080</text>
+<text x="28" y="898">PNG pipe</text>
+<rect x="250" y="885" width="385.00" height="14" rx="4" fill="#b9bdc6"/>
+<text x="770" y="898" text-anchor="end">2,087.4 ms</text>
+<text x="28" y="934">Cruncher raw pipe</text>
+<rect x="250" y="921" width="233.88" height="14" rx="4" fill="#1859de"/>
+<text x="770" y="934" text-anchor="end">1,268.1 ms</text>
 </g></svg>

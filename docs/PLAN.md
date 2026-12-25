@@ -19,3 +19,12 @@ output sizes, cold starts and CPU as well as repeat latency.
 Keep timing runs serial. Run the browser suite on the installed package. Check the film
 route separately against decoded reference frames at the same resolution and quality.
 Record any environment that remains untested.
+
+## Settled capture iteration
+
+An idle 1600 × 900 dashboard triggers three synchronous repaints per screenshot.
+Check whether we can skip the middle repaint when WebKit has no new presentation.
+Keep two animation ticks and fresh pixels at both ends, including when the displayed
+buffer lags behind the snapshot. Compare static, changed and continuously moving
+pages. Repeat the installed builds on Debian and Ubuntu and measure the original
+and candidate side by side on a clean runner.
