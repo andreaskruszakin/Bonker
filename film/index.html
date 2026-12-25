@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=1920">
-<title>Bonker for Linux</title>
+<title>Bonker</title>
 <style>
   html, body { margin: 0; overflow: hidden; background: white; }
   svg { position: absolute; inset: 0; width: 1920px; height: 1080px; }
@@ -21,7 +21,7 @@
   <img id="bat" src="bat.png" alt="">
   <img id="dog" src="dog.png" alt="">
 </div>
-<svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bonker, a Linux browser for coding agents. Checkout demo and warm screenshot benchmark."></svg>
+<svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bonker, a browser driver for AI agents. A checkout, a real test suite and a film of a slide."></svg>
 <img id="mark" src="../assets/bonker.png" alt="Bonker">
 <script src="checkout.js"></script>
 <script src="results.js"></script>
@@ -30,8 +30,8 @@
  * 0.00  The dog winds up. The bat lands on Playwright at 0.42.
  * 0.97  The hit becomes the two-position bat in the Bonker mark.
  * 1.60  Ten clicks and the receipt at the original checkout speed.
- * 7.30  The receipt gives way to the measured dashboard comparison.
- * 10.65 One whole checkout test against Playwright Chromium.
+ * 7.30  The receipt gives way to a real test suite on both tools.
+ * 10.65 One slide, as Bonker's film and Playwright's video hold it.
  * 13.65 Bonker signs off. The dog returns just before the loop.
  */
 const meme = document.getElementById("meme")
@@ -67,48 +67,51 @@ function brand(t) {
   logo.style.opacity = p
   logo.style.transform = `translate(416px,438px) rotate(${(p-1)*36}deg) scale(${.7+.3*p})`
   return group(labelAt(694,577,210,"Bonker",700) +
-    labelAt(708,661,54,"Browser tests for Linux agents",450,grey), {o:q,x:42*(1-q)})
+    labelAt(708,661,54,"Browser tests for AI agents",450,grey), {o:q,x:42*(1-q)})
 }
 
-function comparison(t) {
-  const data = results.engines
-  const names = [
-    ["bonker","Bonker"],["chromium-fast","Tuned Chromium"],
-    ["webkit","Playwright WebKit"],["chromium","Playwright Chromium"]
-  ]
+const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`
+
+function suite(t) {
+  const [{ tests, seconds, less }] = results.suites
   const enter = move(span(t,0,.28))
-  const ratio = `${results.ratio}× faster`
-  let html = group(centred(210,145,ratio,700) +
-    centred(304,57,"Warm screenshots, against Playwright Chromium",500),
+  let html = group(centred(236,145,`${tests} tests, ${less}% less time`,700) +
+    centred(336,57,"Our own Playwright files, not one line changed",500,grey),
     {y:22*(1-enter),o:enter})
-  for (const [i,[name,word]] of names.entries()) {
-    const {ms} = data[name]
-    const y = 455 + 115*i
-    const color = i ? ink : C.blue
-    const p = move(span(t, .09 + i*.055, .42))
-    html += group(labelAt(179,y,52,word,i ? 450 : 650,color) +
-      rect(814,y-39,600 * ms/data.chromium.ms * p,33,7,i ? "#d4d4d4" : C.blue) +
-      labelAt(1741,y,52,`${ms.toFixed(1)} ms`,550,color,"end"), {o:p})
+  for (const [i,[name,word]] of [["bonker","Bonker"],["playwright","Playwright"]].entries()) {
+    const y = 540 + 170*i
+    const p = move(span(t,.12+i*.07,.5))
+    html += group(labelAt(179,y,62,word,i ? 450 : 650,i ? ink : C.blue) +
+      rect(560,y-52,940*seconds[name]/seconds.playwright*p,68,12,i ? "#d4d4d4" : C.blue) +
+      labelAt(1741,y,62,clock(seconds[name]),550,i ? ink : C.blue,"end"), {o:p})
   }
-  return `<g class="comparison">${html}${centred(972,41,"The same 1600 × 900 dashboard each time, instant mode",450,grey)}</g>`
+  return `<g class="comparison">${html}${centred(950,41,"Minutes, in Chromium and WebKit on the same machine",450,grey)}</g>`
 }
 
-function jobComparison(t) {
-  const metric = (x, data, label, delay) => {
-    const p = move(span(t,delay,.32))
-    const seconds = ms => `${(ms / 1000).toFixed(2)} s`
-    return group(
-      labelAt(x,546,190,`${data.reduction}%`,700,C.blue,"middle") +
-      labelAt(x,651,73,label,600,ink,"middle") +
-      labelAt(x,758,52,`${seconds(data.chromium)} → ${seconds(data.bonker)}`,450,grey,"middle"),
-      {o:p,y:28*(1-p)})
+// The same 0.4 s slide, drawn the way each recording holds it: one square for every frame.
+function motion(t) {
+  const enter = move(span(t,0,.28))
+  const off = results.motion["playwright video"].chromium.px
+  let html = group(centred(196,125,"Films every frame",700) +
+    centred(290,57,"One 0.4 s slide, as each recording holds it",500,grey), {y:22*(1-enter),o:enter})
+  const row = (y, word, fps, note, colour, faint) => {
+    const p = move(span(t,.1,.35))
+    const frames = Math.round(fps * .4)
+    // Slowed down eight times, so the gaps are visible.
+    const now = span(t,.45,2) * .4
+    let squares = ""
+    for (let i = 0; i <= frames; i++) {
+      const at = i / fps
+      if (at > now + 1e-6) break
+      const latest = i === frames || (i + 1) / fps > now + 1e-6
+      squares += rect(179 + 1402*move(at/.4),y,160,160,24,latest ? colour : faint)
+    }
+    return group(labelAt(179,y-34,52,word,650,colour) + labelAt(1741,y-34,46,note,450,grey,"end") +
+      `<rect x="179" y="${y}" width="1562" height="160" rx="24" fill="#f3f3f3"/>` + squares, {o:p})
   }
-  return `<g class="comparison">` +
-    centred(172,83,"One checkout test, launch to exit",650) +
-    centred(263,57,"Bonker vs Playwright Chromium",450,grey) +
-    metric(548,results.job.elapsed,"less time",0) +
-    metric(1372,results.job.cpu,"less CPU",.09) +
-    centred(972,41,`Fill, click, check, screenshot. Instant mode, ahead in ${results.job.wins} of 20 rounds`,450,grey) + `</g>`
+  html += row(460,"Bonker, 60 fps",60,"0.1 px off at worst",C.blue,"#c9d8ff")
+  html += row(760,"Playwright video, 25 fps",25,`${Math.round(off)} px off at worst`,"#6b6b6b","#d4d4d4")
+  return `<g class="comparison">${html}</g>`
 }
 
 window.DURATION = 15
@@ -125,19 +128,19 @@ function draw(seconds) {
     const time = (frame / 60 + T.end) % T.end
     stage.innerHTML = rect(0,0,1920,1080,0,C.ground) + clicksScene(time) +
       mapsScene(time) + shotScene(time) + pointer(time) + headlines(time)
-  } else if (t < 10.65) stage.innerHTML = comparison(t-7.25)
-  else if (t < 13.65) stage.innerHTML = jobComparison(t-10.65)
+  } else if (t < 10.65) stage.innerHTML = suite(t-7.25)
+  else if (t < 13.65) stage.innerHTML = motion(t-10.65)
   else stage.innerHTML = brand(t-13.62)
 }
 const ready = Promise.all([...document.images].map(image => image.decode()).concat(document.fonts.ready))
 window.render = async t => { await ready; draw(t) }
-window.render.canRunHidden = location.hash !== "#play"
+window.play = () => {
+  const start = performance.now()
+  requestAnimationFrame(function tick(now) { draw(Math.max(0,now-start)/1000); requestAnimationFrame(tick) })
+}
 ready.then(() => {
   draw(0)
-  if (location.hash === "#play" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const start = performance.now()
-    requestAnimationFrame(function tick(now) { draw(Math.max(0,now-start)/1000); requestAnimationFrame(tick) })
-  }
+  if (location.hash === "#play" && !matchMedia("(prefers-reduced-motion: reduce)").matches) play()
 })
 </script>
 </body>

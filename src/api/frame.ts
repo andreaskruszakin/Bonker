@@ -1,0 +1,373 @@
+import ENGINE from 'injected:index'
+import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
+import type { Step } from '../page/select.ts'
+import { deadline, functionText, isGone, WorldGone, pack, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
+import { ElementHandle, JSHandle } from './handle.ts'
+import { FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions } from './locator.ts'
+import type { Page } from './page.ts'
+import type { Response } from './network.ts'
+
+export type WaitUntil = 'load' | 'domcontentloaded' | 'networkidle' | 'commit'
+export type NavigateOptions = { timeout?: number; waitUntil?: WaitUntil; referer?: string }
+
+/** Wraps the caller's function `f` for a call in the page. It is made outside the wrapper, so a name
+ *  it uses is the page's own and never one of ours. */
+const around = (fn: string, params: string, call: string) => `((f) => function(${params}) { return ${call} })(${fn})`
+
+/** One document's JavaScript world, with our in-page engine attached on first use. */
+export class World {
+  private engine?: Promise<string>
+  readonly gone: Promise<never>
+  private end!: (error: Error) => void
+  dead = false
+  constructor(readonly frame: Frame, readonly id: any, readonly key: object) {
+    this.gone = new Promise((_, reject) => { this.end = reject })
+    this.gone.catch(() => {})
+  }
+  helper() {
+    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {${ENGINE}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
+    this.engine.catch(() => {})
+    return this.engine
+  }
+  destroy(reason: string) { this.dead = true; this.end(new WorldGone(reason)) }
+}
+
+type RunOptions = { handles?: JSHandle[]; limit?: Deadline }
+
+export class Frame extends LocatorOwner {
+  /** @internal */ _url = ''
+  /** @internal */ _name = ''
+  /** @internal */ _loaderId?: string
+  /** @internal */ readonly _events = new Set<string>()
+  /** @internal */ readonly _children = new Set<Frame>()
+  /** @internal */ _detached = false
+  /** Set while the frame has asked to go somewhere and has not got there yet. */
+  /** @internal */ _leaving?: { loaderId?: string }
+  /** @internal */ readonly _inflight = new Set<string>()
+  /** @internal */ readonly _code = new Set<string>()
+  private idleTimer?: NodeJS.Timeout
+  private world?: World
+  private readonly watchers = new Set<() => void>()
+  /** @internal */ _failures: { loaderId?: string; error: string }[] = []
+
+  /** @internal */ constructor(readonly _page: Page, readonly _id: string, readonly _parent: Frame | undefined) { super(); _parent?._children.add(this) }
+  /** @internal */ get _owner() { return this }
+
+  // ---- state, fed by the page
+
+  /** @internal */ _changed() { for (const watcher of [...this.watchers]) watcher() }
+  /** @internal */ _committed(url: string, name: string | undefined, loaderId: string | undefined) {
+    this._url = url
+    this._name = name ?? ''
+    this._loaderId = loaderId
+    this._events.clear()
+    this._events.add('commit')
+    this._inflight.clear()
+    this._code.clear()
+    if (!this._leaving?.loaderId || this._leaving.loaderId === loaderId) this._leaving = undefined
+    this._idle()
+    this._changed()
+  }
+  /** @internal */ _idle() {
+    clearTimeout(this.idleTimer)
+    this._events.delete('networkidle')
+    if (this._inflight.size) return
+    this.idleTimer = setTimeout(() => { this._events.add('networkidle'); this._changed() }, 500)
+    this.idleTimer.unref()
+  }
+  /** @internal */ _setWorld(world: World) { this.world?.destroy('Execution context was destroyed, most likely because of a navigation'); this.world = world; this._changed() }
+  /** @internal */ _dropWorld(match: (world: World) => boolean, reason = 'Execution context was destroyed, most likely because of a navigation') { if (this.world && match(this.world)) { this.world.destroy(reason); this.world = undefined } }
+  /** @internal */ _detach() {
+    this._detached = true
+    this._parent?._children.delete(this)
+    this._dropWorld(() => true, 'Frame was detached')
+    clearTimeout(this.idleTimer)
+    this._changed()
+  }
+  /** Resolves when `ready` holds. Rechecked on every change to the frame, so there is no polling.
+   * @internal */
+  async _until(ready: () => boolean, limit: Deadline, message: () => string): Promise<void> {
+    if (ready()) return
+    let stop!: () => void
+    const wait = new Promise<void>((resolve, reject) => {
+      const check = () => { try { if (ready()) resolve() } catch (error) { reject(error) } }
+      this.watchers.add(check)
+      stop = () => this.watchers.delete(check)
+    })
+    try { await within(Promise.race([wait, this._page._gone.promise]), limit, message) } finally { stop() }
+  }
+
+  // ---- running code
+
+  /** @internal */ async _world(limit: Deadline): Promise<World> {
+    if (this._detached) throw new Error('Frame was detached')
+    if (this.world && !this.world.dead) return this.world
+    await this._until(() => { if (this._detached) throw new Error('Frame was detached'); return Boolean(this.world && !this.world.dead) }, limit, () => `Timeout ${limit.limit}ms exceeded waiting for the frame to load.`)
+    return this.world!
+  }
+  /** Calls the in-page engine once, in whatever document is there now.
+   * @internal */
+  async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+    await this._page._fresh()
+    return this._send(declaration, args, byValue, limit)
+  }
+  /** @internal */ async _drawn(most: number) { await this._send('function(t) { return this.drawn(t) }', [{ value: most }], true, deadline(most * 2, most * 2)).catch(() => {}) }
+  private async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+    const world = await this._world(limit)
+    const work = world.helper().then((helper) => this._page.driver.call(helper, declaration, args, byValue))
+    work.catch(() => {})
+    return Promise.race([work, world.gone])
+  }
+  /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
+  /** Calls an engine method that takes (steps, handles, ...rest). Survives navigations by asking again.
+   * @internal */
+  async _ask<T>(method: string, steps: Step[], rest: (left: number) => any[], { handles = [], limit = deadline(0, 0) }: RunOptions = {}): Promise<T> {
+    for (;;) {
+      const args = [{ value: steps }, { value: rest(limit.left()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
+      try {
+        // The page answers by itself. The extra second only covers a page that has stopped running.
+        const { value } = await within(this._call(`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
+        return value as T
+      } catch (error) {
+        if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error
+        if (limit.over()) throw new TimeoutError('hung')
+        await sleep(1)
+      }
+    }
+  }
+  /** @internal */ async _evaluate(fn: Function | string, arg: unknown, asHandle: boolean, before: { steps?: Step[]; all?: boolean; limit?: Deadline; handles?: JSHandle[] } = {}): Promise<any> {
+    const limit = before.limit ?? deadline(0, 0)
+    const used: JSHandle[] = []
+    const packed = pack(arg, used, (value) => value instanceof JSHandle)
+    const count = used.length
+    const handles = [...used, ...(before.handles ?? [])].map((handle) => ({ objectId: handle._objectId }))
+    const text = typeof fn === 'string'
+    if (asHandle) {
+      const declaration = text ? 'function(t, a, ...h) { return this.handleText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'f(this.parse(a, h))')
+      return this._handle(await this._call(declaration, [{ value: text ? fn : null }, { value: packed }, ...handles], false, limit))
+    }
+    if (before.steps) {
+      const body = functionText(fn as Function)
+      const { value } = before.all
+        ? await this._call(around(body, 's, a, c, ...h', 'this.evaluateAll(s, f, a, h, c)'), [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
+        : await within(this._call(around(body, 's, a, c, t, ...h', 'this.evaluateOn(s, f, a, h, t, c)'), [{ value: before.steps }, { value: packed }, { value: count }, { value: limit.left() }, ...handles], true, limit), limit, () => 'hung', 1000)
+      return value.failed ? value : unwrap(value)
+    }
+    const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'this.evaluate(f, a, h)'), [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)
+    return unwrap(value)
+  }
+  /** @internal */ _handle(remote: Remote): JSHandle { return remote.subtype === 'node' ? new ElementHandle(this, remote) : new JSHandle(this, remote) }
+
+  async evaluate<R, A = void>(fn: string | ((arg: A) => R | Promise<R>), arg?: A): Promise<Awaited<R>> { return this._evaluate(fn as any, arg, false) }
+  async evaluateHandle(fn: string | ((arg: any) => any), arg?: unknown): Promise<JSHandle> { return this._evaluate(fn, arg, true) }
+
+  // ---- where it is
+
+  page() { return this._page }
+  name() { return this._name }
+  url() { return this._url }
+  parentFrame() { return this._parent ?? null }
+  childFrames() { return [...this._children] }
+  isDetached() { return this._detached }
+  async title(): Promise<string> { return this.evaluate(() => document.title) }
+  async content(): Promise<string> { return this.evaluate(() => (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '') + (document.documentElement?.outerHTML ?? '')) }
+  async setContent(html: string, options: NavigateOptions = {}) {
+    const limit = deadline(options.timeout, this._page._navigationTimeout())
+    this._events.clear()
+    this._events.add('commit')
+    // document.open keeps the world, so load events of the new content reach us as usual.
+    await this.evaluate((text) => { document.open(); document.write(text); document.close() }, html)
+    const state = options.waitUntil ?? 'load'
+    const ready = await this.evaluate(() => document.readyState)
+    if (ready !== 'loading') { this._events.add('domcontentloaded') }
+    if (ready === 'complete') this._events.add('load')
+    await this._until(() => this._events.has(state), limit, () => `frame.setContent: Timeout ${limit.limit}ms exceeded.`)
+  }
+  async goto(url: string, options: NavigateOptions = {}): Promise<Response | null> {
+    const page = this._page
+    const limit = deadline(options.timeout, page._navigationTimeout())
+    const target = page._resolve(url)
+    const until = options.waitUntil ?? 'load'
+    const late = () => `page.goto: Timeout ${limit.limit}ms exceeded.\nCall log:\n  - navigating to "${target}", waiting until "${until}"\n`
+    this._failures = []
+    const { loaderId, error } = await within(Promise.race([page.driver.navigate(this._id, target, options.referer), page._gone.promise]), limit, late)
+    if (error) throw new Error(`page.goto: ${error} at ${target}`)
+    if (loaderId) {
+      await this._until(() => {
+        const failure = this._failures.find((entry) => entry.loaderId === loaderId)
+        if (failure) throw new Error(`page.goto: ${failure.error} at ${target}`)
+        if (this._loaderId === loaderId) return true
+        if (page._documents.get(loaderId)?._superseded) throw new Error(`page.goto: Navigation to "${target}" is interrupted by another navigation`)
+        return false
+      }, limit, late)
+    }
+    await this._until(() => until === 'commit' || this._events.has(until), limit, late)
+    if (until === 'load' && loaderId) await this._calm()
+    return loaderId ? page._documents.get(loaderId)?.request._response ?? null : null
+  }
+  /** `load` fires before lazy code has arrived and drawn. This waits for that code and one painted
+   * frame, 150 ms at most, so what follows sees the page a person would.
+   * @internal */
+  async _calm(most = 150) {
+    const limit = deadline(most, most)
+    try {
+      for (let turn = 0; turn < most / 50 && !limit.over(); turn++) {
+        await this._until(() => !this._code.size, limit, () => '')
+        await this._call('function() { return this.drawn() }', [], true, limit)
+        if (!this._code.size) return
+      }
+    } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
+  }
+  private _touched?: World
+  /** Before the first input in a new document, the page has to have finished building itself, 500 ms
+   * at most. A person never clicks sooner, and an app is allowed to rely on that.
+   * @internal */
+  async _ready() {
+    const world = this.world
+    if (!world || world === this._touched) return
+    this._touched = world
+    const limit = deadline(500, 500)
+    try {
+      while (!limit.over()) {
+        await this._until(() => !this._code.size, limit, () => '')
+        await this._call('function(t) { return this.calm(t) }', [{ value: limit.left() }], true, limit)
+        if (!this._code.size) return
+      }
+    } catch { /* as above */ }
+  }
+  async waitForLoadState(state: WaitUntil = 'load', options: { timeout?: number } = {}) {
+    const limit = deadline(options.timeout, this._page._navigationTimeout())
+    await this._until(() => this._events.has(state), limit, () => `page.waitForLoadState: Timeout ${limit.limit}ms exceeded.`)
+  }
+  async waitForURL(url: UrlMatch, options: NavigateOptions = {}) {
+    const limit = deadline(options.timeout, this._page._navigationTimeout())
+    const state = options.waitUntil ?? 'load'
+    await this._until(() => urlMatches(this._page._baseURL(), this._url, url) && (state === 'commit' || this._events.has(state)), limit, () => `page.waitForURL: Timeout ${limit.limit}ms exceeded.\nwaiting for navigation to "${String(url)}" until "${state}", the page is at ${this._url}`)
+  }
+  async waitForNavigation(options: NavigateOptions & { url?: UrlMatch } = {}): Promise<Response | null> {
+    const limit = deadline(options.timeout, this._page._navigationTimeout())
+    const before = this._moves
+    const state = options.waitUntil ?? 'load'
+    await this._until(() => this._moves !== before && urlMatches(this._page._baseURL(), this._url, options.url) && (state === 'commit' || this._events.has(state)), limit, () => `page.waitForNavigation: Timeout ${limit.limit}ms exceeded.`)
+    return (this._loaderId && this._page._documents.get(this._loaderId)?.request._response) || null
+  }
+  /** @internal */ _moves = 0
+  async waitForTimeout(ms: number) { await sleep(ms) }
+  async waitForFunction(fn: string | ((arg: any) => any), arg?: unknown, options: { timeout?: number; polling?: number | 'raf' } = {}): Promise<JSHandle> {
+    const limit = deadline(options.timeout, this._page._timeout())
+    const used: JSHandle[] = []
+    const packed = pack(arg, used, (value) => value instanceof JSHandle)
+    const call = 'this.waitForFunction(f, a, h, t, p)'
+    const declaration = typeof fn === 'string' ? `function(a, t, p, ...h) { const f = this.textFunction(${JSON.stringify(fn)}); return ${call} }` : around(functionText(fn), 'a, t, p, ...h', call)
+    const late = `page.waitForFunction: Timeout ${limit.limit}ms exceeded.`
+    for (;;) {
+      try {
+        const remote = await within(this._call(declaration, [{ value: packed }, { value: limit.left() }, { value: options.polling ?? 'raf' }, ...used.map((handle) => ({ objectId: handle._objectId }))], false, limit), limit, () => late, 1000)
+        return this._handle(remote)
+      } catch (error) {
+        if (/__bonker_timeout__/.test((error as Error).message)) throw new TimeoutError(late)
+        if (!isGone(error) || this._page.isClosed() || this._detached) throw error
+        await sleep(1)
+      }
+    }
+  }
+
+  // ---- elements
+
+  /** @internal */ _locate(steps: Step[], text: string): Locator { return new Locator(this, [], steps, text) }
+  locator(selector: string | Locator, options?: Parameters<Locator['filter']>[0]): Locator {
+    if (selector instanceof Locator) return options ? selector.filter(options) : selector
+    const found = parseSelector(selector)
+    const made = new Locator(this, found.path, found.steps, `locator(${quote(selector)})`)
+    return options ? made.filter(options) : made
+  }
+  frameLocator(selector: string): FrameLocator { return new FrameLocator(this.locator(selector)) }
+  async $(selector: string): Promise<ElementHandle | null> { return (await this.locator(selector).elementHandles())[0] ?? null }
+  async $$(selector: string): Promise<ElementHandle[]> { return this.locator(selector).elementHandles() }
+  async $eval(selector: string, fn: (element: any, arg: any) => any, arg?: unknown) { return this.locator(selector).first().evaluate(fn, arg) }
+  async $$eval(selector: string, fn: (elements: any[], arg: any) => any, arg?: unknown) { return this.locator(selector).evaluateAll(fn, arg) }
+  async waitForSelector(selector: string, options: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number; strict?: boolean } = {}): Promise<ElementHandle | null> {
+    const locator = options.strict ? this.locator(selector) : this.locator(selector).first()
+    await locator.waitFor(options)
+    return options.state === 'hidden' || options.state === 'detached' ? null : (await locator.elementHandles())[0] ?? null
+  }
+  /** @internal */ _by(selector: string, { strict }: { strict?: boolean } = {}) { const locator = this.locator(selector); return strict ? locator : locator.first() }
+  click(selector: string, options?: any) { return this._by(selector, options).click(options) }
+  dblclick(selector: string, options?: any) { return this._by(selector, options).dblclick(options) }
+  tap(selector: string, options?: any) { return this._by(selector, options).tap(options) }
+  hover(selector: string, options?: any) { return this._by(selector, options).hover(options) }
+  fill(selector: string, value: string, options?: any) { return this._by(selector, options).fill(value, options) }
+  type(selector: string, text: string, options?: any) { return this._by(selector, options).pressSequentially(text, options) }
+  press(selector: string, key: string, options?: any) { return this._by(selector, options).press(key, options) }
+  focus(selector: string, options?: any) { return this._by(selector, options).focus(options) }
+  check(selector: string, options?: any) { return this._by(selector, options).check(options) }
+  uncheck(selector: string, options?: any) { return this._by(selector, options).uncheck(options) }
+  setChecked(selector: string, checked: boolean, options?: any) { return this._by(selector, options).setChecked(checked, options) }
+  selectOption(selector: string, values: any, options?: any) { return this._by(selector, options).selectOption(values, options) }
+  setInputFiles(selector: string, files: any, options?: any) { return this._by(selector, options).setInputFiles(files, options) }
+  textContent(selector: string, options?: any) { return this._by(selector, options).textContent(options) }
+  innerText(selector: string, options?: any) { return this._by(selector, options).innerText(options) }
+  innerHTML(selector: string, options?: any) { return this._by(selector, options).innerHTML(options) }
+  inputValue(selector: string, options?: any) { return this._by(selector, options).inputValue(options) }
+  getAttribute(selector: string, name: string, options?: any) { return this._by(selector, options).getAttribute(name, options) }
+  isVisible(selector: string) { return this._by(selector).isVisible() }
+  isHidden(selector: string) { return this._by(selector).isHidden() }
+  isEnabled(selector: string, options?: any) { return this._by(selector, options).isEnabled(options) }
+  isDisabled(selector: string, options?: any) { return this._by(selector, options).isDisabled(options) }
+  isEditable(selector: string, options?: any) { return this._by(selector, options).isEditable(options) }
+  isChecked(selector: string, options?: any) { return this._by(selector, options).isChecked(options) }
+  dispatchEvent(selector: string, type: string, init?: any, options?: any) { return this._by(selector, options).dispatchEvent(type, init, options) }
+  dragAndDrop(source: string, target: string, options?: any) { return this._by(source, options).dragTo(this._by(target, options), options) }
+  async addScriptTag({ url, path, content, type }: { url?: string; path?: string; content?: string; type?: string } = {}): Promise<ElementHandle> {
+    if (path) content = `${await (await import('node:fs/promises')).readFile(path, 'utf8')}\n//# sourceURL=${path}`
+    return this.evaluateHandle(async ({ url, content, type }) => {
+      const script = document.createElement('script')
+      if (type) script.type = type
+      const loaded = url ? new Promise((resolve, reject) => { script.onload = resolve; script.onerror = () => reject(new Error(`Failed to load script at ${url}`)) }) : undefined
+      if (url) script.src = url; else script.text = content ?? ''
+      document.head.append(script)
+      await loaded
+      return script
+    }, { url, content, type }) as Promise<ElementHandle>
+  }
+  async addStyleTag({ url, path, content }: { url?: string; path?: string; content?: string } = {}): Promise<ElementHandle> {
+    if (path) content = await (await import('node:fs/promises')).readFile(path, 'utf8')
+    return this.evaluateHandle(async ({ url, content }) => {
+      const node = url ? Object.assign(document.createElement('link'), { rel: 'stylesheet', href: url }) : Object.assign(document.createElement('style'), { textContent: content })
+      const loaded = new Promise((resolve, reject) => { node.onload = resolve; node.onerror = () => reject(new Error(`Failed to load stylesheet at ${url}`)) })
+      document.head.append(node)
+      await loaded
+      return node
+    }, { url, content }) as Promise<ElementHandle>
+  }
+  async frameElement(): Promise<ElementHandle> {
+    const parent = this._parent
+    if (!parent) throw new Error('Main frame has no element')
+    for (const handle of await parent.locator('iframe, frame').elementHandles()) if ((await handle.contentFrame()) === this) return handle
+    throw new Error('Frame has been detached.')
+  }
+  /** Where this frame's content starts in the page's own viewport.
+   * @internal */
+  async _offset(): Promise<{ x: number; y: number }> {
+    if (!this._parent) return { x: 0, y: 0 }
+    const { value } = await this._call('function() { return this.frameOffset() }', [], true, deadline(5000, 5000))
+    if (!value.partial) return value
+    const holder = await this.frameElement()
+    const { value: inset } = await this._parent._call('function(e) { return this.frameInset(e) }', [{ objectId: holder._objectId }], true, deadline(5000, 5000))
+    const above = await this._parent._offset()
+    return { x: inset.x + above.x, y: inset.y + above.y }
+  }
+}
+
+const quote = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+export function unwrap(value: any) {
+  if (value.e) {
+    const { name, message, stack } = value.e
+    const error = new Error(message)
+    error.name = name
+    ;(error as any).pageStack = stack
+    throw error
+  }
+  return unpack(value.v)
+}
+export type { ActionOptions, PageHost, Pattern }

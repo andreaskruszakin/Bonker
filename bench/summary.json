@@ -1,0 +1,166 @@
+{
+ "jobs": {
+  "checkout": {
+   "chromium": {
+    "bonker": {
+     "ms": 362,
+     "cpu": 436,
+     "memory": 155
+    },
+    "playwright": {
+     "ms": 598,
+     "cpu": 849,
+     "memory": 238
+    },
+    "less": {
+     "ms": 39,
+     "cpu": 49,
+     "memory": 35
+    },
+    "won": 15,
+    "of": 15
+   },
+   "webkit": {
+    "bonker": {
+     "ms": 606,
+     "cpu": 1056,
+     "memory": 292
+    },
+    "playwright": {
+     "ms": 845,
+     "cpu": 1448,
+     "memory": 376
+    },
+    "less": {
+     "ms": 28,
+     "cpu": 27,
+     "memory": 22
+    },
+    "won": 15,
+    "of": 15
+   }
+  },
+  "counter": {
+   "chromium": {
+    "bonker": {
+     "ms": 1554,
+     "cpu": 1281,
+     "memory": 152
+    },
+    "playwright": {
+     "ms": 1870,
+     "cpu": 1992,
+     "memory": 238
+    },
+    "less": {
+     "ms": 17,
+     "cpu": 36,
+     "memory": 36
+    },
+    "won": 15,
+    "of": 15
+   },
+   "webkit": {
+    "bonker": {
+     "ms": 2054,
+     "cpu": 2801,
+     "memory": 282
+    },
+    "playwright": {
+     "ms": 2146,
+     "cpu": 2444,
+     "memory": 371
+    },
+    "less": {
+     "ms": 4,
+     "cpu": -15,
+     "memory": 24
+    },
+    "won": 14,
+    "of": 15
+   }
+  }
+ },
+ "motion": {
+  "playwright boundingBox": {
+   "chromium": {
+    "px": 44.746,
+    "worst": 45.935,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 2.937,
+    "worst": 9.079,
+    "positions": 113
+   }
+  },
+  "playwright script": {
+   "chromium": {
+    "px": 0.006,
+    "worst": 0.241,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 0.23,
+    "worst": 3.03,
+    "positions": 20
+   }
+  },
+  "playwright video": {
+   "chromium": {
+    "px": 66.255,
+    "worst": 108.589,
+    "positions": 9
+   },
+   "webkit": {
+    "px": 99.902,
+    "worst": 123.009,
+    "positions": 10
+   }
+  },
+  "bonker track": {
+   "chromium": {
+    "px": 0,
+    "worst": 0,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 0,
+    "worst": 0,
+    "positions": 19
+   }
+  },
+  "bonker film": {
+   "chromium": {
+    "px": 0.087,
+    "worst": 0.087,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 0.087,
+    "worst": 0.087,
+    "positions": 19
+   }
+  }
+ },
+ "suites": [
+  {
+   "name": "A design system's own suite",
+   "tests": 700,
+   "seconds": {
+    "bonker": 387,
+    "playwright": 520
+   },
+   "less": 26
+  },
+  {
+   "name": "Our parity file",
+   "tests": 54,
+   "seconds": {
+    "bonker": 7,
+    "playwright": 16
+   },
+   "less": 54
+  }
+ ]
+}

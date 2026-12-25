@@ -1,0 +1,67 @@
+import { existsSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import type { FixtureTable } from './suite.ts'
+
+type Match = string | RegExp | (string | RegExp)[]
+export type ExpectConfig = { timeout?: number; toPass?: { timeout?: number; intervals?: number[] }; poll?: { timeout?: number; intervals?: number[] }; toHaveScreenshot?: Record<string, unknown>; toMatchSnapshot?: Record<string, unknown> }
+export type WebServer = { command: string; url?: string; port?: number; cwd?: string; env?: Record<string, string | undefined>; reuseExistingServer?: boolean; timeout?: number; stdout?: 'pipe' | 'ignore'; stderr?: 'pipe' | 'ignore'; ignoreHTTPSErrors?: boolean; name?: string; gracefulShutdown?: { signal: 'SIGINT' | 'SIGTERM'; timeout: number } }
+export type ProjectConfig = {
+  name?: string; testDir?: string; testMatch?: Match; testIgnore?: Match; use?: FixtureTable; timeout?: number; retries?: number; repeatEach?: number; fullyParallel?: boolean; workers?: number; grep?: RegExp | RegExp[]; grepInvert?: RegExp | RegExp[]
+  outputDir?: string; snapshotDir?: string; snapshotPathTemplate?: string; expect?: ExpectConfig; dependencies?: string[]; teardown?: string; metadata?: unknown
+}
+export type Config = Omit<ProjectConfig, 'dependencies' | 'teardown' | 'workers' | 'name'> & {
+  name?: string; projects?: ProjectConfig[]; workers?: number | string; reporter?: string | (string | [string, any?])[]; webServer?: WebServer | WebServer[]; globalSetup?: string | string[]; globalTeardown?: string | string[]; globalTimeout?: number
+  forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; preserveOutput?: string; shard?: { current: number; total: number } | null; tag?: string | string[]
+}
+export type FullProject = Required<Pick<ProjectConfig, 'name' | 'testDir' | 'use' | 'timeout' | 'retries' | 'repeatEach' | 'outputDir' | 'snapshotDir' | 'dependencies'>> & Pick<ProjectConfig, 'testMatch' | 'testIgnore' | 'grep' | 'grepInvert' | 'expect' | 'snapshotPathTemplate' | 'fullyParallel' | 'teardown' | 'metadata' | 'workers'>
+export type FullConfig = {
+  configFile?: string; rootDir: string; projects: FullProject[]; workers: number; reporter: [string, any?][]; webServers: WebServer[]; globalSetup: string[]; globalTeardown: string[]; globalTimeout: number; forbidOnly: boolean; fullyParallel: boolean
+  maxFailures: number; quiet: boolean; updateSnapshots: string; shard: { current: number; total: number } | null; version: string
+}
+export type Overrides = { workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean }
+
+const list = <T>(value: T | T[] | undefined): T[] => (value === undefined || value === null ? [] : Array.isArray(value) ? value : [value])
+export function defineConfig(...configs: Config[]): Config {
+  let out: Config = {}
+  for (const next of configs) {
+    const servers = [...list(out.webServer), ...list(next.webServer)]
+    out = { ...out, ...next, use: { ...out.use, ...next.use }, expect: { ...out.expect, ...next.expect }, ...(servers.length && { webServer: Array.isArray(next.webServer) || servers.length > 1 ? servers : servers[0] }) }
+  }
+  return out
+}
+export function findConfig(folder: string, given?: string): string | undefined {
+  if (given) { const path = resolve(folder, given); if (!existsSync(path)) throw new Error(`${path} does not exist`); return path }
+  for (const name of ['bonker.config', 'playwright.config']) for (const extension of ['.ts', '.js', '.mts', '.mjs', '.cts', '.cjs']) { const path = join(folder, name + extension); if (existsSync(path)) return path }
+}
+const readers: Record<string, [string, any?]> = {}
+export async function loadConfig(file: string | undefined, folder: string, overrides: Overrides): Promise<FullConfig> {
+  let raw: Config = {}
+  if (file) { const loaded = await import(pathToFileURL(file).href); raw = loaded.default?.default ?? loaded.default ?? {} }
+  const root = file ? dirname(file) : folder
+  const at = (path: string | undefined, from: string) => (path === undefined ? undefined : isAbsolute(path) ? path : resolve(from, path))
+  const testDir = at(raw.testDir, root) ?? root
+  const outputDir = at(overrides.outputDir, folder) ?? at(raw.outputDir, root) ?? join(root, 'test-results')
+  let projects: ProjectConfig[] = raw.projects?.length ? raw.projects : [{ name: '' }]
+  if (overrides.browser) projects = list(overrides.browser.split(',')).map((name) => ({ name, use: { defaultBrowserType: name, browserName: name } }))
+  const full = projects.map((project): FullProject => {
+    const dir = at(project.testDir, root) ?? testDir
+    return {
+      name: project.name ?? '', testDir: dir, testMatch: project.testMatch ?? raw.testMatch, testIgnore: project.testIgnore ?? raw.testIgnore, use: { ...raw.use, ...project.use, ...(overrides.headed && { headless: false }) }, timeout: overrides.timeout ?? project.timeout ?? raw.timeout ?? 30_000,
+      retries: overrides.retries ?? project.retries ?? raw.retries ?? 0, repeatEach: overrides.repeatEach ?? project.repeatEach ?? raw.repeatEach ?? 1, outputDir: at(overrides.outputDir, folder) ?? at(project.outputDir, root) ?? outputDir, snapshotDir: at(project.snapshotDir, root) ?? at(raw.snapshotDir, root) ?? dir,
+      snapshotPathTemplate: project.snapshotPathTemplate ?? raw.snapshotPathTemplate, dependencies: project.dependencies ?? [], teardown: project.teardown, grep: project.grep ?? raw.grep, grepInvert: project.grepInvert ?? raw.grepInvert, expect: { ...raw.expect, ...project.expect },
+      fullyParallel: overrides.fullyParallel ?? project.fullyParallel ?? raw.fullyParallel, metadata: project.metadata, workers: project.workers,
+    }
+  })
+  const cores = availableParallelism()
+  const count = (value: number | string | undefined) => (value === undefined ? Math.max(1, Math.floor(cores / 2)) : String(value).endsWith('%') ? Math.max(1, Math.floor((cores * parseFloat(String(value))) / 100)) : Math.max(1, Number(value)))
+  const shard = overrides.shard ? { current: Number(overrides.shard.split('/')[0]), total: Number(overrides.shard.split('/')[1]) } : raw.shard ?? null
+  const reporter = overrides.reporter ? overrides.reporter.split(',').map((name): [string, any?] => [name, reporterOptions(raw.reporter, name)]) : list(raw.reporter as any).map((entry: any): [string, any?] => (Array.isArray(entry) ? (entry as [string, any?]) : [entry]))
+  return {
+    configFile: file, rootDir: testDir, projects: full, workers: count(overrides.workers ?? raw.workers), reporter: reporter.length ? reporter : [[process.env.CI ? 'dot' : 'list']], webServers: list(raw.webServer).map((server) => ({ ...server, cwd: at(server.cwd, root) ?? root })),
+    globalSetup: list(raw.globalSetup).map((path) => at(path, root)!), globalTeardown: list(raw.globalTeardown).map((path) => at(path, root)!), globalTimeout: raw.globalTimeout ?? 0, forbidOnly: overrides.forbidOnly ?? raw.forbidOnly ?? false, fullyParallel: overrides.fullyParallel ?? raw.fullyParallel ?? false,
+    maxFailures: overrides.maxFailures ?? raw.maxFailures ?? 0, quiet: overrides.quiet ?? raw.quiet ?? false, updateSnapshots: overrides.updateSnapshots ?? raw.updateSnapshots ?? (process.env.CI ? 'none' : 'missing'), shard, version: '0.2.0',
+  }
+}
+const reporterOptions = (raw: Config['reporter'], name: string) => { for (const entry of list(raw as any) as any[]) if (Array.isArray(entry) && entry[0] === name) return entry[1]; return readers[name]?.[1] }
