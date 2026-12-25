@@ -4,6 +4,7 @@ import { get as httpsGet } from 'node:https'
 import { sleep } from '../api/util.ts'
 import { runCommand } from '../engine/tree.ts'
 import type { WebServer } from './config.ts'
+import { canStay, warmServer } from './warm.ts'
 
 const answers = (url: string, insecure?: boolean) => new Promise<boolean>((done) => {
   const request = (url.startsWith('https:') ? httpsGet : httpGet)(url, { headers: { accept: '*/*' }, ...(insecure && { rejectUnauthorized: false }) } as object, (response) => { response.resume(); const code = response.statusCode ?? 0; done((code >= 200 && code < 404)) })
@@ -18,7 +19,9 @@ const isUp = async (server: WebServer) => (server.url ? (await answers(server.ur
 
 export class ServerPool {
   private readonly running: ReturnType<typeof runCommand>[] = []
-  constructor(private readonly log: (text: string) => void) {}
+  private readonly kept: (() => void)[] = []
+  /** With `warm`, servers stay up after the run and the next one finds them. */
+  constructor(private readonly log: (text: string) => void, private readonly warm: { configFile?: string } | undefined) {}
   async start(servers: WebServer[]) {
     // Whatever stops the run also stops the servers it started, and only those.
     process.once('exit', () => { for (const { end } of this.running) end(true) })
@@ -26,6 +29,7 @@ export class ServerPool {
   }
   private async one(server: WebServer) {
     const where = server.url ?? `http://localhost:${server.port}`
+    if (this.warm && canStay(server)) return this.keep(server, where, this.warm.configFile)
     if (await isUp(server)) {
       if (server.reuseExistingServer) return
       throw new Error(`${where} is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.`)
@@ -47,5 +51,21 @@ export class ServerPool {
       await sleep(40)
     }
   }
-  async stop() { await Promise.all(this.running.splice(0).map(({ child, end }) => new Promise<void>((done) => { if (child.exitCode !== null || child.signalCode) return done(); child.once('exit', () => done()); end(); setTimeout(done, 2000).unref() }))) }
+  private async keep(server: WebServer, where: string, configFile?: string) {
+    const start = performance.now()
+    const found = await warmServer(server, configFile, () => isUp(server))
+    if (found === 'taken') { if (server.reuseExistingServer) return; throw new Error(`${where} is already used by something Bonker did not start. Stop it, or set reuseExistingServer: true in config.webServer.`) }
+    const limit = server.timeout ?? 60_000
+    while (!(await isUp(server))) {
+      const ended = found.ended()
+      if (ended) throw new Error(`Process from config.webServer was not able to start. Exit code: ${ended.code}\n${ended.tail}`)
+      if (performance.now() - start > limit) throw new Error(`Timed out waiting ${limit}ms from config.webServer at ${where}.`)
+      await sleep(40)
+    }
+    found.touch()
+    const timer = setInterval(found.touch, 60_000)
+    timer.unref()
+    this.kept.push(() => { clearInterval(timer); found.touch() })
+  }
+  async stop() { for (const done of this.kept.splice(0)) done(); await Promise.all(this.running.splice(0).map(({ child, end }) => new Promise<void>((done) => { if (child.exitCode !== null || child.signalCode) return done(); child.once('exit', () => done()); end(); setTimeout(done, 2000).unref() }))) }
 }

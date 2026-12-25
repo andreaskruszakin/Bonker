@@ -37,14 +37,14 @@ const child = spawn(process.argv[1], { shell: true, windowsHide: true, stdio: ['
 child.once('exit', (code) => process.exit(code ?? 1))
 process.stdin.resume().once('close', () => { spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); process.exit(1) })`
 
-/** A shell command, such as a web server, that never outlives this process. */
-export function runCommand(command: string, options: { cwd?: string; env?: NodeJS.ProcessEnv }): { child: ChildProcess; end: (now?: boolean) => void } {
+/** A shell command, such as a web server, that never outlives this process. It writes to `out`, an open file, or to pipes. */
+export function runCommand(command: string, { out = 'pipe', ...options }: { cwd?: string; env?: NodeJS.ProcessEnv; out?: 'pipe' | number }): { child: ChildProcess; end: (now?: boolean) => void } {
   if (windows) {
-    const child = spawn(process.execPath, ['-e', guard, command], { ...options, detached: true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(process.execPath, ['-e', guard, command], { ...options, detached: true, windowsHide: true, stdio: ['pipe', out, out] })
     child.stdin!.on('error', () => {})
     return { child, end: () => { child.stdin!.destroy() } }
   }
-  const child = spawn(command, { ...options, ...ownTree, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(command, { ...options, ...ownTree, shell: true, stdio: ['ignore', out, out] })
   endWithUs(child)
   return { child, end: (now) => endTree(child, now) }
 }

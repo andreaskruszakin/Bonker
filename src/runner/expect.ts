@@ -1,7 +1,7 @@
 import { APIResponse } from '../api/network.ts'
 import { Locator } from '../api/locator.ts'
 import { Page } from '../api/page.ts'
-import { isRegExp, sleep, urlMatches, resolveUrl } from '../api/util.ts'
+import { deadline, isRegExp, sleep, urlMatches, resolveUrl } from '../api/util.ts'
 import type { Expectation } from '../page/engine.ts'
 import { Asymmetric, diff, equals, show } from './equal.ts'
 import { matchAria, matchScreenshot, matchSnapshot } from './snapshots.ts'
@@ -83,6 +83,8 @@ async function onLocator(meta: Meta, locator: Locator, name: string, query: Omit
   try { answer = await locator._expect({ ...query, isNot: meta.isNot }, timeout) } catch (error) { if ((error as Error).message !== 'hung') throw error; answer = { failed: 'timeout', log: 'the page did not answer' } }
   if (answer.done) return { pass: !meta.isNot, message: () => '' }
   const last = answer.last
+  const absent = !meta.isNot && answer.failed === 'timeout' && !answer.log && (last?.missing || (last?.received === 0 && query.kind === 'count'))
+  const near = absent && timeout >= 1000 ? await locator._nearest() : ''
   return {
     pass: meta.isNot,
     message: () => {
@@ -95,6 +97,7 @@ async function onLocator(meta: Meta, locator: Locator, name: string, query: Omit
         else lines.push(`Expected: ${meta.isNot ? 'not ' : ''}${expected === undefined ? words[query.kind] ?? query.kind : show(expected)}`, `Received: ${typeof received === 'string' && (expected === undefined || last?.missing) ? received : show(received)}`)
         lines.push(`Timeout: ${timeout}ms`, '', 'Call log:', `  - Expect "${name}" with timeout ${timeout}ms`, `  - waiting for ${locator}`)
         if (answer.log) lines.push(...answer.log.split('\n').map((line) => `  - ${line}`))
+        if (near) lines.push('', near)
       }
       return lines.join('\n')
     },
@@ -134,7 +137,7 @@ const web: Record<string, Web> = {
     const base = page._baseURL()
     const wanted = typeof expected === 'string' ? resolveUrl(base, expected) : expected
     const test = () => (typeof expected === 'string' ? (options?.ignoreCase ? page.url().toLowerCase() === (wanted as string).toLowerCase() || urlMatches(base, page.url(), expected) : page.url() === wanted || urlMatches(base, page.url(), expected)) : urlMatches(base, page.url(), options?.ignoreCase && isRegExp(expected) ? new RegExp(expected.source, `${expected.flags.replace('i', '')}i`) : expected))
-    const pass = await page.mainFrame()._until(() => test() !== this.isNot, { limit: timeout, end: performance.now() + timeout, left: () => Math.max(1, timeout), over: () => false }, () => 'late').then(() => !this.isNot, (error) => { if (error.message !== 'late') throw error; return this.isNot })
+    const pass = await page.mainFrame()._until(() => test() !== this.isNot, deadline(Math.max(1, timeout), 0), () => 'late').then(() => !this.isNot, (error) => { if (error.message !== 'late') throw error; return this.isNot })
     return { pass, message: () => `expect(page)${this.isNot ? '.not' : ''}.toHaveURL(expected) failed\n\nExpected: ${this.isNot ? 'not ' : ''}${show(typeof expected === 'string' ? wanted : expected)}\nReceived: ${show(page.url())}\nTimeout: ${timeout}ms` }
   },
   async toHaveTitle(page: Page, expected, options) {

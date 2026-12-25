@@ -25,11 +25,11 @@ export function below(pid, all = processes()) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const left = () => processes().filter(({ pid, command }) => pid !== process.pid && /ms-playwright.*(chrom|webkit|playwright\.exe)|cli\.js"? __serve/i.test(command))
+  const left = () => processes().filter(({ pid, command }) => pid !== process.pid && /ms-playwright.*(chrom|webkit|playwright\.exe)|cli\.js"? __(serve|keep)|dist[\\/]worker\.js/i.test(command))
   const end = Date.now() + 5000
   let found = left()
   while (found.length && Date.now() < end) { await new Promise((done) => setTimeout(done, 250)); found = left() }
   for (const { pid, command } of found) console.error(`still running: ${pid} ${command.slice(0, 200)}`)
   if (found.length) process.exit(1)
-  console.log('no browser or session is left')
+  console.log('no browser, session or server is left')
 }

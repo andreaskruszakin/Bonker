@@ -100,6 +100,16 @@ export class Session {
     this.opened = true
     return this.travel(args[0], cwd, flags)
   }
+  /** Takes over the page a test was on, just as the test left it. */
+  async takeOver(page: Page) {
+    this.page = page
+    this.context = page.context()
+    this.browser = this.context.browser()!
+    for (const open of this.context.pages()) this.adopt(open)
+    this.context.on('page', (next: Page) => { this.adopt(next); this.notes.push(`a new tab opened: ${next.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
+    this.opened = true
+    await armMotion(page).catch(() => {})
+  }
   private adopt(page: Page) {
     this.pages.push(page)
     const note = (text: string) => { if (this.notes.length < 30 && !this.notes.includes(text)) this.notes.push(text) }
@@ -119,8 +129,15 @@ export class Session {
   }
   private async travel(to: string, cwd: string, flags: Flags): Promise<Reply> {
     const url = address(to, cwd)
-    const response = await this.page.goto(url, { timeout: milliseconds(flags.timeout, 30_000) }).catch((error: Error) => { throw new Error(`Could not open ${url}: ${error.message.split('\n')[0]!.replace(/^page\.goto: /, '')}`) })
-    this.write(`await page.goto(${js(/^file:/.test(url) ? url : url)})`)
+    const go = () => this.page.goto(url, { timeout: milliseconds(flags.timeout, 30_000) })
+    // A dev server that was only just started doesn't answer yet. Waiting here saves the caller a guess.
+    const from = Date.now()
+    const patience = milliseconds(flags.wait, 10_000)
+    const own = /^https?:\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(url)
+    let waited = false
+    const response = await (async () => { for (;;) try { return await go() } catch (error) { if (!own || !/CONNECTION_REFUSED|Could not connect|Connection refused/i.test((error as Error).message) || Date.now() - from > patience) throw error; waited = true; await sleep(100) } })().catch((error: Error) => { throw new Error(`Could not open ${url}: ${error.message.split('\n')[0]!.replace(/^page\.goto: /, '')}`) })
+    if (waited) this.notes.push(`waited ${((Date.now() - from) / 1000).toFixed(1)} s for the server to answer`)
+    this.write(`await page.goto(${js(url)})`)
     await this.quiet()
     const status = response && response.status() >= 400 ? ` (answered ${response.status()})` : ''
     return this.report(`opened ${this.page.url()}${status}`, flags, true)
@@ -129,7 +146,11 @@ export class Session {
   // ---- reading
 
   /** The page's own work after an action: requests in flight, then a drawn frame. */
-  private async quiet(most = 1500) { if (!this.page.isClosed()) await this.page.mainFrame()._calm(most).catch(() => {}) }
+  private async quiet(most = 1500) {
+    if (this.page.isClosed()) return
+    await this.page.mainFrame()._calm(most)
+    await this.page.mainFrame()._drawn(50)
+  }
   /** An app that builds itself in the browser is still blank when the browser calls the page loaded.
    *  An outline or a picture of that moment says nothing, so wait until there is something to see. */
   private async arrived(most = 5000) {

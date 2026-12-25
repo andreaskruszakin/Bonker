@@ -55,7 +55,10 @@ export function summary({ jobs, errors, duration, config, folder }: Run, withFai
   if (count.expected) lines.push(green(`  ${count.expected} passed`) + dim(` (${time(duration)})`))
   return lines.join('\n')
 }
-const greeting = (run: Run) => `\nRunning ${run.jobs.length} test${run.jobs.length === 1 ? '' : 's'} using ${Math.min(run.config.workers, Math.max(1, new Set(run.jobs.map((job) => `${job.project.name}\0${job.file}`)).size))} worker${run.config.workers === 1 ? '' : 's'}\n\n`
+const greeting = ({ jobs, config }: Run) => {
+  const workers = Math.min(config.workers, Math.max(1, new Set(jobs.map((job) => `${job.project.name}\0${job.file}`)).size))
+  return `\nRunning ${jobs.length} test${jobs.length === 1 ? '' : 's'} using ${workers} worker${workers === 1 ? '' : 's'}\n\n`
+}
 
 function listReporter(): Reporter {
   let run: Run
@@ -89,6 +92,7 @@ function dotReporter(): Reporter {
   return {
     begin(run) { if (run.jobs.length) process.stdout.write(greeting(run)) },
     testEnd(job, result) { process.stdout.write(result.status === 'skipped' ? yellow('°') : isGood(job, result) ? (result.retry ? yellow('±') : green('·')) : job.results.length <= job.retries ? yellow('×') : red(result.status === 'timedOut' ? 'T' : 'F')); if (++index % 80 === 0) process.stdout.write('\n') },
+    output(stream, text) { process[stream].write(text) },
     end(run) { process.stdout.write(`\n${summary(run)}\n`) },
   }
 }

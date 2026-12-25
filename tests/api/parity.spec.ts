@@ -273,7 +273,7 @@ test('pictures: window, whole page, element, clip and format', async ({ page }) 
   expect((await page.screenshot({ type: 'jpeg', quality: 60 })).subarray(0, 2).toString('hex')).toBe('ffd8')
 })
 test('web assertions wait, and can be turned round', async ({ page }) => {
-  await page.setContent('<p class="a b" data-x="1" style="color: rgb(1, 2, 3)">Hello <b>there</b></p><input aria-label="Email" disabled><script>setTimeout(() => { document.querySelector("p").textContent = "Later"; document.querySelector("p").classList.add("done") }, 200)</script>')
+  await page.setContent('<p class="a b" data-x="1" style="color: rgb(1, 2, 3)">Hello <b>there</b></p><input aria-label="Email" disabled><script>setTimeout(() => { document.querySelector("p").textContent = "Later"; document.querySelector("p").classList.add("done") }, 600)</script>')
   const line = page.locator('p')
   await expect(line).toHaveText('Hello there')
   await expect(line).toHaveAttribute('data-x', '1')
