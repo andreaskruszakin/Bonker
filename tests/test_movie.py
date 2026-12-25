@@ -152,3 +152,28 @@ class MediaTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             compare(a, pair, None)
+
+    def test_disjoint_changes_include_hidden_rgb_and_the_last_partial_row(self):
+        a, b, pair = [self.folder / f"{name}.png" for name in "abc"]
+        first = Image.new("RGBA", (1024, 513))
+        first.save(a)
+        second = first.copy()
+        second.putpixel((43, 255), (1, 2, 3, 0))
+        second.putpixel((0, 256), (0, 0, 0, 1))
+        second.putpixel((1023, 512), (7, 8, 9, 10))
+        second.save(b)
+        expected = {"changed": 3, "pixels": 1024 * 513, "bounds": (0, 255, 1024, 513)}
+        self.assertEqual(compare(a, b, None), expected)
+        self.assertEqual(compare(a, b, pair), expected)
+        with Image.open(pair) as image:
+            self.assertEqual(image.crop((0, 0, 1024, 513)).tobytes(), first.tobytes())
+            self.assertEqual(image.crop((1024, 0, 2048, 513)).tobytes(), second.tobytes())
+
+    def test_identical_rgb_can_have_different_transparency(self):
+        a, b = self.folder / "a.png", self.folder / "b.png"
+        image = Image.new("RGB", (9, 7), "white")
+        image.putpixel((2, 4), (5, 6, 7))
+        image.save(a)
+        image.save(b, transparency=(5, 6, 7))
+        self.assertEqual(compare(a, b, None), {"changed": 1, "pixels": 63, "bounds": (2, 4, 3, 5)})
+        self.assertEqual(compare(b, b, None), {"changed": 0, "pixels": 63, "bounds": None})
