@@ -271,6 +271,18 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(image.size, (240, 120))
             self.assertEqual(image.getpixel((55, 55)), (0, 0, 255))
 
+    def test_missing_images_do_not_block_the_screenshot(self):
+        Image.new("RGB", (40, 40), "blue").save(self.root / "blue.png")
+        self.html("""<style>img{display:block;width:40px;height:40px}</style>
+        <img id=swap src="missing.png" onerror="this.onerror=null;this.src='blue.png'">
+        <img src="also-missing.png"><img src="data:image/png;base64,AAAA">
+        <div style="width:40px;height:40px;background:red"></div>""")
+        path = self.root / "missing-images.png"
+        self.page.capture(path)
+        with Image.open(path) as image:
+            self.assertEqual(image.getpixel((40, 40)), (0, 0, 255))
+            self.assertEqual(image.getpixel((40, 280)), (255, 0, 0))
+
     def test_crop_follows_moving_parent(self):
         self.html("""<style>main{transition:transform .28s linear}
         article{width:50px;height:50px;background:red}</style>

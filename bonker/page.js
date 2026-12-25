@@ -212,7 +212,15 @@ if (op === "ready") {
     return visible(img) && left < innerWidth && top < innerHeight && right > 0 && bottom > 0
   })
   if (node instanceof HTMLImageElement) images.push(node)
-  await Promise.all(images.map(img=>img.decode()))
+  await Promise.all(images.map(async img => {
+    // A missing image belongs in the picture. Keep waiting if its source
+    // changed while loading, because the new one can still arrive.
+    while (performance.now() < until) {
+      try { return await img.decode() } catch { if (img.complete) return }
+      await tick()
+    }
+    throw new Error("Images did not finish loading.")
+  }))
   await document.fonts.ready
   await tick()
   for (;;) {

@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `page.js` no longer fails a settled screenshot when a visible image is missing or corrupt. It waits for every image to load or fail, including a fallback that `onerror` swaps in. `tests/test_browser.py` covers all three cases.
 - `bench/parallel.py` and `bench/parallel.cjs` compare three Bonker workers with three isolated contexts in one Playwright browser. `bench/report.py` checks both screenshot schedules before drawing the results. `docs/LINUX.md` explains why shared Chromium used less memory here.
 - `README.md` opens with what Bonker is, badges, page links, an architecture diagram and an MCP config to copy. The bat was nearly invisible on GitHub's dark theme, so `assets/mark-dark.svg` replaces it there. `tests/test_name.py` fails when the version, Python or MCP tool badge falls behind the code.
 - Renamed the private GitHub repo to `Bonker` and updated the package source URL. `bench/launch.py` now calculates the 48% CPU and 7% elapsed reductions against tuned Chromium for the live-app scene. `film/index.html` keeps the original checkout pace and `film/render.sh` writes a separate 15-second master. The README distinguishes the two benchmarks.
