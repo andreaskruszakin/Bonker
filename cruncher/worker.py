@@ -61,27 +61,26 @@ class Browser:
         view = self.view
         last = view.snapshot()
         initial = view.presentations
-        first_tick = True
+        ticks = 0
         stable = 0
         while time.monotonic() < deadline:
+            ticks += 1
             if selector:
                 next_box = self.region(selector)
                 if next_box != box:
                     box = next_box
                     stable = 0
                     last = view.snapshot()
-                    first_tick = False
-                    initial = None
+                    ticks = 0
+                    initial = view.presentations
                     continue
             else:
                 view.evaluate(TICK)
-            # A presentation can arrive a tick late. Only a completely quiet
-            # interval may skip the middle export. After motion starts, check
-            # every tick so an alternating pair cannot look stationary.
-            if first_tick:
-                first_tick = False
-                if initial == view.presentations:
-                    continue
+            # An isolated update starts a new interval. Skip its middle
+            # export only if no presentation has arrived. A late paint still
+            # needs consecutive matches to rule out two-frame cycles.
+            if ticks == 1 and initial == view.presentations:
+                continue
             current = view.snapshot(previous=last)
             same = current == last
             if selector and not same:
@@ -93,11 +92,14 @@ class Browser:
                     == b[j * stride + x * 4 : j * stride + right * 4]
                     for j in range(y, bottom)
                 )
-            stable = stable + 1 if same else 0
             last = current
-            if stable >= 2 or (same and initial == view.presentations):
-                return current, box
-            initial = None
+            if same:
+                stable += 1
+                if stable >= 2 or (ticks >= 2 and initial == view.presentations):
+                    return current, box
+            else:
+                stable = ticks = 0
+                initial = view.presentations
         raise TimeoutError("Pixels kept changing. Choose a stable region.")
 
     def handle(self, op, args, progress):
