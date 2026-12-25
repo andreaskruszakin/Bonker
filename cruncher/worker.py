@@ -54,12 +54,12 @@ class Browser:
         if instant:
             if selector:
                 raise ValueError("Instant capture requires the full viewport.")
-            return self.view.snapshot(), (0, 0, *self.size)
+            return self.view.snapshot(previous=self.previous), (0, 0, *self.size)
 
         deadline = time.monotonic() + self.timeout
         box = self.region(selector, ready=True)
         view = self.view
-        last = view.snapshot()
+        last = view.snapshot(previous=self.previous)
         initial = view.presentations
         ticks = 0
         stable = 0
@@ -103,6 +103,8 @@ class Browser:
         raise TimeoutError("Pixels kept changing. Choose a stable region.")
 
     def handle(self, op, args, progress):
+        if op == "park" and self.parked:
+            return {"parked": True}
         if self.parked:
             self.view.wake()
             self.parked = False
@@ -138,7 +140,12 @@ class Browser:
         if op == "changes":
             pixels, full = self.image(None, args.get("instant", False))
             reset = args.get("reset", False) or self.previous is None
-            box = full if reset else png.bounds(self.previous, pixels, *self.size)
+            if reset:
+                box = full
+            elif pixels is self.previous:
+                box = None
+            else:
+                box = png.bounds(self.previous, pixels, *self.size)
             result = {
                 "frame": self.sequence + 1,
                 "base": None if reset else self.sequence,
@@ -155,8 +162,15 @@ class Browser:
             self.sequence += 1
             return result
         if op in ("capture", "png"):
-            pixels, box = self.image(args.get("region"), args.get("instant", False))
-            data = png.encode(pixels, self.size, box)
+            selector, instant = args.get("region"), args.get("instant", False)
+            if type(instant) is not bool:
+                raise ValueError("instant must be a boolean.")
+            if instant and not selector:
+                box = (0, 0, *self.size)
+                data = self.view.snapshot(encode=lambda raw: png.encode(raw, self.size, box))
+            else:
+                pixels, box = self.image(selector, instant)
+                data = png.encode(pixels, self.size, box)
             if op == "capture":
                 with media.output(args["path"], ".png") as tmp:
                     tmp.write_bytes(data)
@@ -204,6 +218,7 @@ def main():
                         send(error=str(exc))
                     else:
                         send(result=result)
+                        del result  # Do not retain a large inline image until the next request.
         finally:
             browser.view.close()
 
