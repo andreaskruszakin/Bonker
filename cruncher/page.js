@@ -52,23 +52,37 @@ if (op === "wait") {
   const target = await waitFor(args.selector, args.text)
   return JSON.stringify({matched: true, bounds: box(target)})
 }
-if (op === "wait_all") {
+function matchedBounds() {
+  const bounds = []
+  for (const {selector, text, exact} of args.checks) {
+    const targets = document.querySelectorAll(selector)
+    if (targets.length !== 1 || !matches(targets[0], text, exact)) break
+    bounds.push(box(targets[0]))
+  }
+  return bounds
+}
+function verifyCapture() {
+  if (!args.checks) return
+  const bounds = matchedBounds()
+  if (bounds.length !== args.checks.length)
+    throw new Error("Page changed during capture. Check " + (bounds.length + 1) + " no longer matches.")
+}
+async function waitForChecks() {
   // A router can replace the previous heading while the next panel loads.
   // Start from the first check every frame. No await between conditions.
   let missing
   do {
-    const bounds = []
-    for (const {selector, text, exact} of args.checks) {
-      const targets = document.querySelectorAll(selector)
-      if (targets.length !== 1 || !matches(targets[0], text, exact)) break
-      bounds.push(box(targets[0]))
-    }
-    if (bounds.length && bounds.length === args.checks.length)
-      return JSON.stringify({matched:true, bounds})
+    const bounds = matchedBounds()
+    if (bounds.length && bounds.length === args.checks.length) return bounds
     missing = bounds.length + 1
     await tick()
   } while (performance.now() < until)
   throw new Error("Timed out waiting for all checks. Check " + missing + " did not match.")
+}
+if (op === "wait_all") return JSON.stringify({matched:true, bounds:await waitForChecks()})
+if (op === "verifyCapture") {
+  verifyCapture()
+  return "true"
 }
 if (op === "inspect") {
   const elements = document.querySelectorAll("a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=checkbox],[role=tab],[contenteditable=true]")
@@ -184,11 +198,14 @@ if (op === "click" || op === "fill") {
 }
 if (op === "measure") {
   await tick()
+  verifyCapture()
+  if (!args.region) return JSON.stringify([0,0,innerWidth,innerHeight])
   const node = document.querySelector(args.region)
   if (!visible(node)) throw new Error("Region disappeared.")
   return JSON.stringify(box(node))
 }
 if (op === "ready") {
+  if (args.checks) await waitForChecks()
   const node = args.region ? await waitFor(args.region) : document.documentElement
   const images = [...node.querySelectorAll("img")].filter(img => {
     const {left, top, right, bottom} = img.getBoundingClientRect()
@@ -209,6 +226,7 @@ if (op === "ready") {
     await tick()
   }
   if (args.region && !visible(node)) throw new Error("Region disappeared.")
+  verifyCapture()
   return JSON.stringify(args.region ? box(node) : [0,0,innerWidth,innerHeight])
 }
 throw new Error("Unknown page operation")
