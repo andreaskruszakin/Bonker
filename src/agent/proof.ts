@@ -84,6 +84,7 @@ async function together(browser: Browser, before: string, after: string, path: s
     if (Math.abs(left.data[i]! - right.data[j]!) + Math.abs(left.data[i + 1]! - right.data[j + 1]!) + Math.abs(left.data[i + 2]! - right.data[j + 2]!) > 12) { changed++; x1 = Math.min(x1, x); y1 = Math.min(y1, y); x2 = Math.max(x2, x); y2 = Math.max(y2, y) }
   }
   const taller = left.height === right.height ? '' : `, the page went from ${left.height} to ${right.height} device pixels tall`
+  if (!changed && right.data.every((value, i) => value === right.data[i % 4])) return 'both pictures are blank, so they prove nothing'
   if (!changed) return `no pixel changed${taller}`
   const share = (changed / (w * h)) * 100
   return `${share < 0.1 ? 'under 0.1' : share.toFixed(1)}% of the pixels changed, inside ${x1},${y1} to ${x2},${y2}${taller}`

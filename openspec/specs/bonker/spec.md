@@ -109,6 +109,16 @@ A command that acts SHALL answer with what changed on the page, console errors a
 - **WHEN** someone runs `proof before`, changes the page and runs `proof after`
 - **THEN** there is one picture per width with both states and the share of pixels that changed
 
+#### Scenario: An app that builds itself in the browser
+
+- **WHEN** the page is empty as it loads and draws its content 400 ms later
+- **THEN** the outline and the pictures show the content
+
+#### Scenario: A page that stays blank
+
+- **WHEN** both pictures are one flat colour
+- **THEN** the answer says they prove nothing, and that the page is still blank
+
 ### Requirement: Motion is measured on the page's own clock
 
 `page.track` SHALL return where an element is at each frame, and a name for the curve it followed.

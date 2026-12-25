@@ -125,6 +125,18 @@ export class Session {
 
   /** The page's own work after an action: requests in flight, then a drawn frame. */
   private async quiet(most = 1500) { if (!this.page.isClosed()) await this.page.mainFrame()._calm(most).catch(() => {}) }
+  /** An app that builds itself in the browser is still blank when the browser calls the page loaded.
+   *  An outline or a picture of that moment says nothing, so wait until there is something to see. */
+  private async arrived(most = 5000) {
+    if (this.page.isClosed() || this.page.url() === 'about:blank') return
+    const shows = () => this.page.evaluate(() => Boolean(document.body?.innerText.trim()) || [...document.querySelectorAll('canvas,img,svg,video,input,iframe,embed,object')].some((element) => { const { width, height } = element.getBoundingClientRect(); return width * height > 0 })).catch(() => false)
+    if (await shows()) return
+    for (const end = Date.now() + most; Date.now() < end;) {
+      await sleep(50)
+      if (await shows()) return this.quiet()
+    }
+    this.notes.push(`the page is still blank ${most / 1000} s after it loaded`)
+  }
   private async read(options: { depth?: number } = {}): Promise<string> {
     const frames = this.page.frames()
     const parts = await Promise.all(frames.map(async (frame, index) => {
@@ -136,6 +148,7 @@ export class Session {
   }
   /** What an action did: where the page is now, what changed on it, and what went wrong. */
   private async report(done: string, flags: Flags, whole = false): Promise<Reply> {
+    if (whole || this.page.url() !== this.shownUrl) await this.arrived(Math.min(5000, milliseconds(flags.timeout, 5000)))
     const lines = [done]
     const page = this.page
     const title = await page.title().catch(() => '')
