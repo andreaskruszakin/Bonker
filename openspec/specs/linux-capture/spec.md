@@ -124,6 +124,16 @@ Instant capture SHALL skip readiness checks and only accept the full viewport.
 - **WHEN** a caller combines instant mode with a region
 - **THEN** the request fails before writing a PNG
 
+#### Scenario: A flow supplies a string instead of a boolean
+
+- **WHEN** the agent passes `"false"` as the instant option
+- **THEN** the request fails without skipping checks or replacing an earlier image
+
+#### Scenario: The same view is captured before and after parking
+
+- **WHEN** the page is unchanged and an instant screenshot follows a full patch
+- **THEN** the inline and file captures preserve the same RGB values and the patch baseline remains valid after resuming
+
 ### Requirement: PNG encoders preserve the same RGB pixels
 
 The runtime SHALL report whether it can accelerate flat images. The fast path MUST preserve all pixels, including the last pixel of each odd-width row.

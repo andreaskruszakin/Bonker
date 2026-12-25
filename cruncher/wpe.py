@@ -295,8 +295,15 @@ class View:
                     raise
         return self._load_started
 
-    def snapshot(self, write=None, *, previous: bytes | None = None) -> bytes:
-        """Paint now. A synchronous writer can consume the borrowed buffer before release."""
+    def snapshot(self, write=None, *, previous: bytes | None = None, encode=None) -> bytes:
+        """Paint now. Writers and encoders must finish before WebKit releases the image."""
+
+        def consume(pixels):
+            if encode is not None:
+                return encode(pixels)
+            with memoryview(pixels) as buffer:
+                write(buffer)
+            return b""
 
         def start(request: int) -> None:
             self._lib.webkit_web_view_get_snapshot(self._view, 0, 0, None, self._ready, request)
@@ -314,21 +321,16 @@ class View:
                     raise WebKitError(f"snapshot is {size}, expected {self._pixels}")
                 data = self._lib.webkit_image_as_bytes(image)
                 stride = self._lib.webkit_image_get_stride(image)
-                if write is None:
+                if write is None and encode is None:
                     return self._copy(data, stride, previous)
                 width, height = size
                 if stride != width * 4:
-                    write(self._copy(data, stride))
-                else:
-                    length = c.c_size_t()
-                    address = self._lib.g_bytes_get_data(data, c.byref(length))
-                    if not address or length.value < stride * height:
-                        raise WebKitError("The snapshot buffer was truncated.")
-                    with memoryview(
-                        (c.c_ubyte * (stride * height)).from_address(address)
-                    ) as pixels:
-                        write(pixels)
-                return b""
+                    return consume(self._copy(data, stride))
+                length = c.c_size_t()
+                address = self._lib.g_bytes_get_data(data, c.byref(length))
+                if not address or length.value < stride * height:
+                    raise WebKitError("The snapshot buffer was truncated.")
+                return consume((c.c_ubyte * (stride * height)).from_address(address))
             finally:
                 self._lib.g_object_unref(image)
 

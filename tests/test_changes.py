@@ -8,10 +8,38 @@ from unittest.mock import patch
 
 from PIL import Image, ImageChops
 
-from cruncher import Session, png
+from cruncher import CrunchError, Session, png
 
 
 class PatchTests(unittest.TestCase):
+    def test_direct_png_matches_owned_frame_and_preserves_patch_history(self):
+        with tempfile.TemporaryDirectory() as folder, Session(321, 239) as page:
+            source = Path(folder) / "pattern.html"
+            source.write_text("""<style>body{margin:0;overflow:hidden}</style>
+                <canvas width=321 height=239></canvas><script>
+                const g = document.querySelector("canvas").getContext("2d")
+                const image = g.createImageData(321,239)
+                for(let i=0;i<image.data.length;i+=4)
+                    image.data.set([(i>>2)%251,(i>>4)%239,(i>>6)%211,255],i)
+                g.putImageData(image,0,0)
+                </script>""")
+            page.open(source)
+            before = page.changes(instant=True)
+            direct = Path(folder) / "direct.png"
+            page.capture(direct, instant=True)
+            self.assertEqual(base64.b64decode(before["png"]), direct.read_bytes())
+            page.request("park")
+            page.request("park")
+            self.assertEqual(page.request("png", instant=True), before["png"])
+            after = page.changes()
+            self.assertEqual(after["base"], before["frame"])
+            self.assertNotIn("png", after)
+            with self.assertRaisesRegex(CrunchError, "boolean"):
+                page.capture(direct, instant="false")
+            with self.assertRaisesRegex(CrunchError, "full viewport"):
+                page.capture(direct, instant=True, region="canvas")
+            self.assertEqual(base64.b64decode(before["png"]), direct.read_bytes())
+
     @unittest.skipUnless(png.compress_rows, "native packer unavailable")
     def test_rgb_rows_end_exactly_at_each_width(self):
         for width in range(256, 264):
