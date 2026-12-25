@@ -6,13 +6,13 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from statistics import median
+from statistics import mean, median, quantiles
 
 from compare import now, usage
 from PIL import Image, ImageChops
 
 
-def run(exe, config, root, cycles):
+def run(exe, config, root, cycles, reference):
     width, height, scale = config["viewport"]
     command = [
         exe,
@@ -69,7 +69,6 @@ def run(exe, config, root, cycles):
             proc.wait()
             raise
 
-    reference = {}
     changes = []
     for i, path in files:
         with Image.open(path) as image:
@@ -86,7 +85,7 @@ def run(exe, config, root, cycles):
             raise ValueError(f"Unexpected change in step {i} at {diff.getbbox()}")
     return {
         "switch_ms": times,
-        "median_ms": median(times),
+        "median_ms": round(median(times), 2),
         "cpu_ms": cpu,
         "pss_mib": memory,
         "png_bytes": sum(p.stat().st_size for _, p in files),
@@ -106,8 +105,26 @@ if __name__ == "__main__":
     builds = {"current": "cruncher"}
     if "CRUNCHER_BASELINE" in os.environ:
         builds["baseline"] = os.environ["CRUNCHER_BASELINE"]
+    # Share one reference per step across all runs and installations, so a
+    # consistent rendering regression in either build cannot pass unnoticed.
+    reference = {}
+    latencies = {label: [] for label in builds}
     with tempfile.TemporaryDirectory() as folder:
         for index in range(args.rounds):
             for label in builds if index % 2 else reversed(builds):
-                result = run(builds[label], config, Path(folder), args.cycles)
+                result = run(builds[label], config, Path(folder), args.cycles, reference)
+                latencies[label].extend(result["switch_ms"])
                 print(json.dumps({"build": label, "round": index, **result}), flush=True)
+    for label, times in latencies.items():
+        print(
+            json.dumps(
+                {
+                    "summary": label,
+                    "switches": len(times),
+                    "mean_ms": round(mean(times), 2),
+                    "median_ms": round(median(times), 2),
+                    "p95_ms": round(quantiles(times, n=20, method="inclusive")[-1], 2),
+                    "max_ms": max(times),
+                }
+            )
+        )

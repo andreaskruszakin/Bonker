@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `Browser.image` starts a fresh two-tick check after a late update so a quiet page can skip a redundant export. `tests/test_settled.py` checks late presentations and `bench/switches.py` compares real navigation with a shared image reference.
 - `View._copy` compares matching full frames before allocating a second Python buffer. `tests/test_buffers.py` covers the last byte, padded rows and short frames.
 - `Session` and the CLI now support `--reduced-motion`. WPE sets the preference before navigation so inline scripts and CSS agree. `test_browser.py` checks two isolated sessions.
 - `bench/layout.py`, `layout_cases.json` and the two browser drivers compare 110 boxes with Chromium and WebKit. The Ubuntu comparison job now catches layout drift, failed scrolling and clicks accepted through a blocking overlay.
