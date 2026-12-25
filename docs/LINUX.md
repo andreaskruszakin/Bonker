@@ -21,6 +21,12 @@ The 2 ms gap against tuned Chromium is too small to call. Cruncher used about ha
 
 The [recorded measurements](../bench/switches.jsonl) pool 32 switches per driver for the two action columns. State time ends at the last assertion and is included in the time with PNG. The other figures are medians of four runs. CPU and proportional memory cover the driver and browser children. The Playwright drivers checked consecutive PNGs for byte equality. Cruncher compared raw export pixels before encoding. The runners use different browser APIs and the timings include those costs. The app, URLs and screenshots are private. Use the [navigation loop](../bench/README.md#verify-a-real-navigation-loop) with `--browsers` to measure your own app.
 
+## After retaining the snapshot during verification
+
+We [repeated all 128 switches](../bench/active-live.jsonl) after changing how the worker holds the frame during comparison. Cruncher's median memory use after eight switches fell from 463 to 442 MiB. Tuned Chromium used 446 MiB, Chromium 398 MiB and WebKit 625 MiB. Only the theme indicator changed across repeated images.
+
+The Cruncher median was 333 ms, close to its previous 337 ms. Tuned Chromium varied more, from 335 to 377 ms, so a claim that Cruncher always wins on latency would overstate the result. The [separate 4K check](../bench/README.md#settled-full-screen-captures) compares both builds in alternating order.
+
 ## Which results travel
 
 - [Tool discovery](../bench/README.md#agent-startup-and-release) needs no WebKit worker. The first page action pays startup. Use `park` for a short pause, `release` when the job is over.

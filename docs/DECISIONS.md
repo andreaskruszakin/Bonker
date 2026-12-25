@@ -10,7 +10,11 @@ protocol for ownership, cancellation and idle cleanup.
 
 WPE WebKit supplies browser input and pixels. FFmpeg handles colour conversion and H.264.
 The film page controls time. A synchronous write finishes before WebKit releases its frame.
-The screen capture path instead copies the pixels so it can compare them over time.
+Instant screenshots encode while WebKit owns the pixels too. For settled screenshots
+the worker keeps a reference to WebKit's immutable bytes until the comparison and
+encoding finish. A patch needs a baseline across requests, so it keeps an owned copy.
+We tried native references for patches too. Memory stayed about the same and sampled
+CPU rose, so the optimization only applies to full, settled screenshots.
 
 ## Bound the FFmpeg stream, 25 December 2026
 

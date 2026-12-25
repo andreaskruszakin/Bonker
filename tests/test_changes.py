@@ -24,7 +24,9 @@ class PatchTests(unittest.TestCase):
                 g.putImageData(image,0,0)
                 </script>""")
             page.open(source)
+            settled = page.request("png")
             before = page.changes(instant=True)
+            self.assertEqual(settled, before["png"])
             direct = Path(folder) / "direct.png"
             page.capture(direct, instant=True)
             self.assertEqual(base64.b64decode(before["png"]), direct.read_bytes())
@@ -39,6 +41,20 @@ class PatchTests(unittest.TestCase):
             with self.assertRaisesRegex(CrunchError, "full viewport"):
                 page.capture(direct, instant=True, region="canvas")
             self.assertEqual(base64.b64decode(before["png"]), direct.read_bytes())
+
+    def test_settled_export_never_overwrites_incremental_baseline(self):
+        with Session(800, 450, 2) as page:
+            page.open("examples/counter.html")
+            first = page.changes()
+            page.click("#next")
+            page.wait("#value", "1")
+            settled = page.request("png")
+            self.assertEqual(settled, page.request("png", instant=True))
+            change = page.changes()
+            self.assertEqual(change["base"], first["frame"])
+            self.assertGreater(change["bytes"], 0)
+            self.assertLess(change["bytes"], first["bytes"])
+            self.assertEqual(page.request("png"), settled)
 
     @unittest.skipUnless(png.compress_rows, "native packer unavailable")
     def test_rgb_rows_end_exactly_at_each_width(self):
