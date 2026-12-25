@@ -31,7 +31,8 @@
  * 0.97  The hit becomes the two-position bat in the Bonker mark.
  * 1.60  Ten clicks and the receipt at the original checkout speed.
  * 7.30  The receipt gives way to the measured dashboard comparison.
- * 10.65 Bonker signs off. The dog returns just before the loop.
+ * 10.65 Eight checked page switches against tuned Chromium.
+ * 13.65 Bonker signs off. The dog returns just before the loop.
  */
 const meme = document.getElementById("meme")
 const bat = document.getElementById("bat")
@@ -93,7 +94,25 @@ function comparison(t) {
   return `<g class="comparison">${html}${centred(972,41,"Warm 1600 × 900 dashboard screenshots on Linux, instant mode",450,grey)}</g>`
 }
 
-window.DURATION = 12
+function liveComparison(t) {
+  const metric = (x, data, label, delay) => {
+    const p = move(span(t,delay,.32))
+    const seconds = ms => `${(ms / 1000).toFixed(2)} s`
+    return group(
+      labelAt(x,546,190,`${data.reduction}%`,700,C.blue,"middle") +
+      labelAt(x,651,73,label,600,ink,"middle") +
+      labelAt(x,758,52,`${seconds(data.tuned)} → ${seconds(data.bonker)}`,450,grey,"middle"),
+      {o:p,y:28*(1-p)})
+  }
+  return `<g class="comparison">` +
+    centred(172,83,"Eight page checks, eight screenshots",650) +
+    centred(263,57,"Bonker vs tuned Chromium",450,grey) +
+    metric(548,results.live.cpu,"less CPU time",0) +
+    metric(1372,results.live.elapsed,"faster overall",.09) +
+    centred(972,41,"Live Linux app, 2560 × 1440, median of five runs",450,grey) + `</g>`
+}
+
+window.DURATION = 15
 function draw(seconds) {
   const t = seconds % window.DURATION
   uid = 0
@@ -108,7 +127,8 @@ function draw(seconds) {
     stage.innerHTML = rect(0,0,1920,1080,0,C.ground) + clicksScene(time) +
       mapsScene(time) + shotScene(time) + pointer(time) + headlines(time)
   } else if (t < 10.65) stage.innerHTML = comparison(t-7.25)
-  else stage.innerHTML = brand(t-10.62)
+  else if (t < 13.65) stage.innerHTML = liveComparison(t-10.65)
+  else stage.innerHTML = brand(t-13.62)
 }
 const ready = Promise.all([...document.images].map(image => image.decode()).concat(document.fonts.ready))
 window.render = async t => { await ready; draw(t) }

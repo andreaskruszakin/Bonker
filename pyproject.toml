@@ -21,7 +21,7 @@ bonker = "bonker.cli:main"
 cruncher = "bonker.cli:main"
 
 [project.urls]
-Source = "https://github.com/andreaskruszakin/cruncher"
+Source = "https://github.com/andreaskruszakin/Bonker"
 
 [tool.setuptools]
 packages = ["bonker"]

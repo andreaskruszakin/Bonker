@@ -20,6 +20,12 @@ The `bonker-linux` distribution MUST expose the `bonker` command and Python clie
 - **WHEN** the announcement is rebuilt from the stored dashboard measurements
 - **THEN** the displayed speed ratio and PNG reduction use the medians for Bonker and standard Playwright Chromium across twelve complete rounds
 
+#### Scenario: The launch film compares a live app workflow
+
+- **WHEN** the film reports CPU and elapsed time for eight checked switches with screenshots
+- **THEN** both reductions use five complete runs of default Bonker and tuned Chromium, with startup included only in elapsed time
+- **AND** the film keeps the original checkout timing and identifies the live comparison separately from the warm dashboard test
+
 ### Requirement: Each session starts with fresh storage
 
 The browser MUST run without a desktop and keep storage private to the session.
