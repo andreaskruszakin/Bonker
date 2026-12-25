@@ -71,7 +71,8 @@ const help = `Bonker drives a real browser: Chromium, or the WebKit in Safari.
 Open a page, act on it, prove it. The browser stays open between commands.
 
   bonker open <url>                 a fresh browser on this page, and its outline
-      --size 390x844  --phone  --device "Pixel 7"  --scale 2  --browser webkit
+      --size 390x844  --phone  --device "Pixel 7"  --browser webkit
+      --scale 1                 pictures and films are 2x without it
       --dark  --reduced-motion  --login login.json  --headed
   bonker look [target]              the page as an outline. e12 is a ref you can act on
   bonker click <target>             also dblclick, tap, hover, focus, check, uncheck
