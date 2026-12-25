@@ -186,6 +186,31 @@ def stream_chart():
     )
 
 
+def region_chart():
+    samples = [s for s in rows("region-live") if "build" in s]
+    groups = [[s for s in samples if s["build"] == k] for k in ("baseline", "current")]
+    if any(len(group) != 8 for group in groups) or any(
+        s["changed_bounds"] or s["crop_sizes"] != [[1872, 71]] * 8 for s in samples
+    ):
+        raise ValueError("Expected 128 matching heading crops")
+    metrics = [
+        ("One switch", "ms", [median(t for s in g for t in s["switch_ms"]) for g in groups])
+    ]
+    for key, label, unit in [
+        ("cpu_ms", "CPU for eight", "ms"),
+        ("worker_peak_rss_mib", "Worker peak", "MiB"),
+        ("pss_mib", "Active memory", "MiB"),
+    ]:
+        metrics.append((label, unit, [median(s[key] for s in group) for group in groups]))
+    return paired_chart(
+        "128 page switches with a 1872 × 71 heading crop",
+        "selected pixels",
+        metrics,
+        "Cropped screenshots with three page checks and no masked pixels",
+        baseline="full viewport copy",
+    )
+
+
 def patch_chart():
     samples = rows("patch-rows")
     metrics = []
@@ -344,6 +369,7 @@ if __name__ == "__main__":
     Path("assets/idle.svg").write_text(idle_chart())
     Path("assets/settled-memory.svg").write_text(idle_chart(settled=True))
     Path("assets/stream-memory.svg").write_text(stream_chart())
+    Path("assets/region-live.svg").write_text(region_chart())
     Path("assets/patch-rows.svg").write_text(patch_chart())
     Path("assets/switches.svg").write_text(live_chart())
     Path("assets/joint-live.svg").write_text(live_chart(together=True))

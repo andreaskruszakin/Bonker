@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="Cropped screenshots with three page checks and no masked pixels">
+<rect width="800" height="340" fill="#fafafa" rx="18"/>
+<g font-family="Inter,system-ui,sans-serif" font-size="17" fill="#222">
+<text x="26" y="38" font-size="21" font-weight="600">128 page switches with a 1872 × 71 heading crop</text>
+<text x="26" y="89">One switch</text>
+<rect x="194" y="65" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="77" text-anchor="end">282.1 ms</text>
+<rect x="194" y="88" width="349.43" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="100" text-anchor="end">259.4 ms</text>
+<text x="770" y="89" text-anchor="end">-8.0%</text>
+<text x="26" y="153">CPU for eight</text>
+<rect x="194" y="129" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="141" text-anchor="end">3310.0 ms</text>
+<rect x="194" y="152" width="351.30" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="164" text-anchor="end">3060.0 ms</text>
+<text x="770" y="153" text-anchor="end">-7.6%</text>
+<text x="26" y="217">Worker peak</text>
+<rect x="194" y="193" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="205" text-anchor="end">178.6 MiB</text>
+<rect x="194" y="216" width="263.49" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="228" text-anchor="end">123.8 MiB</text>
+<text x="770" y="217" text-anchor="end">-30.7%</text>
+<text x="26" y="281">Active memory</text>
+<rect x="194" y="257" width="377.01" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="269" text-anchor="end">441.4 MiB</text>
+<rect x="194" y="280" width="380.00" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="292" text-anchor="end">444.9 MiB</text>
+<text x="770" y="281" text-anchor="end">+0.8%</text>
+<text x="26" y="320">Gray: full viewport copy. Blue: selected pixels. Shorter bars are better.</text>
+</g></svg>
