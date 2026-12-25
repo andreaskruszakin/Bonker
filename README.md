@@ -8,7 +8,7 @@ Give your coding agent a Linux browser without starting Chrome or a desktop. Cru
 
 ## Try a checkout
 
-Start in the repository root. The tested setup is Ubuntu 24.04 x86-64 with Python 3.12 and Node 24. Python 3.10+ and Node 20+ are required for this setup. Install Git LFS before cloning if you want the [4K master](exports/cruncher-8s.mp4).
+Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ and Node 20+. Install Git LFS before cloning if you want the [4K master](exports/cruncher-8s.mp4).
 
 ```sh
 python3 -m venv .venv
@@ -79,7 +79,7 @@ If your scene draws solely from the supplied time, set `window.render.canRunHidd
 cruncher record examples/counter.html --width 1920 --height 1080 --frames 120 --fps 60 -o out/counter.mp4
 ```
 
-The [launch film](film/index.html) uses this same API. Install Inter and run `bash film/render.sh` to rebuild the 4K master and GIF.
+The [launch film](film/index.html) uses this same API. Install Inter and run `bash film/render.sh` to rebuild the 4K master and GIF. [Compare all four recording paths at 60 fps](bench/README.md#production-film).
 
 ## What gets faster?
 
@@ -87,7 +87,7 @@ On a ten-click counter, sending changed rectangles cut PNG data by 75%. We recon
 
 ![Linux medians for dashboard capture, ten clicks, patch sizes and film rendering. Shorter bars are better.](assets/benchmarks.svg)
 
-Cruncher finished ten trusted clicks and one instant screenshot in 36 ms in the latest six-round run. Tuned Chromium took 51 ms. The original run was a tie. Daniel White's experimental Scene renderer remains faster and lighter on the static dashboard. The default settled screenshot now takes 21% less time than the original alpha on this fixture. [Methods, raw runs and limits](bench/README.md).
+The [settled capture study](bench/README.md#settled-capture-results) above measured ten trusted clicks and one instant screenshot at 36 ms in Cruncher and 51 ms in tuned Chromium. The original run was a tie. Daniel White's experimental Scene renderer was faster and lighter on the static dashboard. These earlier runs predate hover rechecks. The [pixel packing comparison](bench/README.md#compare-two-installations) includes those checks and the results for both CPU paths.
 
 ## Development
 
