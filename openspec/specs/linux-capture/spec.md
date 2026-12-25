@@ -15,6 +15,15 @@ The browser MUST run without a desktop and keep storage private to the session.
 - **WHEN** one job saves a value in session storage
 - **THEN** the other job starts without that value
 
+### Requirement: A session can request reduced motion
+
+The browser MUST expose the optional reduced-motion preference to CSS and JavaScript before the first page script, without changing the preference of other sessions.
+
+#### Scenario: Two jobs test different motion settings
+
+- **WHEN** one job requests reduced motion and another uses the default
+- **THEN** the first job sees the reduced-motion media query match on each navigation and the other keeps the platform default
+
 ### Requirement: Inspection returns current controls
 
 An inspection SHALL return up to 500 visible controls with IDs, names and CSS bounds.

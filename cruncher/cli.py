@@ -41,6 +41,11 @@ def parser():
         sub.add_argument("--width", type=int, default=1280)
         sub.add_argument("--height", type=int, default=720)
         sub.add_argument("--scale", type=int, default=1)
+        sub.add_argument(
+            "--reduced-motion",
+            action="store_true",
+            help="request reduced motion in CSS and JavaScript before loading the page",
+        )
         sub.add_argument("--timeout", type=float, default=10, help="seconds per browser operation")
         if op in ("capture", "record"):
             sub.add_argument("-o", "--output", required=True)
@@ -121,7 +126,9 @@ def execute(args):
         result = compare(args.before, args.after, args.output)
         emit(result)
         return int(args.check and result["changed"] > 0)
-    with Session(args.width, args.height, args.scale, args.timeout) as session:
+    with Session(
+        args.width, args.height, args.scale, args.timeout, reduced_motion=args.reduced_motion
+    ) as session:
         if op == "mcp":
             from .mcp import serve
 
