@@ -1,0 +1,91 @@
+# <img src="assets/mark.svg" width="36" alt=""> Cruncher
+
+Give your coding agent a Linux browser without starting Chrome or a desktop. Cruncher reads the controls on a page, clicks through a test and saves a screenshot when the result matters.
+
+![A tea bowl checkout in ten clicks, ending with one picture of the receipt](assets/demo.gif)
+
+**Linux alpha.** Use it on trusted apps and fixtures. Cruncher drives [WPE WebKit](https://wpewebkit.org/) directly. Playwright supplies the engine download. Each session owns a fresh browser view and discards its storage on exit.
+
+## Try a checkout
+
+Start in the repository root. The tested setup is Ubuntu 24.04 x86-64 with Python 3.12 and Node 24. Python 3.10+ and Node 20+ are required for this setup. Install Git LFS before cloning if you want the [4K master](exports/cruncher-8s.mp4).
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+npx -y playwright@1.66.1 install webkit
+cruncher doctor
+cruncher inspect examples/checkout.html
+cruncher test examples/checkout.html examples/checkout.json
+```
+
+The [five steps](examples/checkout.json) fill in Alex's name, click Place order and wait for "Paid by Alex" before writing `out/receipt.png`. The demo rejects synthetic clicks. Field entry sets the value and dispatches input and change events.
+
+On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For the fast PNG path install `build-essential`, `python3-dev` and `libdeflate0` before building. `doctor` reports `libdeflate` or the slower Pillow fallback. Set `CRUNCHER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
+
+## Decide what the agent needs to see
+
+```python
+from cruncher import Session
+
+with Session(800, 450, scale=2) as page:
+    page.open("examples/counter.html")
+    for step in range(1, 11):
+        button, = page.inspect()["controls"]
+        page.click(button["id"])
+        page.wait("#value", str(step))
+    page.capture("out/ten.png")
+```
+
+`inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. An ID expires on the next inspection. Cruncher rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
+
+- **One picture.** `capture` waits for fonts, visible images, finite animations and a short period of stable pixels. `--region` checks the visible part of one element. Use `--instant` only for a static viewport whose state you have checked.
+- **Every step.** Call `page.changes()` after each action. The first response carries a full base64 PNG. Paste each later PNG at the top left of `bounds` in device pixels. Advance `frame` even when there is no image. If `base` differs from your last frame, call `page.changes(reset=True)`. A change spanning the screen can cost as much as a full PNG.
+- **Two versions.** `cruncher compare before.png after.png -o pair.png --check` saves a side-by-side pair and reports the count and bounds of changed pixels. Exit codes are 0 for equal, 1 for different with `--check`, and 2 for errors.
+
+## Connect an agent
+
+Run `cruncher mcp examples/checkout.html` as a stdio server from the repository root. An MCP client can call `inspect`, `click`, `fill`, `wait`, `capture`, `changes` and `park`. Parking hides the view until the next request. The server returns images inline. It exposes no arbitrary script or output path tool.
+
+For a shell runner, `session` accepts one JSON action per line and returns one reply per line, starting with the loaded page. A failed action returns an error. `test` stops on the first failure.
+
+```sh
+cruncher session examples/counter.html <<'JSON'
+{"op":"inspect"}
+{"op":"click","target":"#next"}
+{"op":"wait","selector":"#value","text":"1"}
+{"op":"capture","path":"out/one.png","region":"#value"}
+JSON
+```
+
+Only run trusted flows. Pages can follow links, run scripts and reach services available to the runner. A fresh profile does not isolate the host. Use a disposable runner without private data. Keep Playwright for browser coverage, keyboard tests, frames and complex input.
+
+## Render a film
+
+Install FFmpeg with libx264. Give the page a `window.render(seconds)` function that sets the whole scene and resolves when its assets are ready. Cruncher steps the page at `index / fps` and sends raw BGRA frames to FFmpeg. Ordinary CSS timers and video playback still use wall time. Output is silent H.264 High, 4:2:0, CRF 14 by default.
+
+```sh
+cruncher record examples/counter.html --width 1920 --height 1080 --frames 120 --fps 60 -o out/counter.mp4
+```
+
+The [launch film](film/index.html) uses this same API. Install Inter and run `bash film/render.sh` to rebuild the 4K master and GIF.
+
+## What gets faster?
+
+On a ten-click counter, sending changed rectangles cut PNG data by 75%. We reconstructed 100 images and checked every pixel against a second run. In a separate 48-frame film test, skipping PNG compression and decompression cut render time by 39%. Both paths produced identical decoded video frames.
+
+![Linux medians for dashboard capture, ten clicks, patch sizes and film rendering. Shorter bars are better.](assets/benchmarks.svg)
+
+Tuned Chromium tied Cruncher on the ten-click test and used less memory. Daniel White's experimental Scene renderer was fastest on the static dashboard. The chart uses instant captures. Default captures spend extra time checking the page. [Methods, raw runs and limits](bench/README.md).
+
+## Development
+
+```sh
+python -m pip install -e .
+python -m unittest discover -s tests -v
+```
+
+[Behaviour spec](openspec/specs/linux-capture/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
+
+Inspired by Daniel White's [Native Kit](https://github.com/danielwh2/native-kit). The [dashboard fixture](bench/dashboard.html) retains [his license](bench/LICENSE.dashboard). Cruncher ships neither a browser nor FFmpeg.

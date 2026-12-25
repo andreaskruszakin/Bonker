@@ -1,0 +1,177 @@
+"""Keep native libraries and tab state inside one process per job."""
+
+import json
+import math
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+
+class CrunchError(RuntimeError):
+    """The operation failed or exceeded its time budget."""
+
+
+def runtime():
+    if not sys.platform.startswith("linux") or sys.byteorder != "little":
+        raise CrunchError("Cruncher needs little-endian Linux.")
+    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
+    browsers = Path(os.environ.get("PLAYWRIGHT_BROWSERS_PATH", cache / "ms-playwright"))
+    root = Path(os.environ.get("CRUNCHER_WPE", browsers / "webkit-2413/minibrowser-wpe")).resolve()
+    for path in ["bin/WPEWebProcess", "bin/WPENetworkProcess", "lib/libWPEWebKit-2.0.so.1"]:
+        if not (root / path).is_file():
+            raise CrunchError(
+                f"Missing {root / path}. Run npx -y playwright@1.66.1 install webkit "
+                "or set CRUNCHER_WPE to the minibrowser-wpe directory."
+            )
+    return root
+
+
+def environment():
+    root = runtime()
+    env = os.environ.copy()
+    for key in ("DISPLAY", "WAYLAND_DISPLAY", "LD_PRELOAD"):
+        env.pop(key, None)
+    env.update(
+        WEBKIT_EXEC_PATH=str(root / "bin"),
+        WEBKIT_INJECTED_BUNDLE_PATH=str(root / "lib"),
+        WEBKIT_INSPECTOR_RESOURCES_PATH=str(root / "share"),
+        LD_LIBRARY_PATH=f"{root}/lib:{root}/sys/lib",
+        WPE_PLATFORM="headless",
+        WEBKIT_SKIA_ENABLE_CPU_RENDERING="1",
+        WEBKIT_FORCE_COMPLEX_TEXT="1",
+        LP_NUM_THREADS="2",
+    )
+    return env
+
+
+def address(source):
+    text = os.fspath(source)
+    parts = urlsplit(text)
+    if parts.scheme in ("http", "https") and parts.hostname:
+        return text
+    if not parts.scheme and Path(text).is_file():
+        return Path(text).resolve().as_uri()
+    raise CrunchError("Expected an existing HTML file or an HTTP(S) URL.")
+
+
+class Session:
+    """Use as a context manager. One request at a time, one ephemeral view."""
+
+    def __init__(self, width=1280, height=720, scale=1, timeout=10):
+        if any(type(n) is not int or n < 1 for n in (width, height, scale)):
+            raise ValueError("Viewport dimensions and scale must be positive integers.")
+        if scale > 3 or max(width, height) * scale > 8192 or width * height * scale**2 > 16777216:
+            raise ValueError("Maximum scale 3, 8192 pixels per side, 16 megapixels.")
+        if not math.isfinite(timeout) or not 0 < timeout <= 300:
+            raise ValueError("Timeout must be between 0 and 300 seconds.")
+        self.timeout = timeout
+        self.width, self.height, self.scale = width, height, scale
+        env = environment()
+        self.sock, child = socket.socketpair()
+        self.sock.settimeout(timeout + 2)
+        try:
+            self.process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-m",
+                    "cruncher.worker",
+                    str(child.fileno()),
+                    str(width),
+                    str(height),
+                    str(scale),
+                    str(timeout),
+                ],
+                env=env,
+                pass_fds=(child.fileno(),),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+            )
+        except BaseException:
+            self.sock.close()
+            raise
+        finally:
+            child.close()
+        self.reader = self.sock.makefile("rb")
+        try:
+            self._receive()
+        except BaseException:
+            self.close()
+            raise
+
+    def _receive(self):
+        while True:
+            try:
+                line = self.reader.readline()
+            except TimeoutError as exc:
+                self.close()
+                raise CrunchError("Browser stopped responding. Session closed.") from exc
+            if not line:
+                raise CrunchError("WebKit worker stopped. Check the runtime with cruncher doctor.")
+            reply = json.loads(line)
+            if "progress" in reply:
+                continue
+            if "error" in reply:
+                raise CrunchError(reply["error"])
+            return reply["result"]
+
+    def request(self, op, **args):
+        if self.sock.fileno() < 0:
+            raise CrunchError("Session closed.")
+        message = json.dumps([op, args], allow_nan=False)
+        self.sock.sendall(message.encode() + b"\n")
+        return self._receive()
+
+    def open(self, source):
+        return self.request("open", url=address(source))
+
+    def inspect(self):
+        return self.request("inspect")
+
+    def click(self, target):
+        return self.request("click", target=target)
+
+    def fill(self, target, value):
+        return self.request("fill", target=target, value=value)
+
+    def wait(self, selector, text=None):
+        return self.request("wait", selector=selector, text=text)
+
+    def capture(self, path, *, region=None, instant=False):
+        return self.request(
+            "capture", path=str(Path(path).absolute()), region=region, instant=instant
+        )
+
+    def changes(self, *, reset=False, instant=False):
+        """Get a full PNG, then just the changed rectangle in subsequent calls."""
+        if type(reset) is not bool or type(instant) is not bool:
+            raise ValueError("reset and instant must be booleans.")
+        return self.request("changes", reset=reset, instant=instant)
+
+    def record(self, path, *, frames, fps=60, crf=14):
+        return self.request(
+            "record", path=str(Path(path).absolute()), frames=frames, fps=fps, crf=crf
+        )
+
+    def close(self):
+        if self.sock.fileno() < 0:
+            return
+        self.reader.close()
+        self.sock.close()
+        try:
+            self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()

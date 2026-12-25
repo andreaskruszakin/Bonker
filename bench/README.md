@@ -1,0 +1,62 @@
+# What the Linux tests measure
+
+25 December 2026. Ubuntu 24.04 x86-64, AMD Ryzen 5 5600X, 12 logical CPUs, Python 3.12.3, Node 24.22.3, Playwright 1.66.1, WebKit 27.2, Chromium 161.0.8219.4, FFmpeg 6.1.1. Shared host, CPU rendering, no desktop. These are medians on one machine. Expect scheduling noise.
+
+## Repeat the runs
+
+Use the [installation steps](../README.md) first. Activate the virtual environment and run these from the project root. Inter is the film font. The published runs used the native libdeflate encoder.
+
+```sh
+npm ci --prefix bench
+bench/node_modules/.bin/playwright-core install chromium webkit
+mkdir -p out
+python bench/compare.py 10 > out/results.jsonl
+python bench/changes.py 10 > out/patches.jsonl
+python bench/film.py 5 > out/film.jsonl
+```
+
+`compare.py` runs four browser configurations by default. The [Scene adapter](scene.py) targets [Daniel White's Dormer revision](https://github.com/danielwh2/native-kit/tree/9f6e52d673bb3bee769047de2f847af66205a40d). Its `scene-ffi` manifest builds a static library by default. With a Rust toolchain and that revision checked out, request a shared library from its root:
+
+```sh
+cargo rustc --release --manifest-path engine/Cargo.toml -p scene-ffi --lib --crate-type cdylib
+export DORMER_SCENE="$PWD/engine/target/release/libdormer_scene.so"
+```
+
+Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` reads the three checked-in logs under `bench/`, including Scene.
+
+## Browser work
+
+The [raw trials](results.jsonl) rotate engine order over ten rounds. Cold time starts before launching the client and ends after the first PNG is written. Warm time is the median of eight repeat captures per round, then the median across rounds. The dashboard uses 800 × 450 CSS pixels at 2×. The test checks decoded dimensions, contrast and repeatability within each renderer. Fonts and layout can differ between engines. We did not run Native Kit's macOS backend.
+
+| Engine | Cold PNG | Warm PNG | CPU per warm PNG | Memory after first PNG |
+| --- | ---: | ---: | ---: | ---: |
+| Dormer Scene | 256 ms | 21.6 ms | 20 ms | 27.8 MiB |
+| Cruncher | 324 ms | 33.6 ms | 31 ms | 225.6 MiB |
+| Tuned Chromium | 553 ms | 55.0 ms | 87 ms | 200.8 MiB |
+| Playwright WebKit | 748 ms | 93.6 ms | 96 ms | 317.1 MiB |
+| Playwright Chromium | 607 ms | 121.0 ms | 128 ms | 202.6 MiB |
+
+Cruncher uses `instant` here. This skips the default readiness checks. On a separate ten-pair spot check returning base64 rather than writing files, the same static dashboard took 28 ms instant and 88 ms settled. All twenty PNGs matched. Use settled capture for changing pages. A late timer can still change pixels after the check.
+
+The [tuned Chromium driver](driver.cjs) disables vsync and frame limiting and sets `optimizeForSpeed` on CDP screenshot requests. It retries transient capture failures up to three times inside the timer. Scene uses a manual clock. CPU is sampled from Linux process-tree ticks. Memory sums proportional set size across the client and children at one point, not peak memory.
+
+The [counter](../examples/counter.html) increments only on a trusted click. Each run finds the button, clicks and checks the value ten times. Scene uses synthetic input so it sits out this test. Each renderer's final pixels must match whether we saved every step or just the last.
+
+| Engine | Ten PNGs | Final PNG only | CPU, final only |
+| --- | ---: | ---: | ---: |
+| Cruncher | 314 ms | 80.4 ms | 120 ms |
+| Tuned Chromium | 315 ms | 79.8 ms | 170 ms |
+| Playwright WebKit | 661 ms | 152.9 ms | 195 ms |
+| Playwright Chromium | 678 ms | 112.7 ms | 120 ms |
+
+## Ten pictures with less data
+
+The [patch runs](patches.jsonl) return images through the same Python session instead of writing files. We alternate order, include the initial full frame and measure ten instant responses. Full images took 209 ms and 161,183 PNG bytes. Changed rectangles took 122 ms and 39,952 bytes. Median worker-tree CPU dropped from 285 to 190 ms. Byte counts exclude JSON and base64 overhead. Reconstruction and pixel comparison happen outside the timer. All 100 reconstructed frames matched a separate full run.
+
+This counter changes only a small area. A full-page transition may save nothing. If you only need the final state, skip the intermediate images entirely.
+
+## Film
+
+The [film runs](film.jsonl) sample the eight-second launch animation at 6 fps for 48 distinct frames at 1920 × 1080. Five pairs alternate PNG and raw input to the same FFmpeg build, x264 High, four threads, veryfast, CRF 14. Both paths use a pipe. The timer runs from the first render call through encoder exit. The raw path took 1.27 s against 2.09 s for PNG. Child CPU time including process startup was 1.73 s against 3.12 s.
+
+All ten encoded files decoded to the same sequence of frame hashes. That checks the input paths against each other. H.264 itself is lossy. The [4K master](../exports/cruncher-8s.mp4) is a separate 480-frame, 60 fps render.

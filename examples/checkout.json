@@ -1,0 +1,7 @@
+[
+  {"op":"inspect"},
+  {"op":"fill","target":"#name","value":"Alex"},
+  {"op":"click","target":"#buy"},
+  {"op":"wait","selector":"#receipt","text":"Paid by Alex"},
+  {"op":"capture","path":"out/receipt.png"}
+]

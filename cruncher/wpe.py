@@ -1,0 +1,489 @@
+"""Synchronous driver for one headless WPE WebKit view, using ctypes only.
+
+Start Python with the environment of a WPE WebKit build: LD_LIBRARY_PATH,
+WEBKIT_EXEC_PATH, WEBKIT_INJECTED_BUNDLE_PATH and WPE_PLATFORM=headless.
+WebKit runs on GLib's default main context, so use a View from one thread. The
+driver sees the page's events only while one of its methods is running.
+"""
+
+from __future__ import annotations
+
+import ctypes as c
+import time
+from collections.abc import Callable
+from functools import cache
+from typing import TypeVar
+
+T = TypeVar("T")
+
+LIBRARY = "libWPEWebKit-2.0.so.1"
+
+POINTER_DOWN, POINTER_UP, POINTER_MOVE = 1, 2, 3
+BUTTON1_HELD = 1 << 8
+LOAD_STARTED, LOAD_FINISHED = 0, 3
+NETWORK_ERROR_CANCELLED, POLICY_ERROR_INTERRUPTED = 302, 102
+
+_ptr, _int, _uint, _str, _double = c.c_void_p, c.c_int, c.c_uint, c.c_char_p, c.c_double
+
+
+class WebKitError(RuntimeError):
+    """WebKit reported a failure: a navigation, a script, a snapshot or a crash."""
+
+
+class _GError(c.Structure):
+    _fields_ = [("domain", c.c_uint32), ("code", _int), ("message", _str)]
+
+
+_error = c.POINTER(_GError)
+
+_LoadChanged = c.CFUNCTYPE(None, _ptr, _int, _ptr)
+_LoadFailed = c.CFUNCTYPE(_int, _ptr, _int, _str, _error, _ptr)
+_Terminated = c.CFUNCTYPE(None, _ptr, _int, _ptr)
+_BufferRendered = c.CFUNCTYPE(None, _ptr, _ptr, _ptr)
+_AsyncReady = c.CFUNCTYPE(None, _ptr, _ptr, _ptr)
+_Tick = c.CFUNCTYPE(_int, _ptr)
+
+# Return type, then argument types. GLib resolves through WebKit's own handle,
+# so both sides share one copy of it.
+_SIGNATURES = {
+    "g_object_new": (_ptr, c.c_size_t, _str, _ptr, _str, _ptr, _ptr),
+    "g_object_unref": (None, _ptr),
+    "g_signal_connect_data": (c.c_ulong, _ptr, _str, _ptr, _ptr, _ptr, _int),
+    "g_signal_handler_disconnect": (None, _ptr, c.c_ulong),
+    "g_main_context_iteration": (_int, _ptr, _int),
+    "g_timeout_add": (_uint, _uint, _Tick, _ptr),
+    "g_source_remove": (_int, _uint),
+    "g_bytes_get_data": (_ptr, _ptr, c.POINTER(c.c_size_t)),
+    "g_bytes_unref": (None, _ptr),
+    "g_error_free": (None, _error),
+    "jsc_value_to_string_as_bytes": (_ptr, _ptr),
+    "webkit_network_error_quark": (c.c_uint32,),
+    "webkit_policy_error_quark": (c.c_uint32,),
+    "webkit_network_session_new_ephemeral": (_ptr,),
+    "webkit_web_view_get_type": (c.c_size_t,),
+    "webkit_web_view_get_wpe_view": (_ptr, _ptr),
+    "webkit_web_view_load_uri": (None, _ptr, _str),
+    "webkit_web_view_is_loading": (_int, _ptr),
+    "webkit_web_view_stop_loading": (None, _ptr),
+    "webkit_web_view_terminate_web_process": (None, _ptr),
+    "webkit_web_view_get_main_resource": (_ptr, _ptr),
+    "webkit_web_resource_get_response": (_ptr, _ptr),
+    "webkit_uri_response_get_status_code": (_uint, _ptr),
+    "webkit_web_view_call_async_javascript_function": (
+        None,
+        _ptr,
+        _str,
+        c.c_ssize_t,
+        _ptr,
+        _str,
+        _str,
+        _ptr,
+        _AsyncReady,
+        _ptr,
+    ),
+    "webkit_web_view_call_async_javascript_function_finish": (_ptr, _ptr, _ptr, c.POINTER(_error)),
+    "webkit_web_view_get_snapshot": (None, _ptr, _int, _int, _ptr, _AsyncReady, _ptr),
+    "webkit_web_view_get_snapshot_finish": (_ptr, _ptr, _ptr, c.POINTER(_error)),
+    "webkit_image_as_bytes": (_ptr, _ptr),
+    "webkit_image_get_width": (_int, _ptr),
+    "webkit_image_get_height": (_int, _ptr),
+    "webkit_image_get_stride": (_uint, _ptr),
+    "wpe_display_get_default": (_ptr,),
+    "wpe_view_get_toplevel": (_ptr, _ptr),
+    "wpe_toplevel_resize": (_int, _ptr, _int, _int),
+    "wpe_toplevel_scale_changed": (None, _ptr, _double),
+    "wpe_view_map": (None, _ptr),
+    "wpe_view_unmap": (None, _ptr),
+    "wpe_view_event": (None, _ptr, _ptr),
+    "wpe_event_unref": (None, _ptr),
+    "wpe_event_pointer_move_new": (
+        _ptr,
+        _int,
+        _ptr,
+        _int,
+        c.c_uint32,
+        _int,
+        _double,
+        _double,
+        _double,
+        _double,
+    ),
+    "wpe_event_pointer_button_new": (
+        _ptr,
+        _int,
+        _ptr,
+        _int,
+        c.c_uint32,
+        _int,
+        _uint,
+        _double,
+        _double,
+        _uint,
+    ),
+    "wpe_buffer_get_width": (_int, _ptr),
+    "wpe_buffer_get_height": (_int, _ptr),
+    "wpe_buffer_import_to_pixels": (_ptr, _ptr, c.POINTER(_error)),
+}
+
+
+@cache
+def _library() -> c.CDLL:
+    """Load WebKit on first use, so importing this module needs no browser."""
+    try:
+        library = c.CDLL(LIBRARY)
+        for name, (result, *arguments) in _SIGNATURES.items():
+            function = getattr(library, name)
+            function.restype, function.argtypes = result, arguments
+    except (OSError, AttributeError) as error:
+        raise WebKitError(f"cannot use {LIBRARY}, check LD_LIBRARY_PATH: {error}") from error
+    return library
+
+
+# WebKit holds raw pointers to a View's callbacks, so Python must not collect the
+# View before close() has disconnected them.
+_open_views: set[View] = set()
+
+
+class View:
+    """One page in an ephemeral session, sized in CSS pixels.
+
+    Every method waits at most `timeout` seconds and then raises TimeoutError.
+    A failure reported by WebKit raises WebKitError.
+    """
+
+    def __init__(self, width: int, height: int, scale: int, timeout: float) -> None:
+        self._timeout = timeout
+        self._deadline = 0.0
+        self._pixels = (width * scale, height * scale)
+        self._tracking = False
+        self._frame: bytes | None = None
+        self._frame_error: str | None = None
+        self._crash: str | None = None
+        self._load_error: str | None = None
+        self._load_started = self._load_cancelled = self._loaded = False
+        self._requests: dict[int, Callable[[int], None]] = {}
+        self._next_request = 1
+        self._closed = False
+        self._lib = lib = _library()
+
+        display = lib.wpe_display_get_default()
+        if not display:
+            raise WebKitError("no WPE display, set WPE_PLATFORM=headless")
+        session = lib.webkit_network_session_new_ephemeral()
+        self._view = lib.g_object_new(
+            lib.webkit_web_view_get_type(), b"display", display, b"network-session", session, None
+        )
+        lib.g_object_unref(session)
+        self._surface = lib.webkit_web_view_get_wpe_view(self._view)
+        toplevel = lib.wpe_view_get_toplevel(self._surface)
+        lib.wpe_toplevel_resize(toplevel, width, height)
+        lib.wpe_toplevel_scale_changed(toplevel, scale)
+
+        self._tick = _Tick(lambda _: 1)
+        self._ready = _AsyncReady(self._on_ready)
+        # The callback stays in the tuple to keep it alive while it is connected.
+        self._handlers = [
+            (target, lib.g_signal_connect_data(target, name, callback, None, None, 0), callback)
+            for target, name, callback in (
+                (self._view, b"load-changed", _LoadChanged(self._on_load_changed)),
+                (self._view, b"load-failed", _LoadFailed(self._on_load_failed)),
+                (self._view, b"web-process-terminated", _Terminated(self._on_terminated)),
+                (self._surface, b"buffer-rendered", _BufferRendered(self._on_buffer_rendered)),
+            )
+        ]
+        _open_views.add(self)
+        lib.wpe_view_map(self._surface)
+
+    def track(self, enabled: bool) -> None:
+        """Map presentation buffers only during a stability check."""
+        self._tracking = enabled
+        self._frame = self._frame_error = None
+
+    def open(self, url: str) -> None:
+        """Load a file or HTTP URL and return once the page has finished loading.
+
+        An HTTP status of 400 or above counts as a failed navigation.
+        """
+        self._begin()
+        self._crash = self._load_error = None
+        self._load_started = self._load_cancelled = self._loaded = False
+        self._lib.webkit_web_view_load_uri(self._view, url.encode())
+
+        def done() -> object:
+            # Moving to a fragment of the current page ends without ever starting.
+            moved = not self._load_started and not self._lib.webkit_web_view_is_loading(self._view)
+            return self._loaded or self._load_error or moved
+
+        try:
+            self._wait(done, f"loading {url}")
+        except TimeoutError:
+            self._lib.webkit_web_view_stop_loading(self._view)
+            raise
+        if self._load_error:
+            raise WebKitError(f"could not load {url}: {self._load_error}")
+        resource = self._lib.webkit_web_view_get_main_resource(self._view)
+        response = resource and self._lib.webkit_web_resource_get_response(resource)
+        status = self._lib.webkit_uri_response_get_status_code(response) if response else 0
+        if status >= 400:
+            raise WebKitError(f"could not load {url}: HTTP {status}")
+
+    def evaluate(self, body: str) -> str:
+        """Run `body` as an async function in the page and return its result.
+
+        Return a string, usually from JSON.stringify. Any other value is
+        converted the way String() does it.
+        """
+        self._begin()
+        return self._evaluate(body, None)
+
+    def click(self, x: float, y: float) -> None:
+        """Click at a CSS pixel position and return once the page has handled it."""
+        self._begin()
+        lib, view = self._lib, self._surface
+        now = time.monotonic_ns() // 1_000_000 & 0xFFFFFFFF
+        for event in (
+            lib.wpe_event_pointer_move_new(POINTER_MOVE, view, 0, now, 0, x, y, 0, 0),
+            lib.wpe_event_pointer_button_new(POINTER_DOWN, view, 0, now, BUTTON1_HELD, 1, x, y, 1),
+            lib.wpe_event_pointer_button_new(POINTER_UP, view, 0, now, 0, 1, x, y, 1),
+        ):
+            lib.wpe_view_event(view, event)
+            lib.wpe_event_unref(event)
+        # WebKit sends a mouse event only after the page acknowledges the one
+        # before it, so one round trip per event puts us behind the release.
+        for _ in range(3):
+            try:
+                self._evaluate("return ''", b"cruncher")
+            except WebKitError:
+                # A click may navigate away and take the script context with it.
+                if self._crash:
+                    raise
+
+    def frame(self) -> bytes | None:
+        """Return the last presented BGRA frame, or None if WebKit has not repainted."""
+        self._begin()
+        self._drain()
+        if self._frame_error:
+            raise WebKitError(f"could not read a frame: {self._frame_error}")
+        return self._frame
+
+    def snapshot(self, write=None) -> bytes:
+        """Paint now. A synchronous writer can consume the borrowed buffer before release."""
+
+        def start(request: int) -> None:
+            self._lib.webkit_web_view_get_snapshot(self._view, 0, 0, None, self._ready, request)
+
+        def finish(result: int, error: c._Pointer) -> bytes | None:
+            image = self._lib.webkit_web_view_get_snapshot_finish(self._view, result, error)
+            if not image:
+                return None
+            try:
+                size = (
+                    self._lib.webkit_image_get_width(image),
+                    self._lib.webkit_image_get_height(image),
+                )
+                if size != self._pixels:
+                    raise WebKitError(f"snapshot is {size}, expected {self._pixels}")
+                data = self._lib.webkit_image_as_bytes(image)
+                stride = self._lib.webkit_image_get_stride(image)
+                if write is None:
+                    return self._copy(data, stride)
+                width, height = size
+                if stride != width * 4:
+                    write(self._copy(data, stride))
+                else:
+                    length = c.c_size_t()
+                    address = self._lib.g_bytes_get_data(data, c.byref(length))
+                    if not address or length.value < stride * height:
+                        raise WebKitError("The snapshot buffer was truncated.")
+                    with memoryview(
+                        (c.c_ubyte * (stride * height)).from_address(address)
+                    ) as pixels:
+                        write(pixels)
+                return b""
+            finally:
+                self._lib.g_object_unref(image)
+
+        self._begin()
+        return self._request(start, finish, "taking a snapshot")
+
+    def park(self) -> None:
+        """Hide the page, which stops its rendering and animation frames."""
+        self._check_open()
+        self._lib.wpe_view_unmap(self._surface)
+
+    def wake(self) -> None:
+        """Show a parked page again."""
+        self._check_open()
+        self._lib.wpe_view_map(self._surface)
+
+    def close(self) -> None:
+        """Destroy the page and its session. Calling it again does nothing."""
+        if self._closed:
+            return
+        self._closed = True
+        # A script that never settles would keep the page alive, so end its process.
+        self._lib.webkit_web_view_terminate_web_process(self._view)
+        for target, handler, _ in self._handlers:
+            self._lib.g_signal_handler_disconnect(target, handler)
+        self._lib.g_object_unref(self._view)
+        self._drain()
+        self._frame = None
+        # A request that has not completed still points at our callback.
+        if not self._requests:
+            _open_views.discard(self)
+
+    def _evaluate(self, body: str, world: bytes | None) -> str:
+        script = body.encode()
+
+        def start(request: int) -> None:
+            self._lib.webkit_web_view_call_async_javascript_function(
+                self._view, script, len(script), None, world, None, None, self._ready, request
+            )
+
+        def finish(result: int, error: c._Pointer) -> str | None:
+            value = self._lib.webkit_web_view_call_async_javascript_function_finish(
+                self._view, result, error
+            )
+            if not value:
+                return None
+            data = self._lib.jsc_value_to_string_as_bytes(value)
+            try:
+                size = c.c_size_t()
+                text = self._lib.g_bytes_get_data(data, c.byref(size))
+                return c.string_at(text, size.value).decode(errors="replace") if text else ""
+            finally:
+                self._lib.g_bytes_unref(data)
+                self._lib.g_object_unref(value)
+
+        return self._request(start, finish, "running a script")
+
+    def _request(
+        self, start: Callable[[int], None], finish: Callable[[int, c._Pointer], T | None], what: str
+    ) -> T:
+        """Run one asynchronous WebKit call to its end.
+
+        A call that times out stays registered, so its late reply is still
+        collected and can never be taken for the reply to a newer call.
+        """
+        outcome: list[T | Exception] = []
+
+        def complete(result: int) -> None:
+            error = _error()
+            try:
+                value = finish(result, c.byref(error))
+                if value is None:
+                    raise WebKitError(f"{what} failed: {_message(error)}")
+                outcome.append(value)
+            except Exception as failure:  # noqa: BLE001 - ctypes otherwise swallows callback errors
+                outcome.append(failure)
+            finally:
+                if error:
+                    self._lib.g_error_free(error)
+
+        request = self._next_request
+        self._next_request += 1
+        self._requests[request] = complete
+        start(request)
+        self._wait(lambda: outcome, what)
+        if isinstance(outcome[0], Exception):
+            raise outcome[0]
+        return outcome[0]
+
+    def _begin(self) -> None:
+        """Start a public call, whose waits all share one deadline."""
+        self._check_open()
+        self._deadline = time.monotonic() + self._timeout
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise WebKitError("this view is closed")
+
+    def _wait(self, done: Callable[[], object], what: str) -> None:
+        # The timer wakes a blocked iteration so that the deadline gets checked.
+        timer = self._lib.g_timeout_add(20, self._tick, None)
+        try:
+            while not done():
+                if self._crash:
+                    raise WebKitError(f"{what} failed: {self._crash}")
+                if time.monotonic() >= self._deadline:
+                    raise TimeoutError(f"{what} took longer than {self._timeout:g} s")
+                self._lib.g_main_context_iteration(None, 1)
+        finally:
+            self._lib.g_source_remove(timer)
+
+    def _drain(self) -> None:
+        """Handle what has already arrived, bounded in case a page never goes quiet."""
+        for _ in range(1000):
+            if not self._lib.g_main_context_iteration(None, 0):
+                return
+
+    def _copy(self, data: int, stride: int) -> bytes:
+        """Copy a GBytes image into tightly packed rows."""
+        width, height = self._pixels
+        row, size = width * 4, c.c_size_t()
+        start = self._lib.g_bytes_get_data(data, c.byref(size))
+        if not start or stride < row or size.value < stride * (height - 1) + row:
+            raise WebKitError(
+                f"image has {size.value} bytes at stride {stride}, expected {width}x{height}"
+            )
+        if stride == row:
+            return c.string_at(start, row * height)
+        return b"".join(c.string_at(start + y * stride, row) for y in range(height))
+
+    def _on_ready(self, _source: int, result: int, request: int) -> None:
+        self._requests.pop(request)(result)
+
+    def _on_load_changed(self, _view: int, event: int, _data: None) -> None:
+        if event == LOAD_STARTED:
+            self._load_started, self._load_cancelled = True, False
+        elif event == LOAD_FINISHED and self._load_started and not self._load_cancelled:
+            self._loaded = True
+
+    def _on_load_failed(
+        self, _view: int, _event: int, _uri: bytes, error: c._Pointer, _data: None
+    ) -> int:
+        # A newer navigation, such as the next open(), cancels the one before it.
+        # WebKit then reports the old one as finished, which must not count.
+        kind = error.contents.domain, error.contents.code
+        if kind == (self._lib.webkit_network_error_quark(), NETWORK_ERROR_CANCELLED):
+            self._load_cancelled = True
+        elif self._load_started or kind != (
+            self._lib.webkit_policy_error_quark(),
+            POLICY_ERROR_INTERRUPTED,
+        ):
+            # An interruption before the start is only a move to a fragment.
+            self._load_error = _message(error)
+        return 1  # keep WebKit from loading its own error page
+
+    def _on_terminated(self, _view: int, reason: int, _data: None) -> None:
+        reasons = ("crashed", "ran out of memory", "was terminated")
+        self._crash = f"the web process {reasons[reason] if reason < len(reasons) else 'stopped'}"
+
+    def _on_buffer_rendered(self, _surface: int, buffer: int, _data: None) -> None:
+        # A map-only step or a movie already has all the data it needs.
+        # Avoid mapping and copying a second full frame for every draw.
+        if not self._tracking:
+            return
+        lib = self._lib
+        # The view presents at its default size until the resize lands.
+        if (lib.wpe_buffer_get_width(buffer), lib.wpe_buffer_get_height(buffer)) != self._pixels:
+            return
+        error = _error()
+        try:
+            data = lib.wpe_buffer_import_to_pixels(buffer, c.byref(error))  # owned by the buffer
+            if not data:
+                raise WebKitError(_message(error))
+            size = c.c_size_t()
+            lib.g_bytes_get_data(data, c.byref(size))
+            self._frame = self._copy(data, size.value // self._pixels[1])
+        except WebKitError as failure:
+            self._frame_error = str(failure)
+        else:
+            self._frame_error = None
+        finally:
+            if error:
+                lib.g_error_free(error)
+
+
+def _message(error: c._Pointer) -> str:
+    return error.contents.message.decode(errors="replace") if error else "no reason given"
