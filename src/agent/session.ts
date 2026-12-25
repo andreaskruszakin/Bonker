@@ -64,6 +64,8 @@ export class Session {
   private outline = ''
   private shownUrl = ''
   private shownTitle = ''
+  /** How far down the page was after the last action. */
+  private top: number | undefined
   /** The test so far, one line per step. */
   private script: string[] = []
   /** What the saved test calls the tab in use. */
@@ -154,23 +156,32 @@ export class Session {
     const title = await page.title().catch(() => '')
     const url = page.url()
     const moved = url !== this.shownUrl
+    // A link to a place on the same page changes the address and nothing else.
+    const turned = url.split('#')[0] !== this.shownUrl.split('#')[0]
     if (moved && !whole) lines.push(`now at ${url}`)
     if (title && (whole || title !== this.shownTitle)) lines.push(`${whole ? 'title' : 'title is now'}: ${title}`)
     this.shownUrl = url
     this.shownTitle = title
+    const from = whole || turned ? undefined : this.top
+    const view = await page.mainFrame()._call('function(from) { return this.view(from) }', [{ value: from }], true, { end: Date.now() + 5000, limit: 5000, left: () => 5000, over: () => false } as any).then(({ value }) => value as { top: number; height: number; heading?: string }, () => undefined)
+    const jump = view && from !== undefined ? view.top - from : 0
+    this.top = view?.top
+    const far = Math.abs(jump) > (view?.height ?? 0) / 2
+    if (far) lines.push(`the page scrolled ${Math.abs(jump)} px ${jump > 0 ? 'down' : 'up'}${view?.heading ? `, to "${view.heading}"` : ''}`)
     if (!flags.quiet) {
       const before = this.outline
       const after = await this.read()
       this.outline = after
-      if (whole || moved || !before) lines.push('', list(after, flags.all ? Infinity : 160))
+      if (whole || turned || !before) lines.push('', list(after, flags.all ? Infinity : 160))
       else {
         const changes = difference(before, after)
-        if (!changes.length) lines.push('nothing changed on the page')
+        if (!changes.length) { if (!far) lines.push('nothing changed on the page') }
         else if (changes.length > after.split('\n').length * 0.8) lines.push('', list(after, flags.all ? Infinity : 160))
         else lines.push('changed:', list(changes.join('\n'), flags.all ? Infinity : 80))
       }
     }
     if (this.notes.length) lines.push('', ...this.notes.splice(0).map((note) => `! ${note}`))
+    else if (whole) lines.push('', 'no console errors, no failed requests')
     return { text: lines.join('\n') }
   }
 

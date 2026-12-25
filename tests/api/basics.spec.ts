@@ -34,7 +34,7 @@ test('a picture shows the change made on the line before it', async ({ page }) =
 test('a key press reaches a button that the page redraws while it starts', async ({ page }) => {
   await page.route('http://redraws.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<main></main><output></output><script>
     const draw = () => { document.querySelector('main').innerHTML = '<button onclick="document.querySelector(\\'output\\').textContent = \\'opened\\'">Open</button>' }
-    draw(); let left = 8; const again = () => { if (left--) { setTimeout(again, 30); draw() } }; setTimeout(again, 30)
+    draw(); let left = 24; const again = () => { if (left--) { setTimeout(again, 8); draw() } }; setTimeout(again, 8)
   </script>` }))
   await page.goto('http://redraws.test/')
   await page.getByRole('button', { name: 'Open' }).press('Enter')

@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bonker-browser'
+import { decodePng } from '../../src/media/png.ts'
 
 // What an agent types. Each test has its own session, so they can run side by side.
 const cli = fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
@@ -17,10 +18,12 @@ const app = `<div id="root"></div><script>setTimeout(() => {
   root.innerHTML = '<h1>Orders</h1><label>Name <input></label><button>Save</button><output></output>'
   document.querySelector('button').onclick = () => { document.querySelector('output').textContent = 'Saved for ' + document.querySelector('input').value }
 }, 400)</script>`
+// A page that scrolls inside a box of its own, as many apps do.
+const long = `<body style="margin:0"><div style="height:100vh;overflow:auto;scroll-behavior:smooth"><h1>Top</h1><a href="#end">Go to prices</a><div style="height:6000px"></div><section id="end" style="height:100vh;background:#0a0"><h2>Prices</h2></section></div>`
 let server: Server
 let home = ''
 test.beforeAll(async () => {
-  server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(request.url === '/blank' ? '<div></div>' : `<body style="background:${colour}">${app}`) })
+  server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(request.url === '/blank' ? '<div></div>' : request.url === '/long' ? long : `<body style="background:${colour}">${app}`) })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   home = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
 })
@@ -39,6 +42,19 @@ test('open waits for an app that builds itself, and the session becomes a test',
     expect((await bonker('expect', 'Deleted', '--timeout', '300')).code).toBe(1)
     await bonker('save', 'orders.spec.ts')
     expect(await readFile(info.outputPath('orders.spec.ts'), 'utf8')).toContain("getByRole('button', { name: 'Save'")
+  } finally { await bonker('close') }
+})
+
+test('a click that scrolls says where to, and the picture waits for it', async ({}, info) => {
+  const bonker = shell(info.outputDir, `scroll-${process.pid}`)
+  await writeFile(info.outputPath('.keep'), '')
+  try {
+    expect((await bonker('open', `${home}long`)).text).toContain('no console errors, no failed requests')
+    expect((await bonker('click', 'Go to prices')).text).toMatch(/the page scrolled \d{4} px down, to "Prices"/)
+    await bonker('shot', 'end.png', '--live')
+    const { data, width } = decodePng(await readFile(info.outputPath('end.png')))
+    const at = (400 * width + 400) * 4
+    expect([...data.slice(at, at + 3)]).toEqual([0, 170, 0])
   } finally { await bonker('close') }
 })
 
