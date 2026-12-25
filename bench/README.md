@@ -182,6 +182,16 @@ The [patch runs](patches.jsonl) return images through the same Python session in
 
 This counter changes only a small area. A full-page transition may save nothing. If you only need the final state, skip the intermediate images entirely.
 
+### Updating only the rows that changed
+
+After full PNGs got faster, copying a whole frame for every small change made patches slower than full images. We compared the installed wheel at `3ba2907` with the row update on the same counter. Run `python bench/changes.py 4` and `python bench/changes.py 4 --settled` using each installation. For each mode the [log](patch-rows.jsonl) contains six pairs of fresh sessions, alternating which build ran first. Each session ran four trials. CPU comes from Linux process clocks for the worker and its children. Memory is their proportional share after ten images.
+
+![Time and CPU for instant and settled patches](../assets/patch-rows.svg)
+
+All 960 reconstructed frames matched their full images. Each ten-step sequence sent 39,038 PNG bytes against 147,306 for full images. Instant patches took 88.35 ms against 97.97 ms before the change and 94.08 ms for full images on the new build. Elapsed time, CPU and memory improved in all six instant pairs.
+
+Settled patches used less memory in all six pairs, down from 263.8 to 257.9 MiB in the median. Time went from 505 to 506 ms, with the new build slower in five pairs. CPU went both ways. Use settled mode whenever a page could still be changing.
+
 ## Production film
 
 Render the full eight-second scene once per transport at each resolution:

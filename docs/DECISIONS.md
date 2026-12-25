@@ -12,9 +12,16 @@ WPE WebKit supplies browser input and pixels. FFmpeg handles colour conversion a
 The film page controls time. A synchronous write finishes before WebKit releases its frame.
 Instant screenshots encode while WebKit owns the pixels too. For settled screenshots
 the worker keeps a reference to WebKit's immutable bytes until the comparison and
-encoding finish. A patch needs a baseline across requests, so it keeps an owned copy.
-We tried native references for patches too. Memory stayed about the same and sampled
-CPU rose, so the optimization only applies to full, settled screenshots.
+encoding finish.
+
+## Keep one copy of the last patch frame
+
+An agent can ask for a patch long after WebKit has released the image. Holding a
+native reference across calls increased CPU in our first trial. The worker now
+owns one baseline. It compares the new export against that baseline and encodes the
+changed rectangle while the export is alive. After encoding succeeds, one copy
+updates the rows from the first through the last change. Copying whole rows keeps
+the update in one operation, even when the rectangle is only a few pixels wide.
 
 ## Bound the FFmpeg stream, 25 December 2026
 
