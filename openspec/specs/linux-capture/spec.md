@@ -196,6 +196,11 @@ Settled capture MUST sample the visible crop in device pixels after finite motio
 - **WHEN** the agent takes a settled screenshot after the counter advances
 - **THEN** the next incremental update still uses the last patch as its base and reports the changed pixels
 
+#### Scenario: A page has a missing image
+
+- **WHEN** a visible image fails to load and another swaps to a working fallback
+- **THEN** the PNG shows the page with the broken image and the loaded fallback
+
 #### Scenario: A panel slides 300 CSS pixels
 
 - **WHEN** the agent captures a 50 by 50 square in the panel at scale two
