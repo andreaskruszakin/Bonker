@@ -293,10 +293,47 @@ class BrowserTests(unittest.TestCase):
         self.html("""<body style="min-height:100vh"><script>let n=0; function change(){
         document.body.style.background = ++n % 2 ? 'red' : 'blue'
         requestAnimationFrame(change)} window.onload=change</script>""")
-        with Session(320, 180, timeout=0.8) as page:
-            page.open(self.root / (self._testMethodName + ".html"))
-            with self.assertRaisesRegex(CrunchError, "kept changing"):
-                page.capture(self.root / "two-frame.png")
+        for low_memory in (False, True):
+            with (
+                self.subTest(low_memory=low_memory),
+                Session(320, 180, timeout=0.8, low_memory=low_memory) as page,
+            ):
+                page.open(self.root / (self._testMethodName + ".html"))
+                with self.assertRaisesRegex(CrunchError, "kept changing"):
+                    page.capture(self.root / "two-frame.png")
+
+    def test_low_memory_matches_default_canvas_and_transformed_controls(self):
+        source = self.root / "layers.html"
+        source.write_text("""<style>
+          button{position:fixed;top:20px;left:30px;transform:translate3d(8px,5px,0) rotate(5deg)}
+          canvas{display:block}
+          </style><canvas></canvas><canvas></canvas>
+          <button onclick="if(event.isTrusted)this.textContent='Done'">Run</button>
+          <script>
+          const [a,b]=document.querySelectorAll('canvas')
+          const ctx=a.getContext('2d')
+          ctx.fillStyle='teal';ctx.fillRect(0,0,300,150)
+          const gl=b.getContext('webgl2',{preserveDrawingBuffer:true})
+          if(gl){gl.clearColor(.5,.8,.2,1);gl.clear(gl.COLOR_BUFFER_BIT)}
+          document.title=gl?'WebGL':'No WebGL'
+          </script>""")
+        results = []
+        for low_memory in (False, True):
+            with Session(480, 320, 2, low_memory=low_memory) as page:
+                title = page.open(source)["title"]
+                page.click("button")
+                page.wait("button", "Done")
+                page.request("park")
+                frame = page.request("png")
+                self.assertEqual(frame, page.changes(instant=True)["png"])
+                results.append((title, frame, page.request("png", region="button")))
+                page.open("examples/checkout.html")
+                page.fill("#name", "Zoë")
+                page.click("#buy")
+                page.wait_all([{"selector": "#receipt", "text": "Paid by Zoë", "exact": True}])
+        self.assertEqual(results[0], results[1])
+        with self.assertRaises(TypeError):
+            Session(low_memory="false")
 
     def test_unstable_crop(self):
         self.html("""<div id="a" style="width:200px;height:80px">

@@ -193,9 +193,7 @@ def region_chart():
         s["changed_bounds"] or s["crop_sizes"] != [[1872, 71]] * 8 for s in samples
     ):
         raise ValueError("Expected 128 matching heading crops")
-    metrics = [
-        ("One switch", "ms", [median(t for s in g for t in s["switch_ms"]) for g in groups])
-    ]
+    metrics = [("One switch", "ms", [median(t for s in g for t in s["switch_ms"]) for g in groups])]
     for key, label, unit in [
         ("cpu_ms", "CPU for eight", "ms"),
         ("worker_peak_rss_mib", "Worker peak", "MiB"),
@@ -363,6 +361,72 @@ def live_chart(*, together=False):
     return "\n".join([*parts, "</g></svg>", ""])
 
 
+def memory_chart():
+    names = {
+        "current": "Cruncher",
+        "low-memory": "Low memory",
+        "chromium": "Chromium",
+        "chromium-fast": "Tuned Chromium",
+        "webkit": "Playwright WebKit",
+    }
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 612" role="img" aria-label="Memory and time for five Linux drivers">',
+        '<rect width="920" height="612" rx="18" fill="#fafafa"/>',
+        '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
+    ]
+    for source, title, top, rounds in [
+        ("memory-state", "Eight switches with three state checks each", 38, 10),
+        (
+            "memory-verified",
+            "Same checks plus a settled 2560 × 1440 PNG after every switch",
+            318,
+            5,
+        ),
+    ]:
+        runs = [row for row in rows(source) if "build" in row]
+        groups = [[s for s in runs if s["build"] == key] for key in names]
+        if any(len(g) != rounds for g in groups) or any(
+            len(r["switch_ms"]) != 8
+            or not r["together"]
+            or r["state_only"] != (source == "memory-state")
+            or (r["png_bytes"] == 0) != r["state_only"]
+            for r in runs
+        ):
+            raise ValueError("Incomplete or mixed memory study")
+        parts.append(f'<text x="22" y="{top}" font-size="20" font-weight="600">{title}</text>')
+        for index, (key, heading, unit) in enumerate(
+            [
+                ("switch_ms", "Ready + actions", "ms"),
+                ("cpu_ms", "Action CPU", "ms"),
+                ("pss_mib", "Active RAM", "MiB"),
+            ]
+        ):
+            values = [
+                median(r["ready_ms"] + sum(r[key]) if key == "switch_ms" else r[key] for r in group)
+                for group in groups
+            ]
+            x = 185 + index * 242
+            change = values[1] / values[0] - 1
+            parts.append(
+                f'<text x="{x}" y="{top + 40}" font-weight="600">{heading} ({change:+.0%})</text>'
+            )
+            for i, (name, value) in enumerate(zip(names.values(), values, strict=True)):
+                y = top + 76 + 39 * i
+                if not index:
+                    parts.append(f'<text x="22" y="{y}">{name}</text>')
+                color = "#1859de" if i == 1 else "#b9bdc6"
+                parts.append(
+                    f'<rect x="{x}" y="{y - 12}" width="{130 * value / max(values):.1f}" height="12" rx="3" fill="{color}"/>'
+                )
+                parts.append(
+                    f'<text x="{x + 223}" y="{y}" text-anchor="end">{value:,.0f} {unit}</text>'
+                )
+    parts.append(
+        '<text x="22" y="590">Percentages compare low memory to default Cruncher. Shorter bars are better.</text>'
+    )
+    return "\n".join([*parts, "</g></svg>", ""])
+
+
 if __name__ == "__main__":
     Path("assets/benchmarks.svg").write_text(draw())
     Path("assets/encoder.svg").write_text(encoder_chart())
@@ -375,3 +439,4 @@ if __name__ == "__main__":
     Path("assets/joint-live.svg").write_text(live_chart(together=True))
     Path("assets/joint-agent.svg").write_text(agent_chart())
     Path("assets/diff.svg").write_text(diff_chart())
+    Path("assets/memory.svg").write_text(memory_chart())

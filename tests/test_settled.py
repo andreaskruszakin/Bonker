@@ -27,6 +27,14 @@ class SettledTests(unittest.TestCase):
         self.browser.image(None, False)
         self.assertEqual(self.view.snapshot.call_count, 2)
 
+    def test_low_memory_checks_the_middle_paint_even_without_a_display_signal(self):
+        browser = Browser(1, 1, 1, 1, low_memory=True)
+        first, other = bytes(4), b"\0\0\xff\xff"
+        self.view.snapshot.side_effect = [first, other, first, first, first]
+        pixels, _ = browser.image(None, False)
+        self.assertEqual(pixels, first)
+        self.assertEqual(self.view.snapshot.call_count, 5)
+
     def test_compact_crop_reuses_only_after_the_last_byte_matches(self):
         browser = Browser(4, 3, 1, 1)
         pixels = bytearray(range(48))
