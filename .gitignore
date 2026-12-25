@@ -36,3 +36,7 @@ __pycache__
 .ruff_cache/
 .pytest_cache/
 *.so
+
+# tests
+test-results
+proof
