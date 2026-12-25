@@ -241,6 +241,7 @@ class ChromiumPage implements PageDriver {
     on('Page.javascriptDialogOpening', ({ type, message, defaultPrompt }) => this.host.dialogOpened({
       type, message, defaultValue: defaultPrompt ?? '', answer: (accept, promptText) => client.send('Page.handleJavaScriptDialog', { accept, promptText }),
     }))
+    on('Input.dragIntercepted', ({ data }) => this.dragStarted?.(data))
     on('Page.fileChooserOpened', ({ frameId, backendNodeId, mode }) => this.host.fileChooserOpened(frameId, { backendNodeId }, mode === 'selectMultiple'))
     on('Inspector.targetCrashed', () => this.host.crashed())
     on('Page.screencastFrame', ({ data, sessionId, metadata }) => {
@@ -364,9 +365,30 @@ class ChromiumPage implements PageDriver {
     await Promise.all(jobs)
   }
 
+  /** An HTML drag leaves the page in Chromium: the browser takes the pointer over and hands the
+   *  data back as an event. From then on moves and the release are drag events. */
+  private dragging?: unknown
+  private dragWatch = false
   async mouse(type: 'move' | 'down' | 'up', x: number, y: number, button: MouseButton | 'none', buttons: number, modifiers: number, clickCount: number) {
-    await this.client.send('Input.dispatchMouseEvent', { type: type === 'move' ? 'mouseMoved' : type === 'down' ? 'mousePressed' : 'mouseReleased', x, y, button, buttons, modifiers, clickCount, force: type === 'move' ? (buttons ? 0.5 : 0) : 0.5 })
+    if (this.dragging && type !== 'down') {
+      const send = (type: string) => this.client.send('Input.dispatchDragEvent', { type, x, y, data: this.dragging, modifiers })
+      if (type === 'move') { await send('dragOver'); return }
+      await send('dragOver')
+      await send('drop')
+      this.dragging = undefined
+      await this.client.send('Input.setInterceptDrags', { enabled: false })
+      this.dragWatch = false
+      return
+    }
+    if (type === 'move' && buttons & 1 && !this.dragWatch) { this.dragWatch = true; await this.client.send('Input.setInterceptDrags', { enabled: true }) }
+    if (type === 'up' && this.dragWatch) { this.dragWatch = false; void this.client.send('Input.setInterceptDrags', { enabled: false }).catch(() => {}) }
+    const taken = type === 'move' && buttons & 1 ? new Promise<void>((resolve) => { this.dragStarted = (data) => { this.dragging = data; resolve() } }) : undefined
+    const sent = this.client.send('Input.dispatchMouseEvent', { type: type === 'move' ? 'mouseMoved' : type === 'down' ? 'mousePressed' : 'mouseReleased', x, y, button, buttons, modifiers, clickCount, force: type === 'move' ? (buttons ? 0.5 : 0) : 0.5 })
+    // Chromium never answers a move that began a drag, so the drag itself is the answer.
+    await (taken ? Promise.race([sent, taken]) : sent)
+    if (this.dragging) await this.client.send('Input.dispatchDragEvent', { type: 'dragEnter', x, y, data: this.dragging, modifiers })
   }
+  private dragStarted?: (data: unknown) => void
   async wheel(x: number, y: number, deltaX: number, deltaY: number, modifiers: number) {
     await this.client.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, modifiers, deltaX, deltaY })
   }

@@ -352,7 +352,8 @@ export class Locator extends LocatorOwner {
     const limit = this.limit(options.timeout)
     await this.point('dragTo', { ...options, timeout: limit.limit, position: options.sourcePosition }, { hitTest: true, guard: 'hover' }, async (x, y) => { await mouse.move(x, y) })
     await mouse.down()
-    await target.point('dragTo', { ...options, force: true, timeout: limit.limit, position: options.targetPosition }, { hitTest: false }, async (x, y) => { await mouse.move(x, y, { steps: options.steps ?? 2 }) })
+    await target.point('dragTo', { ...options, force: true, timeout: limit.limit, position: options.targetPosition }, { hitTest: false }, // Entering the target and hovering over it are separate events, and a drop needs both.
+      async (x, y) => { await mouse.move(x, y, { steps: options.steps ?? 2 }); await mouse.move(x, y) })
     await mouse.up()
   }
   async drop(payload: { files?: FilePayload[]; data?: Record<string, string> }) {

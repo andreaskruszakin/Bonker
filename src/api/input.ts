@@ -105,7 +105,12 @@ export class Mouse {
     const from = { x: this.x, y: this.y }
     this.x = x
     this.y = y
-    for (let i = 1; i <= steps; i++) await this.page.driver.mouse('move', from.x + (x - from.x) * (i / steps), from.y + (y - from.y) * (i / steps), this.last, this.mask(), this.page.keyboard.modifiers(), 0)
+    for (let i = 1; i <= steps; i++) {
+      await this.page.driver.mouse('move', from.x + (x - from.x) * (i / steps), from.y + (y - from.y) * (i / steps), this.last, this.mask(), this.page.keyboard.modifiers(), 0)
+      // With a button held, the first move is what starts a drag and the last is where it lands.
+      // The page gets a frame to take each one in.
+      if (this.buttons.size && (i === 1 || i === steps)) await this.page.afterInput()
+    }
   }
   async down({ button = 'left', clickCount = 1 }: ClickOptions = {}) {
     this.buttons.add(button)
