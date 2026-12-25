@@ -85,6 +85,20 @@ def encoder_input(command, timeout):
                     encoder.kill()
 
 
+@contextmanager
+def film_view(view):
+    # Hidden pages may stop requestAnimationFrame. Only the scene author
+    # knows whether render() can produce every frame from its time argument.
+    hidden = view.evaluate("return window.render.canRunHidden === true") == "true"
+    if hidden:
+        view.park()
+    try:
+        yield
+    finally:
+        if hidden:
+            view.wake()
+
+
 def record(view, size, path, frames, fps, crf, progress, timeout=10):
     if any(type(n) is not int for n in (frames, fps, crf)):
         raise ValueError("Frames, fps and crf must be integers.")
@@ -138,7 +152,7 @@ def record(view, size, path, frames, fps, crf, progress, timeout=10):
             "+faststart",
             str(tmp),
         ]
-        with encoder_input(command, timeout) as send:
+        with film_view(view), encoder_input(command, timeout) as send:
             for index in range(frames):
                 view.evaluate(
                     f"await window.render({index}/{fps}); await document.fonts.ready; return 'ok'"

@@ -22,7 +22,11 @@ class MediaTests(unittest.TestCase):
     def test_frame_order(self):
         page = self.folder / "movie.html"
         page.write_text("""<body style="margin:0"><script>
-        window.render = t => {document.body.style.background='rgb('+Math.round(t*30)*10+',20,90)'}
+        window.render = async t => {
+            await new Promise(resolve => requestAnimationFrame(resolve))
+            if (document.hidden) throw Error('unexpected hidden page')
+            document.body.style.background='rgb('+Math.round(t*30)*10+',20,90)'
+        }
         </script>""")
         path = self.folder / "movie.mp4"
         with Session(320, 180, 2) as session:
@@ -55,6 +59,33 @@ class MediaTests(unittest.TestCase):
         )
         for i, v in enumerate(samples[::12]):
             self.assertLessEqual(abs(v - i * 10), 4, (i, v))
+
+    def test_hidden_render_restores_page_after_success_and_failure(self):
+        page = self.folder / "hidden.html"
+        page.write_text("""<body><output id="status">ready</output><script>
+        const statusLine = document.getElementById("status")
+        document.addEventListener("visibilitychange", () => {
+            if (!document.hidden) requestAnimationFrame(() => statusLine.textContent = "resumed")
+        })
+        window.render = async t => {
+            if (!document.hidden) {
+                await new Promise(resolve => document.addEventListener(
+                    "visibilitychange", resolve, {once: true}))
+            }
+            if (!document.hidden) throw Error("expected a hidden view")
+            statusLine.textContent = "filming"
+            if (t > 0) throw Error("intentional failure")
+        }
+        window.render.canRunHidden = true
+        </script>""")
+        with Session(320, 180, timeout=3) as session:
+            session.open(page)
+            session.record(self.folder / "one.mp4", frames=1)
+            session.wait("#status", "resumed")
+            with self.assertRaisesRegex(CrunchError, "intentional failure"):
+                session.record(self.folder / "two.mp4", frames=2)
+            session.wait("#status", "resumed")
+        self.assertFalse((self.folder / "two.mp4").exists())
 
     def test_failed_record_preserves_output(self):
         dest = self.folder / "movie.mp4"

@@ -1,55 +1,69 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" role="img" aria-label="Eight seconds at 60 fps through three FFmpeg inputs">
-<rect width="900" height="520" fill="#fafafa" rx="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 610" role="img" aria-label="Eight seconds at 60 fps through four recording paths">
+<rect width="900" height="610" fill="#fafafa" rx="18"/>
 <g font-family="Inter,system-ui,sans-serif" fill="#222" font-size="16">
-<text x="26" y="38" font-weight="600" font-size="20">1920 × 1080, 480 frames, 1,396,458 bytes on all three paths</text>
-<text x="155" y="80" font-weight="600">Elapsed time (-13.3%)</text>
+<text x="26" y="38" font-weight="600" font-size="20">1920 × 1080, 480 frames, 1,396,458 bytes on all four paths</text>
+<text x="155" y="80" font-weight="600">Elapsed time (-16.3%)</text>
 <text x="26" y="118">PNG pipe</text>
 <rect x="155" y="106" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="380" y="118" text-anchor="end">15.1 s</text>
+<text x="380" y="118" text-anchor="end">13.0 s</text>
 <text x="26" y="160">Raw pipe</text>
-<rect x="155" y="148" width="98.6" height="12" rx="3" fill="#b9bdc6"/>
-<text x="380" y="160" text-anchor="end">11.9 s</text>
+<rect x="155" y="148" width="107.3" height="12" rx="3" fill="#b9bdc6"/>
+<text x="380" y="160" text-anchor="end">11.2 s</text>
 <text x="26" y="202">Unix stream</text>
-<rect x="155" y="190" width="85.5" height="12" rx="3" fill="#1859de"/>
-<text x="380" y="202" text-anchor="end">10.3 s</text>
-<text x="401" y="80" font-weight="600">Process CPU (-3.5%)</text>
+<rect x="155" y="190" width="96.5" height="12" rx="3" fill="#8cabef"/>
+<text x="380" y="202" text-anchor="end">10.0 s</text>
+<text x="26" y="244">Hidden view</text>
+<rect x="155" y="232" width="89.8" height="12" rx="3" fill="#1859de"/>
+<text x="380" y="244" text-anchor="end">9.4 s</text>
+<text x="401" y="80" font-weight="600">Process CPU (-38.3%)</text>
 <rect x="401" y="106" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="626" y="118" text-anchor="end">45.6 s</text>
-<rect x="401" y="148" width="94.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="626" y="160" text-anchor="end">34.3 s</text>
-<rect x="401" y="190" width="90.7" height="12" rx="3" fill="#1859de"/>
-<text x="626" y="202" text-anchor="end">33.1 s</text>
-<text x="647" y="80" font-weight="600">Sampled memory (+0.1%)</text>
+<text x="626" y="118" text-anchor="end">41.5 s</text>
+<rect x="401" y="148" width="99.5" height="12" rx="3" fill="#b9bdc6"/>
+<text x="626" y="160" text-anchor="end">33.0 s</text>
+<rect x="401" y="190" width="96.6" height="12" rx="3" fill="#8cabef"/>
+<text x="626" y="202" text-anchor="end">32.1 s</text>
+<rect x="401" y="232" width="61.4" height="12" rx="3" fill="#1859de"/>
+<text x="626" y="244" text-anchor="end">20.4 s</text>
+<text x="647" y="80" font-weight="600">Sampled memory (+1.2%)</text>
 <rect x="647" y="106" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="872" y="118" text-anchor="end">716.2 MiB</text>
-<rect x="647" y="148" width="107.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="872" y="160" text-anchor="end">613.3 MiB</text>
-<rect x="647" y="190" width="107.2" height="12" rx="3" fill="#1859de"/>
-<text x="872" y="202" text-anchor="end">614.2 MiB</text>
-<text x="26" y="288" font-weight="600" font-size="20">3840 × 2160, 480 frames, 2,902,886 bytes on all three paths</text>
-<text x="155" y="330" font-weight="600">Elapsed time (-5.4%)</text>
-<text x="26" y="368">PNG pipe</text>
-<rect x="155" y="356" width="111.8" height="12" rx="3" fill="#b9bdc6"/>
-<text x="380" y="368" text-anchor="end">54.3 s</text>
-<text x="26" y="410">Raw pipe</text>
-<rect x="155" y="398" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="380" y="410" text-anchor="end">60.7 s</text>
-<text x="26" y="452">Unix stream</text>
-<rect x="155" y="440" width="118.3" height="12" rx="3" fill="#1859de"/>
-<text x="380" y="452" text-anchor="end">57.5 s</text>
-<text x="401" y="330" font-weight="600">Process CPU (+0.8%)</text>
-<rect x="401" y="356" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="626" y="368" text-anchor="end">177.7 s</text>
-<rect x="401" y="398" width="116.4" height="12" rx="3" fill="#b9bdc6"/>
-<text x="626" y="410" text-anchor="end">165.4 s</text>
-<rect x="401" y="440" width="117.3" height="12" rx="3" fill="#1859de"/>
-<text x="626" y="452" text-anchor="end">166.8 s</text>
-<text x="647" y="330" font-weight="600">Sampled memory (-0.7%)</text>
-<rect x="647" y="356" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
-<text x="872" y="368" text-anchor="end">1946.7 MiB</text>
-<rect x="647" y="398" width="98.9" height="12" rx="3" fill="#b9bdc6"/>
-<text x="872" y="410" text-anchor="end">1540.8 MiB</text>
-<rect x="647" y="440" width="98.2" height="12" rx="3" fill="#1859de"/>
-<text x="872" y="452" text-anchor="end">1529.8 MiB</text>
-<text x="26" y="495">Percentages compare the Unix stream to the raw pipe. Shorter bars are better.</text>
+<text x="872" y="118" text-anchor="end">733.6 MiB</text>
+<rect x="647" y="148" width="104.2" height="12" rx="3" fill="#b9bdc6"/>
+<text x="872" y="160" text-anchor="end">611.8 MiB</text>
+<rect x="647" y="190" width="104.4" height="12" rx="3" fill="#8cabef"/>
+<text x="872" y="202" text-anchor="end">613.0 MiB</text>
+<rect x="647" y="232" width="105.5" height="12" rx="3" fill="#1859de"/>
+<text x="872" y="244" text-anchor="end">619.1 MiB</text>
+<text x="26" y="332" font-weight="600" font-size="20">3840 × 2160, 480 frames, 2,902,886 bytes on all four paths</text>
+<text x="155" y="374" font-weight="600">Elapsed time (-7.6%)</text>
+<text x="26" y="412">PNG pipe</text>
+<rect x="155" y="400" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="380" y="412" text-anchor="end">57.1 s</text>
+<text x="26" y="454">Raw pipe</text>
+<rect x="155" y="442" width="112.9" height="12" rx="3" fill="#b9bdc6"/>
+<text x="380" y="454" text-anchor="end">51.6 s</text>
+<text x="26" y="496">Unix stream</text>
+<rect x="155" y="484" width="117.2" height="12" rx="3" fill="#8cabef"/>
+<text x="380" y="496" text-anchor="end">53.5 s</text>
+<text x="26" y="538">Hidden view</text>
+<rect x="155" y="526" width="104.3" height="12" rx="3" fill="#1859de"/>
+<text x="380" y="538" text-anchor="end">47.6 s</text>
+<text x="401" y="374" font-weight="600">Process CPU (-33.9%)</text>
+<rect x="401" y="400" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="626" y="412" text-anchor="end">187.0 s</text>
+<rect x="401" y="442" width="95.9" height="12" rx="3" fill="#b9bdc6"/>
+<text x="626" y="454" text-anchor="end">143.4 s</text>
+<rect x="401" y="484" width="103.0" height="12" rx="3" fill="#8cabef"/>
+<text x="626" y="496" text-anchor="end">154.1 s</text>
+<rect x="401" y="526" width="63.4" height="12" rx="3" fill="#1859de"/>
+<text x="626" y="538" text-anchor="end">94.8 s</text>
+<text x="647" y="374" font-weight="600">Sampled memory (-8.3%)</text>
+<rect x="647" y="400" width="125.0" height="12" rx="3" fill="#b9bdc6"/>
+<text x="872" y="412" text-anchor="end">1930.0 MiB</text>
+<rect x="647" y="442" width="100.1" height="12" rx="3" fill="#b9bdc6"/>
+<text x="872" y="454" text-anchor="end">1545.5 MiB</text>
+<rect x="647" y="484" width="101.8" height="12" rx="3" fill="#8cabef"/>
+<text x="872" y="496" text-anchor="end">1571.8 MiB</text>
+<rect x="647" y="526" width="91.8" height="12" rx="3" fill="#1859de"/>
+<text x="872" y="538" text-anchor="end">1417.0 MiB</text>
+<text x="26" y="584">Percentages compare the hidden Unix stream to the raw pipe. Shorter bars are better.</text>
 </g></svg>

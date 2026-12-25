@@ -18,6 +18,7 @@ from cruncher.session import environment
 SCALE = int(os.getenv("FILM_SCALE", "1"))
 WIDTH, HEIGHT = 1920 * SCALE, 1080 * SCALE
 FRAMES, FPS = int(os.getenv("FILM_FRAMES", "48")), int(os.getenv("FILM_FPS", "6"))
+PATHS = ("png", "raw", "socket", "hidden")
 
 
 def pipe_frames(view, output, kind, progress):
@@ -90,9 +91,13 @@ def run(kind, output):
 
     try:
         view.open(Path("film/index.html").resolve().as_uri())
+        if kind == "socket":
+            view.evaluate("window.render.canRunHidden = false; return 'ok'")
+        if kind == "hidden" and view.evaluate("return window.render.canRunHidden") != "true":
+            raise ValueError("The film has not opted in to hidden rendering.")
         start_cpu = usage(os.getpid()) + cpu()
         start = time.perf_counter()
-        if kind == "socket":
+        if kind in ("socket", "hidden"):
             record(view, (WIDTH, HEIGHT), output, FRAMES, FPS, 14, progress)
         else:
             pipe_frames(view, output, kind, progress)
@@ -142,14 +147,14 @@ def measure(kind, trial, folder):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in ("png", "raw", "socket"):
+    if len(sys.argv) == 3 and sys.argv[1] in PATHS:
         run(sys.argv[1], sys.argv[2])
     else:
-        modes = os.getenv("FILM_PATHS", "png,raw,socket").split(",")
+        modes = os.getenv("FILM_PATHS", ",".join(PATHS)).split(",")
         if (
             len(set(modes)) != len(modes)
             or len(modes) < 2
-            or not set(modes) <= {"png", "raw", "socket"}
+            or not set(modes) <= set(PATHS)
             or SCALE not in (1, 2)
             or not 1 <= FRAMES <= 216000
             or not 1 <= FPS <= 120

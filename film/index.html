@@ -318,6 +318,7 @@ window.render = t => {
   t = ((t % T.end) + T.end) % T.end; uid = 0;
   stage.innerHTML = rect(0, 0, 1920, 1080, 0, C.ground) + clicksScene(t) + mapsScene(t) + shotScene(t) + markScene(t) + pointer(t) + headlines(t);
 };
+window.render.canRunHidden = location.hash !== '#play';
 window.render(0);
 if (location.hash === '#play') { const z = performance.now(); (function tick(now) { window.render(Math.max(0, now - z) / 1000); requestAnimationFrame(tick); })(z); }
 </script>
