@@ -40,3 +40,33 @@ test('a key press reaches a button that the page redraws while it starts', async
   await page.getByRole('button', { name: 'Open' }).press('Enter')
   await expect(page.locator('output')).toHaveText('opened')
 })
+test('a script in the page sees the page\'s own names, even one-letter ones', async ({ page }) => {
+  await page.setContent('<p>hi</p><script>var a = 1, c = 2, f = 3, h = 4, p = 5, s = 6, t = 7, node = 8</script>')
+  const names = () => { const w = [a, c, f, h, p, s, t, node]; return w.join() }
+  expect(await page.evaluate(names)).toBe('1,2,3,4,5,6,7,8')
+  expect(await page.locator('p').evaluate(names)).toBe('1,2,3,4,5,6,7,8')
+  expect(await page.locator('p').evaluateAll(names)).toBe('1,2,3,4,5,6,7,8')
+  expect(await (await page.locator('p').elementHandle())!.evaluate(names)).toBe('1,2,3,4,5,6,7,8')
+  expect(await (await page.evaluateHandle(names)).jsonValue()).toBe('1,2,3,4,5,6,7,8')
+  expect(await (await page.waitForFunction(names)).jsonValue()).toBe('1,2,3,4,5,6,7,8')
+})
+declare const a: number, c: number, f: number, h: number, p: number, s: number, t: number, node: number
+test('a press counts when the page draws over the spot as it goes down', async ({ page }) => {
+  await page.setContent(`<button style="width:200px;height:80px">Pick</button><script>
+    let presses = 0
+    addEventListener('pointerdown', () => { document.title = String(++presses); const cover = document.createElement('div'); cover.style.cssText = 'position:fixed;inset:0;background:#fffc'; document.body.append(cover) }, true)
+  </script>`)
+  await page.getByRole('button', { name: 'Pick' }).click({ timeout: 2000 })
+  expect(await page.title()).toBe('1')
+})
+test('the next look after a resize or a wheel sees what the page did about it', async ({ page }) => {
+  await page.setContent(`<body style="height:4000px"><p>wide</p><script>
+    addEventListener('resize', () => requestAnimationFrame(() => { document.querySelector('p').textContent = innerWidth < 500 ? 'narrow' : 'wide' }))
+    addEventListener('wheel', () => requestAnimationFrame(() => { document.querySelector('p').textContent = 'wheeled' }))
+  </script>`)
+  await page.setViewportSize({ width: 390, height: 800 })
+  expect(await page.locator('p').textContent()).toBe('narrow')
+  await page.mouse.move(100, 100)
+  await page.mouse.wheel(0, 200)
+  expect(await page.locator('p').textContent()).toBe('wheeled')
+})

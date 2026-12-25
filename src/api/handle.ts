@@ -1,6 +1,7 @@
 import type { Remote } from '../engine/driver.ts'
 import type { Frame } from './frame.ts'
 import { Locator } from './locator.ts'
+import { functionText } from './util.ts'
 
 /** A value that stays in the page. */
 export class JSHandle<T = any> {
@@ -25,7 +26,7 @@ export class JSHandle<T = any> {
   toString() { return this._remote.description ?? String(this.inline) }
 }
 // The page calls `fn(value, arg)`, so the pair is spread inside it.
-const wrap = (fn: Function) => { const text = String(fn); return `(([value, arg]) => { const fn = ${/^(async\s+)?(function|\(|[\w$]+\s*=>)/.test(text.trim()) ? text : `function ${text}`}; return fn(value, arg) })` as unknown as string }
+const wrap = (fn: Function) => `((f) => ([value, arg]) => f(value, arg))(${functionText(fn)})` as unknown as string
 
 export class ElementHandle<T extends Node = any> extends JSHandle<T> {
   /** The same actions as a locator, aimed at exactly this element. */

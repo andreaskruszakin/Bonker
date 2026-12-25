@@ -121,7 +121,7 @@ Both tools run [the same script](bench/flows.mjs) in the same browser build, and
 - **The checkout takes 47% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take 23% less time in Chromium and 3% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses 52% less CPU and 35% less memory.** WebKit needs 22% less memory. Its ten-click job costs 14% more CPU than Playwright's.
-- **A design system's own suite, 700 tests: 5 min 55 s against 8 min 12 s, 28% less.** Its files import `@playwright/test`, and not one line changed.
+- **A design system's own suite, 700 tests: 6 min 27 s against 8 min 40 s, 26% less.** Its files import `@playwright/test`, and not one line changed. Three runs each, all of them listed in `bench/suites.json`.
 - **Our parity file, 54 tests: 7.2 s against 15.6 s, 54% less.** Two workers each. You can [run this one yourself](bench/README.md#real-test-suites).
 
 [How it was measured](bench/README.md), with every raw row beside it.
@@ -137,6 +137,7 @@ Keep Playwright for these:
 - HAR files, faked WebSockets, and connecting to a browser that is already open.
 - Custom selector engines and layout selectors such as `:near()`.
 - Windows.
+- Catching an animation right after a click in WebKit, when the machine is overloaded. One of our 700 tests does that. Bonker came too late 5 times in 120 and Playwright 0 times in 80.
 - WebKit on a Mac, for now. Linux runs all our tests in both engines, and CI repeats that on Ubuntu 24.04. On macOS the Chromium half passes, and nobody has run the WebKit half yet.
 
 Only point it at pages you trust. A page can run scripts and reach whatever the machine can reach.

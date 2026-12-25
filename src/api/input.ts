@@ -146,7 +146,10 @@ export class Mouse {
     await this.page.afterInput()
   }
   async dblclick(x: number, y: number, options: ClickOptions = {}) { await this.click(x, y, { ...options, clickCount: 2 }) }
-  async wheel(deltaX: number, deltaY: number) { await this.page.driver.wheel(this.x, this.y, deltaX, deltaY, this.page.keyboard.modifiers()) }
+  async wheel(deltaX: number, deltaY: number) {
+    await this.page.driver.wheel(this.x, this.y, deltaX, deltaY, this.page.keyboard.modifiers())
+    await this.page.afterInput()
+  }
 }
 export class Touchscreen {
   constructor(private readonly page: Page) {}

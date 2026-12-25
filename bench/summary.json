@@ -148,10 +148,10 @@
    "name": "A design system's own suite",
    "tests": 700,
    "seconds": {
-    "bonker": 355,
-    "playwright": 492
+    "bonker": 387,
+    "playwright": 520
    },
-   "less": 28
+   "less": 26
   },
   {
    "name": "Our parity file",

@@ -35,9 +35,19 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** another element covers the button until the timeout
 - **THEN** the click fails and names the element that is in the way
 
+#### Scenario: A page that covers the spot as the press goes down
+
+- **WHEN** the page draws a layer over the button in answer to the press
+- **THEN** the click counts and is not repeated
+
+#### Scenario: A key on a page that is still starting
+
+- **WHEN** the page replaces the button several times while it starts, and a test presses Enter on it
+- **THEN** Enter reaches the button that stays
+
 ### Requirement: A look at the page sees the last action's result
 
-After a click or a key, Bonker SHALL wait for a drawn frame before it answers the next question about the page.
+After a click, a key, a wheel or a resize, Bonker SHALL wait for a drawn frame before it answers the next question about the page.
 
 #### Scenario: Reading right after a click
 

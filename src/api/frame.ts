@@ -10,6 +10,10 @@ import type { Response } from './network.ts'
 export type WaitUntil = 'load' | 'domcontentloaded' | 'networkidle' | 'commit'
 export type NavigateOptions = { timeout?: number; waitUntil?: WaitUntil; referer?: string }
 
+/** Wraps the caller's function `f` for a call in the page. It is made outside the wrapper, so a name
+ *  it uses is the page's own and never one of ours. */
+const around = (fn: string, params: string, call: string) => `((f) => function(${params}) { return ${call} })(${fn})`
+
 /** One document's JavaScript world, with our in-page engine attached on first use. */
 export class World {
   private engine?: Promise<string>
@@ -139,17 +143,17 @@ export class Frame extends LocatorOwner {
     const handles = [...used, ...(before.handles ?? [])].map((handle) => ({ objectId: handle._objectId }))
     const text = typeof fn === 'string'
     if (asHandle) {
-      const declaration = text ? 'function(t, a, ...h) { return this.handleText(t, a, h) }' : `function(t, a, ...h) { return ${functionText(fn)}(this.parse(a, h)) }`
+      const declaration = text ? 'function(t, a, ...h) { return this.handleText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'f(this.parse(a, h))')
       return this._handle(await this._call(declaration, [{ value: text ? fn : null }, { value: packed }, ...handles], false, limit))
     }
     if (before.steps) {
       const body = functionText(fn as Function)
       const { value } = before.all
-        ? await this._call(`function(s, a, c, ...h) { return this.evaluateAll(s, ${body}, a, h, c) }`, [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
-        : await within(this._call(`function(s, a, c, t, ...h) { return this.evaluateOn(s, ${body}, a, h, t, c) }`, [{ value: before.steps }, { value: packed }, { value: count }, { value: limit.left() }, ...handles], true, limit), limit, () => 'hung', 1000)
+        ? await this._call(around(body, 's, a, c, ...h', 'this.evaluateAll(s, f, a, h, c)'), [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
+        : await within(this._call(around(body, 's, a, c, t, ...h', 'this.evaluateOn(s, f, a, h, t, c)'), [{ value: before.steps }, { value: packed }, { value: count }, { value: limit.left() }, ...handles], true, limit), limit, () => 'hung', 1000)
       return value.failed ? value : unwrap(value)
     }
-    const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : `function(t, a, ...h) { return this.evaluate(${functionText(fn)}, a, h) }`, [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)
+    const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'this.evaluate(f, a, h)'), [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)
     return unwrap(value)
   }
   /** @internal */ _handle(remote: Remote): JSHandle { return remote.subtype === 'node' ? new ElementHandle(this, remote) : new JSHandle(this, remote) }
@@ -253,11 +257,12 @@ export class Frame extends LocatorOwner {
     const limit = deadline(options.timeout, this._page._timeout())
     const used: JSHandle[] = []
     const packed = pack(arg, used, (value) => value instanceof JSHandle)
-    const body = typeof fn === 'string' ? `this.textFunction(${JSON.stringify(fn)})` : functionText(fn)
+    const call = 'this.waitForFunction(f, a, h, t, p)'
+    const declaration = typeof fn === 'string' ? `function(a, t, p, ...h) { const f = this.textFunction(${JSON.stringify(fn)}); return ${call} }` : around(functionText(fn), 'a, t, p, ...h', call)
     const late = `page.waitForFunction: Timeout ${limit.limit}ms exceeded.`
     for (;;) {
       try {
-        const remote = await within(this._call(`function(a, t, p, ...h) { return this.waitForFunction(${body}, a, h, t, p) }`, [{ value: packed }, { value: limit.left() }, { value: options.polling ?? 'raf' }, ...used.map((handle) => ({ objectId: handle._objectId }))], false, limit), limit, () => late, 1000)
+        const remote = await within(this._call(declaration, [{ value: packed }, { value: limit.left() }, { value: options.polling ?? 'raf' }, ...used.map((handle) => ({ objectId: handle._objectId }))], false, limit), limit, () => late, 1000)
         return this._handle(remote)
       } catch (error) {
         if (/__bonker_timeout__/.test((error as Error).message)) throw new TimeoutError(late)

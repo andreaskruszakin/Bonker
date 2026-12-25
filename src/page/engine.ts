@@ -410,7 +410,10 @@ class Engine {
     const listen = (event: Event) => {
       if (!event.isTrusted) return
       const at = 'touches' in event ? (event as TouchEvent).changedTouches[0] : (event as MouseEvent)
-      if (guard.hit === undefined && at) guard.hit = hits(element, deepest(at.clientX, at.clientY))
+      // What the event reached counts first. The page's own listeners run before this one, and one
+      // that draws something over the spot on the press would make the point look covered.
+      const reached = event.composedPath()[0]
+      if (guard.hit === undefined && at) guard.hit = reached instanceof Element && hits(element, reached) === true ? true : hits(element, deepest(at.clientX, at.clientY))
       if (typeof guard.hit === 'string') { event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation() }
     }
     for (const name of names) window.addEventListener(name, listen, { capture: true, passive: false })
@@ -435,7 +438,7 @@ class Engine {
       // The first answer waits for the frame's own painting, which a looping animation always has.
       await answer()
       const late = Math.max(await answer(), await answer(), await answer())
-      quiet = grew || late > 4 || gap > 100 ? 0 : quiet + 1
+      quiet = grew || late > 4 || gap > 40 ? 0 : quiet + 1
       grew = false
     }
     watch.disconnect()

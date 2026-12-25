@@ -2,15 +2,31 @@
   {
     "name": "A design system's own suite",
     "tests": 700,
-    "bonker": [355],
-    "playwright": [463, 520],
-    "note": "Its files import `@playwright/test`, and not one line changed."
+    "bonker": [
+      355,
+      387,
+      459
+    ],
+    "playwright": [
+      463,
+      520,
+      599
+    ],
+    "note": "Its files import `@playwright/test`, and not one line changed. Three runs each, all of them listed in `bench/suites.json`."
   },
   {
     "name": "Our parity file",
     "tests": 54,
-    "bonker": [7.2, 5.4, 7.7],
-    "playwright": [17.0, 13.7, 15.6],
+    "bonker": [
+      7.2,
+      5.4,
+      7.7
+    ],
+    "playwright": [
+      17.0,
+      13.7,
+      15.6
+    ],
     "note": "Two workers each. You can [run this one yourself](bench/README.md#real-test-suites)."
   }
 ]

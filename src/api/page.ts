@@ -472,13 +472,14 @@ export class Page extends LocatorOwner implements PageHost {
   // ---- setting it up
 
   viewportSize(): Size | null { return this._emulation.viewport }
-  async setViewportSize(viewport: Size) { this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']) }
+  async setViewportSize(viewport: Size) { this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']); this._stale = true }
   async emulateMedia(options: MediaOptions) {
     const next = { ...this._emulation }
     // null goes back to what the browser would do by itself.
     for (const key of ['media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast'] as const) if (options[key] !== undefined) (next as any)[key] = options[key] === null && key !== 'colorScheme' ? undefined : options[key]
     this._emulation = next
     await this.driver.emulate(next, ['media'])
+    this._stale = true
   }
   async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers: { ...this._context._emulation.headers, ...headers } }; await this.driver.emulate(this._emulation, ['headers']) }
   /** @internal */ async _setOffline(offline: boolean) { this._emulation = { ...this._emulation, offline }; await this.driver.emulate(this._emulation, ['offline']) }
