@@ -424,7 +424,11 @@ class Engine {
   }
   /** Resolves once the page has stopped building itself: two frames in a row in which nothing was
    *  added and the main thread answered at once. A framework that renders in slices keeps it busy
-   *  between frames without touching the page, which is what the second check is for. */
+   *  between frames without touching the page, which is what the second check is for. A page that
+   *  never stops gets half a second of drawing. A frame counts as 17 ms at most, however late it came:
+   *  a new page on a Mac can freeze for over a second and then carry on building. The frames it missed
+   *  then come all at once, so a quiet stretch also has to last 16 ms. A page that draws no frames is
+   *  asked every 100 ms instead. `most` is the end of it by the clock. */
   async calm(most: number) {
     const clock = real()
     const end = clock.now() + most
@@ -433,16 +437,19 @@ class Engine {
     watch.observe(document, { subtree: true, childList: true })
     const { port1, port2 } = new MessageChannel()
     const answer = () => new Promise<number>((resolve) => { const at = clock.now(); port1.onmessage = () => resolve(clock.now() - at); port2.postMessage(0) })
-    const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
-    for (let quiet = 0; quiet < 2 && clock.now() < end;) {
+    const next = () => new Promise<boolean>((resolve) => { clock.requestAnimationFrame(() => resolve(true)); clock.setTimeout(() => resolve(false), 100) })
+    let busy = clock.now()
+    for (let quiet = 0, spent = 0; (quiet < 2 || clock.now() - busy < 16) && spent < 500 && clock.now() < end;) {
       const from = clock.now()
-      await next()
+      const drew = await next()
       const gap = clock.now() - from
       // The first answer waits for the frame's own painting, which a looping animation always has.
       await answer()
       const late = Math.max(await answer(), await answer(), await answer())
       quiet = grew || late > 4 || gap > 40 ? 0 : quiet + 1
+      if (!quiet) busy = clock.now()
       grew = false
+      spent += Math.min(clock.now() - from, drew ? 17 : 100)
     }
     watch.disconnect()
     port1.close()

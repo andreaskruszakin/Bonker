@@ -48,6 +48,17 @@ test('a key press reaches a button that the page redraws while it starts', async
   await page.getByRole('button', { name: 'Open' }).press('Enter')
   await expect(page.locator('output')).toHaveText('opened')
 })
+test('a page that freezes half-way through building itself still gets the time it needs', async ({ page }) => {
+  await page.route('http://freezes.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<main></main><output></output><script>
+    const draw = () => { document.querySelector('main').innerHTML = '<button onclick="document.querySelector(\\'output\\').textContent = left < 0 ? \\'finished\\' : \\'too early\\'">Open</button>' }
+    draw(); let left = 24
+    const again = () => { if (left-- > 0) { if (left === 12) { const end = performance.now() + 700; while (performance.now() < end); } setTimeout(again, 8); draw() } }
+    addEventListener('load', () => setTimeout(again, 8))
+  </script>` }))
+  await page.goto('http://freezes.test/')
+  await page.getByRole('button', { name: 'Open' }).press('Enter')
+  await expect(page.locator('output')).toHaveText('finished')
+})
 test('a script in the page sees the page\'s own names, even one-letter ones', async ({ page }) => {
   await page.setContent('<p>hi</p><script>var a = 1, c = 2, f = 3, h = 4, p = 5, s = 6, t = 7, node = 8</script>')
   const names = () => { const w = [a, c, f, h, p, s, t, node]; return w.join() }
