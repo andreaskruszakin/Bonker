@@ -2,6 +2,7 @@
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { runTests, type Options } from './runner/run.ts'
+import { readTrace } from './trace/modes.ts'
 import type { Call } from './agent/session.ts'
 
 const entry = new URL('./shim.js', import.meta.url).href
@@ -17,7 +18,9 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --timeout <ms>                limit per test
   -x, --max-failures <n>        stop early (-x stops at the first)
   --last-failed                 only the tests that failed last time
-  --reporter <name>             list, line, dot, json, junit, github
+  --reporter <name>             list, line, dot, json, junit, github, html
+  --trace <mode>                record a trace: on, off, retain-on-failure, on-first-retry,
+                                on-all-retries, retain-on-first-failure
   -u, --update-snapshots        save new pictures
   --list                        print the tests, run nothing
   --shard <n/total>             one part of the suite
@@ -56,7 +59,8 @@ function parseTest(args: string[]): Options {
       case '--forbid-only': options.forbidOnly = true; break
       case '--pass-with-no-tests': options.passWithNoTests = true; break
       case '--no-deps': options.noDeps = true; break
-      case '--trace': case '--tsconfig': case '--ui-host': case '--ui-port': value(); break
+      case '--trace': options.trace = readTrace(value())?.mode ?? 'off'; break
+      case '--tsconfig': case '--ui-host': case '--ui-port': value(); break
       case '--debug': case '--ui': throw new Error(`${arg} is not available in Bonker. A failed test leaves error-context.md with the page, console and requests in it.`)
       default:
         if (arg.startsWith('-')) throw new Error(`unknown option '${arg}'\n\n${testHelp}`)
@@ -107,6 +111,7 @@ Every action answers with what changed, console errors and failed requests.
   bonker sessions                   what is open
 
   bonker test [files...]            run a project's tests, Playwright files included. bonker test --help
+  bonker trace <trace.zip>          what a recorded test did and where it failed, as text
   bonker mcp                        the same commands as MCP tools on stdio
   bonker doctor                     what is installed
 
@@ -184,6 +189,7 @@ async function main() {
   if (command === '--version' || command === '-v') { process.stdout.write(`${await version()}\n`); return 0 }
   if (command === 'mcp') { const { mcp } = await import('./agent/mcp.ts'); await mcp(await version()); return 0 }
   if (command === 'doctor') return doctor()
+  if (command === 'trace') { const { readableTrace } = await import('./trace/read.ts'); process.stdout.write(readableTrace(rest)); return 0 }
   return agent([command, ...rest])
 }
 process.stdout.on('error', () => process.exit(1))

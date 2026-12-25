@@ -10,6 +10,7 @@ import { Clock } from './clock.ts'
 import { initScript, Page } from './page.ts'
 import type { Browser } from './browser.ts'
 import { Video } from './video.ts'
+import { Tracing } from '../trace/tracing.ts'
 
 export type StorageState = { cookies: Cookie[]; origins: { origin: string; localStorage: { name: string; value: string }[] }[] }
 export type ContextOptions = {
@@ -59,10 +60,7 @@ export class BrowserContext implements ContextHost {
   /** Errors thrown inside route handlers. The runner turns them into test failures.
    * @internal */
   _reportError: (error: Error) => void = (error) => { queueMicrotask(() => { throw error }) }
-  readonly tracing = {
-    // Accepted so existing code runs. Bonker keeps its own record: see the failure report.
-    start: async (_options?: unknown) => {}, startChunk: async (_options?: unknown) => {}, stopChunk: async (_options?: unknown) => {}, stop: async (_options?: unknown) => {}, group: async (_name: string) => {}, groupEnd: async () => {},
-  }
+  readonly tracing = new Tracing(this)
 
   /** @internal */ constructor(private readonly _browser: Browser, readonly _driver: ContextDriver, readonly _options: ContextOptions) {
     this._emulation = BrowserContext.emulation(_options)

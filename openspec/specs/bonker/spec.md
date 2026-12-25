@@ -151,3 +151,50 @@ A command that acts SHALL answer with what changed on the page, console errors a
 
 - **WHEN** the encoder fails during a film
 - **THEN** the command fails with FFmpeg's message, and an older film at that path stays as it was
+
+### Requirement: Traces open in Playwright's viewer
+
+`bonker test` SHALL record a `trace.zip` in version 8 of Playwright's trace format when the `trace` option or `--trace` asks for one, SHALL attach it to the test under the name `trace`, and SHALL run no trace code when neither does.
+
+#### Scenario: A test that fails with traces kept on failure
+
+- **WHEN** the config has `trace: 'retain-on-failure'` and one test of two fails
+- **THEN** the failed test has `trace.zip` in its output folder and in its attachments, and the passed test has none
+
+#### Scenario: Opening the file in the viewer
+
+- **WHEN** someone runs `npx playwright show-trace trace.zip`
+- **THEN** the viewer lists the actions with their call logs and source lines, draws the page before and after each action, and shows the console, the requests with their bodies and the errors
+
+#### Scenario: A mode that does not exist
+
+- **WHEN** someone runs `bonker test --trace sometimes`
+- **THEN** the run stops with a message that lists the modes
+
+#### Scenario: A script that records its own trace
+
+- **WHEN** a script calls `context.tracing.start({ screenshots: true, snapshots: true })`, clicks, and calls `context.tracing.stop({ path })`
+- **THEN** the file at that path opens in the same viewer
+
+### Requirement: A trace reads as plain text
+
+`bonker trace <zip>` SHALL print a trace's actions, the step that failed, its console errors and its failed requests as plain text, in fewer than 60 lines.
+
+#### Scenario: A long test that failed
+
+- **WHEN** an agent runs `bonker trace trace.zip` on a test with 200 actions whose last one failed
+- **THEN** the output is under 60 lines, names the failed action with its source line and says how many actions it left out
+
+### Requirement: The HTML report is one folder
+
+With `reporter: 'html'` Bonker SHALL write `playwright-report/index.html` with the failed tests first, each with its error, its pictures and its trace, and SHALL copy every file the page links to into the same folder.
+
+#### Scenario: A run with a failure
+
+- **WHEN** one test of three fails and has a screenshot and a trace
+- **THEN** the page opens on that test with the message, the source lines, the picture and a link that downloads the trace
+
+#### Scenario: A folder of its own
+
+- **WHEN** the config has `['html', { outputFolder: 'report' }]`
+- **THEN** the page is at `report/index.html` beside the config file

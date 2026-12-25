@@ -20,7 +20,7 @@ export type FullConfig = {
   configFile?: string; rootDir: string; projects: FullProject[]; workers: number; reporter: [string, any?][]; webServers: WebServer[]; globalSetup: string[]; globalTeardown: string[]; globalTimeout: number; forbidOnly: boolean; fullyParallel: boolean
   maxFailures: number; quiet: boolean; updateSnapshots: string; shard: { current: number; total: number } | null; version: string
 }
-export type Overrides = { workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean }
+export type Overrides = { workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean; trace?: string }
 
 const list = <T>(value: T | T[] | undefined): T[] => (value === undefined || value === null ? [] : Array.isArray(value) ? value : [value])
 export function defineConfig(...configs: Config[]): Config {
@@ -48,7 +48,7 @@ export async function loadConfig(file: string | undefined, folder: string, overr
   const full = projects.map((project): FullProject => {
     const dir = at(project.testDir, root) ?? testDir
     return {
-      name: project.name ?? '', testDir: dir, testMatch: project.testMatch ?? raw.testMatch, testIgnore: project.testIgnore ?? raw.testIgnore, use: { ...raw.use, ...project.use, ...(overrides.headed && { headless: false }) }, timeout: overrides.timeout ?? project.timeout ?? raw.timeout ?? 30_000,
+      name: project.name ?? '', testDir: dir, testMatch: project.testMatch ?? raw.testMatch, testIgnore: project.testIgnore ?? raw.testIgnore, use: { ...raw.use, ...project.use, ...(overrides.headed && { headless: false }), ...(overrides.trace && { trace: overrides.trace }) }, timeout: overrides.timeout ?? project.timeout ?? raw.timeout ?? 30_000,
       retries: overrides.retries ?? project.retries ?? raw.retries ?? 0, repeatEach: overrides.repeatEach ?? project.repeatEach ?? raw.repeatEach ?? 1, outputDir: at(overrides.outputDir, folder) ?? at(project.outputDir, root) ?? outputDir, snapshotDir: at(project.snapshotDir, root) ?? at(raw.snapshotDir, root) ?? dir,
       snapshotPathTemplate: project.snapshotPathTemplate ?? raw.snapshotPathTemplate, dependencies: project.dependencies ?? [], teardown: project.teardown, grep: project.grep ?? raw.grep, grepInvert: project.grepInvert ?? raw.grepInvert, expect: { ...raw.expect, ...project.expect },
       fullyParallel: overrides.fullyParallel ?? project.fullyParallel ?? raw.fullyParallel, metadata: project.metadata, workers: project.workers,

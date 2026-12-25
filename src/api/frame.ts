@@ -75,6 +75,9 @@ export class Frame extends LocatorOwner {
     this.idleTimer = setTimeout(() => { this._events.add('networkidle'); this._changed() }, 500)
     this.idleTimer.unref()
   }
+  /** The document's world if it can be asked something right now, without waiting for one.
+   * @internal */
+  _live() { return this.world?.dead ? undefined : this.world }
   /** @internal */ _setWorld(world: World) { this.world?.destroy('Execution context was destroyed, most likely because of a navigation'); this.world = world; this._changed() }
   /** @internal */ _dropWorld(match: (world: World) => boolean, reason = 'Execution context was destroyed, most likely because of a navigation') { if (this.world && match(this.world)) { this.world.destroy(reason); this.world = undefined } }
   /** @internal */ _detach() {
