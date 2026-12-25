@@ -28,12 +28,12 @@ for (const how of ['Ctrl+C', 'killed'] as const) {
     const folder = info.outputPath('project')
     const port = await freePort()
     await mkdir(folder, { recursive: true })
-    // The server is a shell's child, as it is behind \`npm run dev\`.
-    await writeFile(join(folder, 'bonker.config.mjs'), `export default { reporter: 'line', use: { browserName: '${browserName}' }, webServer: { command: ${JSON.stringify(`"${process.execPath}" server.mjs && echo over`)}, port: ${port} } }`)
+    // The server is a shell's child, as it is behind `npm run dev`.
+    await writeFile(join(folder, 'bonker.config.mjs'), `export default { reporter: 'line', testMatch: '**/project/*.spec.mjs', use: { browserName: '${browserName}' }, webServer: { command: ${JSON.stringify(`"${process.execPath}" server.mjs && echo over`)}, port: ${port} } }`)
     await writeFile(join(folder, 'server.mjs'), `import { createServer } from 'node:http'\ncreateServer((_, response) => response.end('<h1>Up</h1>')).listen(${port}, '127.0.0.1')`)
     await writeFile(join(folder, 'waits.spec.mjs'), `import { writeFileSync } from 'node:fs'\nimport { test } from '@playwright/test'\ntest('waits', async ({ page }) => { test.setTimeout(0); await page.goto('http://127.0.0.1:${port}'); writeFileSync('ready', ''); await new Promise(() => {}) })`)
     let said = ''
-    const run = spawn(process.execPath, [cli, 'test'], { cwd: folder, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const run = spawn(process.execPath, [cli, 'test', 'project/waits'], { cwd: folder, detached: !windows, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     run.stdout.on('data', (data) => { said += data })
     run.stderr.on('data', (data) => { said += data })
     const ended = new Promise<number | null>((done) => run.once('exit', done))

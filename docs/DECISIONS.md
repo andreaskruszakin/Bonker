@@ -52,3 +52,16 @@ the files holds, because a suite may count on it.
 
 Bonker uses the Chromium and WebKit builds that `npx playwright install` puts on the machine. They are
 patched, tested builds, and most people who try Bonker already have them.
+
+## Nothing outlives the command that started it
+
+Agents get killed halfway, and a browser or a dev server left behind holds memory and a port until
+someone finds it. A program can clean up after Ctrl+C, but not after `kill -9`, so something else has to
+notice that it is gone.
+
+- On Linux and macOS a small shell reads from a pipe that only Bonker holds. When Bonker goes, the pipe
+  closes and the shell ends the web server's process group. A browser gets one only when it has said
+  nothing for a second: a running browser sees its own pipe close and leaves by itself.
+- Windows ends a direct child with its parent, but not that child's children, and `npm run dev` is always
+  a child of a shell. So there a second Node sits between Bonker and the web server.
+- `tests/api/stop.spec.ts` reads the system's own process list to check it, on all three systems.
