@@ -77,6 +77,11 @@ A command that acts SHALL answer with what changed on the page, console errors a
 - **WHEN** a click makes the page log an error
 - **THEN** the answer to that click has a line that starts with `!` and holds the error
 
+#### Scenario: A link that scrolls the page
+
+- **WHEN** a click makes the page scroll by more than half a window
+- **THEN** the answer waits for the scroll to end and says how far it went and which heading is on top
+
 ### Requirement: Checks have exit codes
 
 `bonker expect` SHALL wait up to 5 seconds, exit with 0 when the claim holds and with 1 when it does not.

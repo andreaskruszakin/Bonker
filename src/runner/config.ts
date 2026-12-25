@@ -61,7 +61,7 @@ export async function loadConfig(file: string | undefined, folder: string, overr
   return {
     configFile: file, rootDir: testDir, projects: full, workers: count(overrides.workers ?? raw.workers), reporter: reporter.length ? reporter : [[process.env.CI ? 'dot' : 'list']], webServers: list(raw.webServer).map((server) => ({ ...server, cwd: at(server.cwd, root) ?? root })),
     globalSetup: list(raw.globalSetup).map((path) => at(path, root)!), globalTeardown: list(raw.globalTeardown).map((path) => at(path, root)!), globalTimeout: raw.globalTimeout ?? 0, forbidOnly: overrides.forbidOnly ?? raw.forbidOnly ?? false, fullyParallel: overrides.fullyParallel ?? raw.fullyParallel ?? false,
-    maxFailures: overrides.maxFailures ?? raw.maxFailures ?? 0, quiet: overrides.quiet ?? raw.quiet ?? false, updateSnapshots: overrides.updateSnapshots ?? raw.updateSnapshots ?? (process.env.CI ? 'none' : 'missing'), shard, version: '0.2.0',
+    maxFailures: overrides.maxFailures ?? raw.maxFailures ?? 0, quiet: overrides.quiet ?? raw.quiet ?? false, updateSnapshots: overrides.updateSnapshots ?? raw.updateSnapshots ?? (process.env.CI ? 'none' : 'missing'), shard, version: '0.2.1',
   }
 }
 const reporterOptions = (raw: Config['reporter'], name: string) => { for (const entry of list(raw as any) as any[]) if (Array.isArray(entry) && entry[0] === name) return entry[1]; return readers[name]?.[1] }

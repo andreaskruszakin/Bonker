@@ -683,7 +683,8 @@ class Engine {
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {
     let before = ''
-    let quiet = 0
+    let since = 0
+    const clock = real()
     return this.settle(() => until(timeout, () => {
       const running = document.getAnimations().filter((animation) => animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime as number))
       if (running.length) return { wait: `${running.length} animation(s) still running` }
@@ -691,9 +692,30 @@ class Engine {
       const images = [...document.images].filter((image) => !image.complete && image.loading !== 'lazy' && isVisible(image))
       if (images.length) return { wait: `${images.length} image(s) loading` }
       const now = [...document.querySelectorAll('body *')].slice(0, 4000).map((element) => { const rect = element.getBoundingClientRect(); return `${rect.x | 0},${rect.y | 0},${rect.width | 0},${rect.height | 0}` }).join()
-      if (now !== before) { before = now; quiet = 0; return { wait: 'layout is moving' } }
-      return ++quiet >= 1 ? { done: true } : { wait: 'layout is moving' }
+      // A smooth scroll hardly moves in its first frames, so two frames alike don't mean it is over.
+      if (now !== before) { before = now; since = clock.now(); return { wait: 'layout is moving' } }
+      return clock.now() - since >= 100 ? { done: true } : { wait: 'layout is moving' }
     }))
+  }
+  /** Where the page is scrolled to, in the window or in the one large box that scrolls instead of it. */
+  private scroller() {
+    const root = document.scrollingElement ?? document.documentElement
+    if (root.scrollHeight > root.clientHeight + 1) return root
+    let best: Element = root
+    for (const element of document.querySelectorAll('body *')) if (element.clientHeight > innerHeight / 2 && element.scrollHeight > Math.max(element.clientHeight + 1, best === root ? 0 : best.scrollHeight) && /auto|scroll/.test(getComputedStyle(element).overflowY)) best = element
+    return best
+  }
+  /** Waits for a scroll that is under way, then says how far down the page is and which heading is on top. */
+  async view(from: number | undefined, most = 2000) {
+    const clock = real()
+    const box = this.scroller()
+    const end = clock.now() + most
+    for (let last = box.scrollTop, since = clock.now(); box.scrollTop !== from && clock.now() < end;) {
+      await new Promise((resolve) => clock.setTimeout(resolve, 16))
+      if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= 100) break
+    }
+    const heading = [...document.querySelectorAll('h1,h2,h3,h4,[role=heading]')].find((element) => { const { top, height } = element.getBoundingClientRect(); return height > 0 && top > -height / 2 && top < innerHeight && isVisible(element) })
+    return { top: Math.round(box.scrollTop), height: innerHeight, heading: heading && squash(textOf(heading).full).slice(0, 80) }
   }
   track = (steps: Step[], handles: Element[], options: any) => track(() => query(steps, document, handles), options)
   film = filmControl
