@@ -14,19 +14,6 @@ from PIL import Image, ImageChops
 
 def run(exe, config, root, cycles, reference, browser=None):
     width, height, scale = config["viewport"]
-    command = [
-        exe,
-        "session",
-        config["url"],
-        "--width",
-        str(width),
-        "--height",
-        str(height),
-        "--scale",
-        str(scale),
-    ]
-    if config.get("reduced_motion"):
-        command.append("--reduced-motion")
     if browser:
         options = {
             "viewport": config["viewport"],
@@ -39,6 +26,20 @@ def run(exe, config, root, cycles, reference, browser=None):
             config["url"],
             json.dumps(options),
         ]
+    else:
+        command = [
+            exe,
+            "session",
+            config["url"],
+            "--width",
+            str(width),
+            "--height",
+            str(height),
+            "--scale",
+            str(scale),
+        ]
+        if config.get("reduced_motion"):
+            command.append("--reduced-motion")
     launched = now()
     proc = subprocess.Popen(
         command, cwd=root, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
@@ -47,7 +48,10 @@ def run(exe, config, root, cycles, reference, browser=None):
     def ask(op=None, **params):
         if op:
             print(json.dumps({"op": op, **params}), file=proc.stdin, flush=True)
-        reply = json.loads(proc.stdout.readline())
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError(f"{browser or 'Cruncher'} stopped during {op or 'startup'}")
+        reply = json.loads(line)
         if "error" in reply:
             raise RuntimeError(reply["error"])
         return reply["result"]
@@ -84,6 +88,8 @@ def run(exe, config, root, cycles, reference, browser=None):
             proc.kill()
             proc.wait()
             raise
+    if proc.returncode != 0:
+        raise RuntimeError(f"{browser or 'Cruncher'} did not exit cleanly")
 
     changes = []
     for i, path in files:

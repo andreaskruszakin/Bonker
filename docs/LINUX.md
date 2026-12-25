@@ -8,11 +8,13 @@ A private documentation site has two pages that an agent can switch between. One
 
 We rotated four drivers through four rounds of eight switches each on the same Ubuntu 24.04 x86-64 host. All 128 steps reached the expected state. A theme dot changes colour every half second. Chromium draws it one device pixel lower than WebKit. We excluded the union of those two positions, a 14 × 15 rectangle, from repeat comparisons only. The capture itself still had to settle across the entire page. All other pixels matched each driver's first capture of the same step.
 
+![Elapsed time, CPU, memory and PNG size on the live app](../assets/switches.svg)
+
 | Driver | Ready | State only | With PNG | CPU for eight | Memory at end | Eight PNGs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Cruncher | 376 ms | 19 ms | 337 ms | 2.77 s | 463 MiB | 1.33 MB |
-| Tuned Chromium | 441 ms | 24 ms | 335 ms | 5.63 s | 447 MiB | 1.80 MB |
-| Chromium | 439 ms | 22 ms | 484 ms | 3.78 s | 398 MiB | 1.25 MB |
+| Tuned Chromium | 441 ms | 24 ms | 335 ms | 5.62 s | 447 MiB | 1.80 MB |
+| Chromium | 439 ms | 22 ms | 484 ms | 3.77 s | 398 MiB | 1.25 MB |
 | Playwright WebKit | 657 ms | 35 ms | 632 ms | 15.23 s | 625 MiB | 1.61 MB |
 
 The 2 ms gap against tuned Chromium is too small to call. Cruncher used about half as much CPU. Default Chromium used the least memory and wrote the smallest files. Earlier runs of Cruncher took longer, particularly when the theme indicator changed mid-capture.
