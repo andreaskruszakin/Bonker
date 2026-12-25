@@ -123,6 +123,20 @@ The driver SHALL wait for a document navigation that WebKit starts during a clic
 - **WHEN** an MCP client sends an empty list, more than 32 checks or an invalid condition
 - **THEN** the server rejects the request before opening the app
 
+### Requirement: A checked screenshot must still describe the expected state
+
+`capture` with `checks` MUST wait for the same joint conditions as `wait_all`, then recheck them after readiness, on each verification tick and immediately after the final export. A failed recheck MUST reject the image without retrying the assertion against a later state. Instant mode MUST reject checks.
+
+#### Scenario: The payment changes during motion
+
+- **WHEN** a receipt says Paid at the initial check and Cancelled by the end of the transition
+- **THEN** the flow stops and the previous receipt file stays intact
+
+#### Scenario: A check outside the crop no longer holds
+
+- **WHEN** an agent requests an image of a button and its required count is missing elsewhere on the page
+- **THEN** MCP returns an error without an image and the agent can retry after the count changes
+
 ### Requirement: Tests stop on a failed step
 
 A test SHALL identify the first failed step and stop before later actions.

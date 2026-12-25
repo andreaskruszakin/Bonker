@@ -49,8 +49,8 @@ TOOLS = {
         ["checks"],
     ),
     "capture": (
-        "Return one settled PNG, optionally cropped to a CSS selector.",
-        {"region": "CSS selector", "instant": INSTANT},
+        "Return a PNG. Optional checks must hold as the image settles. Omit instant with checks.",
+        {"region": "CSS selector", "instant": INSTANT, "checks": CHECKS},
         [],
     ),
     "changes": (
@@ -95,16 +95,17 @@ def catalog():
 
 def validate(name, args):
     _, props, required = TOOLS[name]
-    if name == "wait_all" and isinstance(args, dict) and args.keys() == {"checks"}:
-        validate_checks(args["checks"])
-        return
     if (
         not isinstance(args, dict)
         or set(args) - props.keys()
         or set(required) - args.keys()
-        or not all(isinstance(v, bool if k in FLAGS else str) for k, v in args.items())
+        or not all(
+            isinstance(v, bool if k in FLAGS else str) for k, v in args.items() if k != "checks"
+        )
     ):
         raise ValueError(f"Invalid arguments for {name}. Check tools/list.")
+    if "checks" in args:
+        validate_checks(args["checks"], instant=args.get("instant", False))
     if name == "capture" and args.get("instant") and args.get("region"):
         raise ValueError("Instant capture requires the full viewport.")
 

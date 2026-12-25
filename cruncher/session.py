@@ -17,7 +17,9 @@ class CrunchError(RuntimeError):
 MAX_CHECKS = 32
 
 
-def validate_checks(checks):
+def validate_checks(checks, *, instant=False):
+    if instant:
+        raise ValueError("Checked captures require settled pixels. Omit instant.")
     if not isinstance(checks, list) or not 1 <= len(checks) <= MAX_CHECKS:
         raise ValueError(f"Expected 1 to {MAX_CHECKS} checks.")
     for index, check in enumerate(checks, 1):
@@ -150,8 +152,8 @@ class Session:
     def request(self, op, **args):
         if self.sock.fileno() < 0:
             raise CrunchError("Session closed.")
-        if op == "wait_all":
-            validate_checks(args.get("checks"))
+        if op == "wait_all" or (op in ("capture", "png") and "checks" in args):
+            validate_checks(args.get("checks"), instant=args.get("instant", False))
         message = json.dumps([op, args], allow_nan=False)
         self.sock.sendall(message.encode() + b"\n")
         return self._receive()
@@ -175,9 +177,13 @@ class Session:
         """Require every selector and text check to match in one document sample."""
         return self.request("wait_all", checks=checks)
 
-    def capture(self, path, *, region=None, instant=False):
+    def capture(self, path, *, region=None, instant=False, checks=None):
         return self.request(
-            "capture", path=str(Path(path).absolute()), region=region, instant=instant
+            "capture",
+            path=str(Path(path).absolute()),
+            region=region,
+            instant=instant,
+            **({"checks": checks} if checks is not None else {}),
         )
 
     def changes(self, *, reset=False, instant=False):

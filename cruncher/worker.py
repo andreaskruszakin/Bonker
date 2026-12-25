@@ -42,8 +42,8 @@ class Browser:
             )
         return json.loads(result)
 
-    def region(self, selector, *, ready=False):
-        x, y, w, h = self.js("ready" if ready else "measure", region=selector)
+    def region(self, selector, *, ready=False, checks=None):
+        x, y, w, h = self.js("ready" if ready else "measure", region=selector, checks=checks)
         bounds = (
             max(0, math.floor(x * self.scale)),
             max(0, math.floor(y * self.scale)),
@@ -78,14 +78,14 @@ class Browser:
 
         return self.view.snapshot(encode=crop)
 
-    def image(self, selector, instant):
+    def image(self, selector, instant, *, checks=None):
         if instant:
             if selector:
                 raise ValueError("Instant capture requires the full viewport.")
             return self.view.snapshot(previous=self.previous, retain=True), (0, 0, *self.size)
 
         deadline = time.monotonic() + self.timeout
-        box = self.region(selector, ready=True)
+        box = self.region(selector, ready=True, checks=checks)
         view = self.view
         last = self.sample(box, None if selector else self.previous)
         initial = view.presentations
@@ -93,8 +93,8 @@ class Browser:
         stable = 0
         while time.monotonic() < deadline:
             ticks += 1
-            if selector:
-                next_box = self.region(selector)
+            if selector or checks:
+                next_box = self.region(selector, checks=checks)
                 if next_box != box:
                     box = next_box
                     stable = 0
@@ -190,13 +190,17 @@ class Browser:
             return result
         if op in ("capture", "png"):
             selector, instant = args.get("region"), args.get("instant", False)
+            checks = args.get("checks")
             if type(instant) is not bool:
                 raise ValueError("instant must be a boolean.")
             if instant and not selector:
                 box = (0, 0, *self.size)
                 data = self.view.snapshot(encode=lambda raw: png.encode(raw, self.size, box))
             else:
-                pixels, box = self.image(selector, instant)
+                pixels, box = self.image(selector, instant, checks=checks)
+                if checks:
+                    # Never wait for a later recovery to validate an older image.
+                    self.js("verifyCapture", checks=checks)
                 size = box[2] - box[0], box[3] - box[1]
                 data = png.encode(pixels, size, (0, 0, *size), allow_flat=size == self.size)
             if op == "capture":

@@ -27,6 +27,30 @@ class BrowserTests(unittest.TestCase):
         source.write_text("<!doctype html><meta charset=utf-8><style>body{margin:0}</style>" + body)
         self.page.open(source)
 
+    def test_checked_capture_preserves_the_last_file_when_payment_changes(self):
+        self.html("""<main>Waiting</main>
+        <button onclick="pay()">Pay</button>
+        <script>
+          function pay() {
+            const receipt = document.querySelector("main")
+            receipt.textContent = "Paid"
+            const move = receipt.animate([{transform:"translateY(2px)"}, {transform:"none"}], 250)
+            move.onfinish = () => { receipt.textContent = "Cancelled" }
+          }
+        </script>""")
+        path = self.root / "payment.png"
+        self.page.capture(path)
+        before = path.read_bytes()
+        self.page.click("button")
+        checks = [{"selector": "main", "text": "Paid", "exact": True}]
+        with self.assertRaisesRegex(CrunchError, "Check 1") as error:
+            self.page.capture(path, checks=checks)
+        self.assertNotIn("Paid", str(error.exception))
+        self.assertEqual(path.read_bytes(), before)
+        checks[0]["text"] = "Cancelled"
+        self.page.capture(path, checks=checks)
+        self.assertNotEqual(path.read_bytes(), before)
+
     def test_checks_must_match_in_the_same_page_state(self):
         source = self.root / "alternating.html"
         source.write_text("""<h1>Paid</h1><p>Pending</p>

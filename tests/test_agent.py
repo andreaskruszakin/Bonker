@@ -56,6 +56,7 @@ class AgentTests(unittest.TestCase):
         self.assertIn("result", self.tool("park"))
         self.assertIn("error", self.tool("reopen", source="examples/checkout.html"))
         self.assertIn("error", self.tool("capture", instant=True, region="#next"))
+        self.assertIn("error", self.tool("capture", instant=True, checks=[{"selector": "main"}]))
         self.assertIn("error", self.tool("fill", target="#next"))
         for checks in (
             [],
@@ -66,7 +67,19 @@ class AgentTests(unittest.TestCase):
             [{"selector": "p"}] * 33,
         ):
             self.assertIn("error", self.tool("wait_all", checks=checks))
+            self.assertIn("error", self.tool("capture", checks=checks))
         self.assertTrue(self.tool("inspect")["result"]["isError"])
+
+    def test_capture_does_not_send_a_crop_when_the_page_check_fails(self):
+        self.start("examples/counter.html")
+        checks = [{"selector": "#value", "text": "1", "exact": True}]
+        failed = self.tool("capture", region="#next", checks=checks)["result"]
+        self.assertTrue(failed["isError"])
+        self.assertEqual([item["type"] for item in failed["content"]], ["text"])
+        self.tool("click", target="#next")
+        (image,) = self.tool("capture", region="#next", checks=checks)["result"]["content"]
+        self.assertEqual(image["type"], "image")
+        self.assertEqual(image, self.tool("capture", region="#next")["result"]["content"][0])
 
     def test_wait_all_checks_the_whole_number(self):
         self.start("examples/counter.html")
