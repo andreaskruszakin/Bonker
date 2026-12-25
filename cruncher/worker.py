@@ -56,21 +56,12 @@ class Browser:
                 raise ValueError("Instant capture requires the full viewport.")
             return self.view.snapshot(), (0, 0, *self.size)
 
-        self.view.track(True)
-        try:
-            return self.settled(selector)
-        finally:
-            self.view.track(False)
-
-    def settled(self, selector):
-        # A heading often paints before its page. Drain pending draws and
-        # compare only the requested rectangle, so unrelated motion can run.
         deadline = time.monotonic() + self.timeout
         box = self.region(selector, ready=True)
         view = self.view
-        # An idle page may never submit a buffer after tracking starts.
-        # Two missing buffers tell us nothing about the pixels.
-        last = view.frame() or view.snapshot()
+        last = view.snapshot()
+        initial = view.presentations
+        first_tick = True
         stable = 0
         while time.monotonic() < deadline:
             if selector:
@@ -78,12 +69,20 @@ class Browser:
                 if next_box != box:
                     box = next_box
                     stable = 0
-                    last = view.frame() or view.snapshot()
+                    last = view.snapshot()
+                    first_tick = False
+                    initial = None
                     continue
             else:
                 view.evaluate(TICK)
-            presented = view.frame()
-            current = presented or view.snapshot()
+            # A presentation can arrive a tick late. Only a completely quiet
+            # interval may skip the middle export. After motion starts, check
+            # every tick so an alternating pair cannot look stationary.
+            if first_tick:
+                first_tick = False
+                if initial == view.presentations:
+                    continue
+            current = view.snapshot()
             same = current == last
             if selector and not same:
                 stride = self.size[0] * 4
@@ -96,10 +95,9 @@ class Browser:
                 )
             stable = stable + 1 if same else 0
             last = current
-            if stable >= 2:
-                # The first presented buffer can still be blank on a slow
-                # renderer. A fresh snapshot is authoritative for a still.
-                return (view.snapshot() if presented else current), box
+            if stable >= 2 or (same and initial == view.presentations):
+                return current, box
+            initial = None
         raise TimeoutError("Pixels kept changing. Choose a stable region.")
 
     def handle(self, op, args, progress):

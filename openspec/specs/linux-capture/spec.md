@@ -46,6 +46,21 @@ A test SHALL identify the first failed step and stop before later actions.
 
 Settled capture MUST sample the visible crop in device pixels after finite motion, including movement by a parent.
 
+#### Scenario: The export changes after the display stops painting
+
+- **WHEN** a later snapshot differs from the earlier one inside the requested area
+- **THEN** capture waits for matching exported pixels across two animation ticks and returns the checked image
+
+#### Scenario: A page alternates between two colours
+
+- **WHEN** the background flips every frame and returns to its first colour every second frame
+- **THEN** a settled capture fails by the deadline
+
+#### Scenario: A page draws only a background
+
+- **WHEN** the viewport has a solid colour and no elements take up height
+- **THEN** a full capture shows the painted background at the requested resolution
+
 #### Scenario: A panel slides 300 CSS pixels
 
 - **WHEN** the agent captures a 50 by 50 square in the panel at scale two

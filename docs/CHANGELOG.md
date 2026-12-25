@@ -2,6 +2,8 @@
 
 ## 25-12-2026
 
+- `Browser.image` now compares the snapshot pixels it returns. `View.presentations` counts draws without copying display buffers. `page.js` drops one redundant tick. The tests cover a late export, a quiet page, a two-frame loop and a background without any content.
+- `bench/compare.py` checks the whole counter sequence against the baseline and records CPU and memory for default capture. The Ubuntu performance job in `.github/workflows/linux.yml` compares the installed alpha and browser drivers on one runner.
 - `Session` starts its worker from the client's package root. Running in a checkout with its own `cruncher.py` can no longer mask the installed encoder.
 - `bench/encoder.py` compares CPU and PNG size on the same saved frames. `bench/report.py` draws `assets/encoder.svg` from those measurements.
 - `.github/workflows/linux.yml` builds and tests the installed package on Ubuntu 24.04 and Debian 12 so local modules cannot hide missing wheel files.

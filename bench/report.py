@@ -1,4 +1,4 @@
-"""Draw the README chart directly from the three benchmark logs."""
+"""Draw the README charts from the checked-in Linux benchmark logs."""
 
 import json
 from pathlib import Path
@@ -10,7 +10,7 @@ def rows(name):
 
 
 def draw():
-    browsers, patches, clips = rows("results"), rows("patches"), rows("film")
+    browsers, patches, clips = rows("runtime"), rows("patches"), rows("film")
     engines = {
         "scene": "Dormer Scene",
         "cruncher": "Cruncher",
@@ -21,10 +21,10 @@ def draw():
     groups = {name: [r for r in browsers if r["engine"] == name] for name in engines}
     parts = [
         (
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 710" role="img" '
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 966" role="img" '
             'aria-label="Linux benchmark medians. Shorter bars are better.">'
         ),
-        '<rect width="800" height="710" fill="#fafafa" rx="18"/>',
+        '<rect width="800" height="966" fill="#fafafa" rx="18"/>',
         '<g font-family="Inter,system-ui,sans-serif" font-size="18" fill="#222">',
     ]
 
@@ -60,8 +60,25 @@ def draw():
         ],
         "ms",
     )
+
+    def cost(runs, metric):
+        values = [r[metric] for r in runs]
+        return median(median(v) if isinstance(v, list) else v for v in values)
+
+    original = [r for r in browsers if r["engine"] == "baseline"]
+    for y, metric, title in [
+        (478, "settled_ms", "Settled dashboard PNG, elapsed time"),
+        (606, "settled_cpu_ms", "Settled dashboard PNG, CPU time"),
+    ]:
+        before, after = cost(original, metric), cost(groups["cruncher"], metric)
+        group(
+            y,
+            f"{title} ({after / before - 1:+.0%})",
+            [("Original alpha", before), ("Cruncher", after)],
+            "ms",
+        )
     group(
-        478,
+        734,
         "PNG data for ten counter images",
         [
             (label, median(r[k]["png_bytes"] for r in patches) / 1000)
@@ -70,7 +87,7 @@ def draw():
         "kB",
     )
     group(
-        606,
+        862,
         "48 frames to FFmpeg at 1920 × 1080",
         [
             (label, median(r["elapsed_ms"] for r in clips if r["path"] == k))
