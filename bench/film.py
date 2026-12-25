@@ -1,7 +1,8 @@
-"""Measure both paths through the same page, renderer and FFmpeg build."""
+"""Compare PNG, raw pipe and local stream with identical WebKit and x264 settings."""
 
 import hashlib
 import json
+import os
 import resource
 import subprocess as sp
 import sys
@@ -9,24 +10,29 @@ import tempfile
 import time
 from pathlib import Path
 
+from compare import usage
+
 from cruncher import png
 from cruncher.session import environment
 
-WIDTH, HEIGHT = 1920, 1080
-FRAMES, FPS = 48, 6
+SCALE = int(os.getenv("FILM_SCALE", "1"))
+WIDTH, HEIGHT = 1920 * SCALE, 1080 * SCALE
+FRAMES, FPS = int(os.getenv("FILM_FRAMES", "48")), int(os.getenv("FILM_FPS", "6"))
 
 
-def pipe_png(view, output):
+def pipe_frames(view, output, kind, progress):
+    source = (
+        ["-f", "image2pipe", "-c:v", "png"]
+        if kind == "png"
+        else ["-f", "rawvideo", "-pixel_format", "bgra", "-video_size", f"{WIDTH}x{HEIGHT}"]
+    )
     args = [
         "ffmpeg",
         "-v",
         "error",
         "-nostdin",
         "-y",
-        "-f",
-        "image2pipe",
-        "-c:v",
-        "png",
+        *source,
         "-framerate",
         str(FPS),
         "-i",
@@ -61,8 +67,12 @@ def pipe_png(view, output):
             view.evaluate(
                 f"await window.render({index}/{FPS}); await document.fonts.ready; return 'ok'"
             )
-            pixels = view.snapshot()
-            encoder.stdin.write(png.encode(pixels, (WIDTH, HEIGHT), (0, 0, WIDTH, HEIGHT)))
+            if kind == "png":
+                pixels = view.snapshot()
+                encoder.stdin.write(png.encode(pixels, (WIDTH, HEIGHT), (0, 0, WIDTH, HEIGHT)))
+            else:
+                view.snapshot(write=encoder.stdin.write)
+            progress(index + 1)
         encoder.stdin.close()
         if encoder.wait(timeout=30):
             raise RuntimeError("FFmpeg failed")
@@ -72,15 +82,22 @@ def run(kind, output):
     from cruncher.media import record
     from cruncher.wpe import View
 
-    view = View(WIDTH, HEIGHT, 1, 10)
+    view = View(1920, 1080, SCALE, 10)
+
+    def progress(frame):
+        if frame == 1 or frame % 16 == 0 or frame == FRAMES:
+            print("sample", flush=True)
+
     try:
         view.open(Path("film/index.html").resolve().as_uri())
+        start_cpu = usage(os.getpid()) + cpu()
         start = time.perf_counter()
-        if kind == "png":
-            pipe_png(view, output)
+        if kind == "socket":
+            record(view, (WIDTH, HEIGHT), output, FRAMES, FPS, 14, progress)
         else:
-            record(view, (WIDTH, HEIGHT), output, FRAMES, FPS, 14, lambda _: None)
-        print((time.perf_counter() - start) * 1000)
+            pipe_frames(view, output, kind, progress)
+        elapsed = (time.perf_counter() - start) * 1000
+        print(json.dumps([elapsed, usage(os.getpid()) + cpu() - start_cpu]))
     finally:
         view.close()
 
@@ -92,9 +109,18 @@ def cpu():
 
 def measure(kind, trial, folder):
     path = Path(folder) / f"{kind}.mp4"
-    start = cpu()
-    elapsed = float(sp.check_output([sys.executable, __file__, kind, path], env=environment()))
-    cost = cpu() - start
+    command = [sys.executable, __file__, kind, path]
+    samples = []
+    result = None
+    with sp.Popen(command, env=environment(), stdout=sp.PIPE, text=True) as job:
+        for line in job.stdout:
+            if line.strip() == "sample":
+                samples.append(usage(job.pid, memory=True))
+            else:
+                result = json.loads(line)
+        if job.wait() or result is None:
+            raise RuntimeError(f"Failed to render {kind}")
+    elapsed, cost = result
     result = sp.check_output(["ffmpeg", "-v", "error", "-i", path, "-f", "framehash", "-"])
     hashes = [line.split()[-1] for line in result.splitlines() if not line.startswith(b"#")]
     if len(hashes) != FRAMES:
@@ -102,6 +128,10 @@ def measure(kind, trial, folder):
     return {
         "trial": trial,
         "path": kind,
+        "width": WIDTH,
+        "height": HEIGHT,
+        "fps": FPS,
+        "sampled_max_pss_mib": max(samples),
         "elapsed_ms": round(elapsed, 2),
         "cpu_ms": round(cost, 2),
         "bytes": path.stat().st_size,
@@ -112,16 +142,26 @@ def measure(kind, trial, folder):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
+    if len(sys.argv) == 3 and sys.argv[1] in ("png", "raw", "socket"):
         run(sys.argv[1], sys.argv[2])
     else:
+        modes = os.getenv("FILM_PATHS", "png,raw,socket").split(",")
+        if (
+            len(set(modes)) != len(modes)
+            or len(modes) < 2
+            or not set(modes) <= {"png", "raw", "socket"}
+            or SCALE not in (1, 2)
+            or not 1 <= FRAMES <= 216000
+            or not 1 <= FPS <= 120
+        ):
+            raise SystemExit("Choose valid film settings and at least two different paths.")
         with tempfile.TemporaryDirectory() as folder:
+            digest = None
             for index in range(int(sys.argv[1]) if len(sys.argv) > 1 else 6):
-                pair = [
-                    measure(kind, index, folder)
-                    for kind in (["png", "raw"] if index % 2 else ["raw", "png"])
-                ]
-                for result in pair:
+                offset = index % len(modes)
+                for kind in modes[offset:] + modes[:offset]:
+                    result = measure(kind, index, folder)
                     print(json.dumps(result), flush=True)
-                if pair[0]["decoded_sha256"] != pair[1]["decoded_sha256"]:
-                    raise ValueError("Decoded frames differ")
+                    digest = digest or result["decoded_sha256"]
+                    if digest != result["decoded_sha256"]:
+                        raise ValueError("Decoded frames differ")

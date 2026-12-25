@@ -134,3 +134,22 @@ Recording SHALL await each frame at its index divided by the requested rate and 
 
 - **WHEN** the page throws during recording
 - **THEN** an existing movie at the destination stays intact
+
+### Requirement: A stalled encoder cannot hold a recording open
+
+Recording MUST bound each frame write and the final encoder wait using the session timeout. A failed recording MUST stop its encoder and discard its temporary output.
+
+#### Scenario: An encoder never reads its input
+
+- **WHEN** the input buffer fills and the write deadline expires
+- **THEN** the agent sees that the encoder stopped reading and the encoder process has exited
+
+#### Scenario: An encoder stalls after the last frame
+
+- **WHEN** the encoder misses its exit deadline
+- **THEN** the operation reports a finish timeout and reaps the child
+
+#### Scenario: An encoder exits early or returns no movie
+
+- **WHEN** FFmpeg stops while the worker is sending frames or exits successfully with an empty output
+- **THEN** the old movie remains intact and the session can still inspect the page

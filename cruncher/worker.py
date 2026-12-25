@@ -158,7 +158,9 @@ class Browser:
             self.parked = True
             return {"parked": True}
         if op == "record":
-            return media.record(self.view, self.size, progress=progress, **args)
+            return media.record(
+                self.view, self.size, progress=progress, timeout=self.timeout, **args
+            )
         raise ValueError(f"Unknown operation {op}")
 
 

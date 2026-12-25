@@ -84,7 +84,20 @@ The [patch runs](patches.jsonl) return images through the same Python session in
 
 This counter changes only a small area. A full-page transition may save nothing. If you only need the final state, skip the intermediate images entirely.
 
-## Film
+## Production film
+
+Render the full eight-second scene once per transport at each resolution:
+
+```sh
+FILM_SCALE=1 FILM_FPS=60 FILM_FRAMES=480 python bench/film.py 1 > out/film-1080p60.jsonl
+FILM_SCALE=2 FILM_FPS=60 FILM_FRAMES=480 python bench/film.py 1 > out/film-2160p60.jsonl
+```
+
+The three inputs are lossless PNG on a pipe, raw BGRA on a pipe and raw BGRA over a local Unix stream. The scene and x264 options stay the same. For a longer comparison use `3` instead of `1` to rotate the starting path. `FILM_PATHS=raw,socket` isolates the transport change.
+
+Elapsed time starts after loading the page and ends when FFmpeg exits. CPU includes the worker, live WebKit processes and the finished encoder. A separate process samples proportional memory at the first frame, every 16 frames and the last frame. The highest sample can miss a short spike. Each output is decoded after timing. The script rejects a missing frame or a different sequence of frame hashes.
+
+## Original film experiment
 
 The [film runs](film.jsonl) sample the eight-second launch animation at 6 fps for 48 distinct frames at 1920 × 1080. Five pairs alternate PNG and raw input to the same FFmpeg build, x264 High, four threads, veryfast, CRF 14. Both paths use a pipe. The timer runs from the first render call through encoder exit. The raw path took 1.27 s against 2.09 s for PNG. Child CPU time including process startup was 1.73 s against 3.12 s.
 

@@ -1,13 +1,16 @@
 import json
+import os
 import subprocess as sp
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image
 
 from cruncher import CrunchError, Session
-from cruncher.media import compare
+from cruncher.media import compare, encoder_input
 
 
 class MediaTests(unittest.TestCase):
@@ -65,6 +68,46 @@ class MediaTests(unittest.TestCase):
             with self.assertRaises(CrunchError):
                 session.record(dest, frames=3)
         self.assertEqual(dest.read_text(), "original")
+        self.assertEqual(list(self.folder.glob("*.mp4")), [dest])
+
+    def test_stalled_encoder_is_reaped_on_write_and_finish(self):
+        command = [sys.executable, "-c", "import signal; signal.pause()"]
+        launch = sp.Popen
+        children = []
+
+        def start(*args, **kwargs):
+            child = launch(*args, **kwargs)
+            children.append(child)
+            return child
+
+        for payload, message in [(bytes(8 * 1024 * 1024), "stopped reading"), (b"", "finish")]:
+            with self.subTest(bytes=len(payload)), patch.object(sp, "Popen", start):
+                with (
+                    self.assertRaisesRegex(CrunchError, message),
+                    encoder_input(command, timeout=0.25) as send,
+                ):
+                    send(payload)
+                child = children.pop()
+                self.assertIsNotNone(child.returncode)
+                with self.assertRaises(ChildProcessError):
+                    os.waitpid(child.pid, os.WNOHANG)
+
+    def test_encoder_exit_does_not_publish_a_partial_movie(self):
+        executable = self.folder / "ffmpeg"
+        dest = self.folder / "old.mp4"
+        dest.write_bytes(b"previous")
+        with (
+            patch.dict(os.environ, PATH=f"{self.folder}:{os.environ['PATH']}"),
+            Session(640, 360) as session,
+        ):
+            session.open("examples/counter.html")
+            for command in ("exit 1", "cat >/dev/null"):
+                executable.write_text(f"#!/bin/sh\n{command}\n")
+                executable.chmod(0o755)
+                with self.subTest(command=command), self.assertRaises(CrunchError):
+                    session.record(dest, frames=4)
+            self.assertEqual(session.inspect()["title"], "Counter")
+        self.assertEqual(dest.read_bytes(), b"previous")
         self.assertEqual(list(self.folder.glob("*.mp4")), [dest])
 
     def test_change_at_single_pixel(self):

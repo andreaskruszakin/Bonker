@@ -1,6 +1,7 @@
 """Write completed files atomically. Never stage PNGs on the film path."""
 
 import os
+import socket
 import subprocess
 import tempfile
 from contextlib import contextmanager
@@ -55,7 +56,36 @@ def compare(before, after, path):
         return {"changed": changed, "pixels": mask.width * mask.height, "bounds": mask.getbbox()}
 
 
-def record(view, size, path, frames, fps, crf, progress):
+@contextmanager
+def encoder_input(command, timeout):
+    """Keep each borrowed WebKit frame alive until the kernel accepts every byte."""
+    writer, reader = socket.socketpair()
+    with writer, reader:
+        writer.settimeout(timeout)
+
+        def send(pixels):
+            try:
+                writer.sendall(pixels)
+            except TimeoutError as exc:
+                raise CrunchError("FFmpeg stopped reading frames.") from exc
+            except (BrokenPipeError, ConnectionResetError) as exc:
+                raise CrunchError("FFmpeg closed the stream before the last frame.") from exc
+
+        with subprocess.Popen(command, stdin=reader) as encoder:
+            reader.close()
+            try:
+                yield send
+                writer.close()
+                if encoder.wait(timeout=timeout):
+                    raise CrunchError("FFmpeg could not finish the movie.")
+            except subprocess.TimeoutExpired as exc:
+                raise CrunchError("FFmpeg took too long to finish the movie.") from exc
+            finally:
+                if encoder.poll() is None:
+                    encoder.kill()
+
+
+def record(view, size, path, frames, fps, crf, progress, timeout=10):
     if any(type(n) is not int for n in (frames, fps, crf)):
         raise ValueError("Frames, fps and crf must be integers.")
     if not 1 <= frames <= 216000 or not 1 <= fps <= 120 or not 1 <= crf <= 30:
@@ -108,21 +138,16 @@ def record(view, size, path, frames, fps, crf, progress):
             "+faststart",
             str(tmp),
         ]
-        with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
-            try:
-                for index in range(frames):
-                    view.evaluate(
-                        f"await window.render({index}/{fps}); await document.fonts.ready; return 'ok'"
-                    )
-                    view.snapshot(write=encoder.stdin.write)
-                    progress(index + 1)
-                encoder.stdin.close()
-                if encoder.wait(timeout=30):
-                    raise CrunchError("FFmpeg could not finish the movie.")
-            except BaseException:
-                if encoder.poll() is None:
-                    encoder.terminate()
-                raise
+        with encoder_input(command, timeout) as send:
+            for index in range(frames):
+                view.evaluate(
+                    f"await window.render({index}/{fps}); await document.fonts.ready; return 'ok'"
+                )
+                view.snapshot(write=send)
+                progress(index + 1)
+        length = tmp.stat().st_size
+        if not length:
+            raise CrunchError("FFmpeg produced an empty movie.")
     return {
         "path": path,
         "frames": frames,
@@ -131,5 +156,5 @@ def record(view, size, path, frames, fps, crf, progress):
         "height": h,
         "seconds": frames / fps,
         "elapsed": round(monotonic() - start, 3),
-        "bytes": Path(path).stat().st_size,
+        "bytes": length,
     }
