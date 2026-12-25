@@ -31,14 +31,26 @@ def cpu():
 
 def trial(exe, root, case, source):
     other = source if case == "same" else root / ("all.png" if case == "all" else "one.png")
-    command = ["/usr/bin/time", "-q", "-f", "%M", "-o", "rss", exe, "compare", source, other, "--check"]
+    command = [
+        "/usr/bin/time",
+        "-q",
+        "-f",
+        "%M",
+        "-o",
+        "rss",
+        exe,
+        "compare",
+        source,
+        other,
+        "--check",
+    ]
     pair = root / "pair.png"
     if case == "pair":
         pair.unlink(missing_ok=True)
         command.extend(["-o", pair])
     start_cpu = cpu()
     start = perf_counter()
-    result = subprocess.run(command, cwd=root, stdout=subprocess.PIPE)
+    result = subprocess.run(command, cwd=root, stdout=subprocess.PIPE, check=False)
     elapsed = perf_counter() - start
     cost = cpu() - start_cpu
     changed, bounds = {
@@ -62,7 +74,9 @@ def trial(exe, root, case, source):
                     half = image.crop((x, 0, x + 3840, 2160))
                     if half.tobytes() != frame.convert("RGBA").tobytes():
                         raise ValueError("Pair changed the source pixels")
-        stats.update(bytes=pair.stat().st_size, sha256=hashlib.sha256(pair.read_bytes()).hexdigest())
+        stats.update(
+            bytes=pair.stat().st_size, sha256=hashlib.sha256(pair.read_bytes()).hexdigest()
+        )
     return stats
 
 

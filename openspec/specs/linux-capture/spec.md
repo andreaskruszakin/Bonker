@@ -251,6 +251,11 @@ The comparison SHALL count pixels that differ in any channel and optionally save
 - **WHEN** the images differ in one pixel
 - **THEN** the count is one and the bounds cover that pixel
 
+#### Scenario: Transparent pixels and distant rows differ
+
+- **WHEN** a colour changes behind zero alpha, a second pixel changes alpha and a third pixel changes several channels in the last row
+- **THEN** the comparison counts three pixels, returns bounds that include all three and preserves both RGBA images in the saved pair
+
 #### Scenario: Image sizes differ
 
 - **WHEN** the two input dimensions differ

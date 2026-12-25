@@ -24,6 +24,30 @@ export DORMER_SCENE="$PWD/engine/target/release/libdormer_scene.so"
 
 Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` draws the charts from the checked-in measurements under `bench/`.
 
+## Peak RAM when comparing screenshots
+
+`cruncher compare` works on files. It never starts WebKit. The two decoded inputs still take memory, as does the optional side-by-side image. Comparing strips bounds the extra space for converting channels, finding differences and counting changed pixels.
+
+Use GNU time at `/usr/bin/time`, put the new CLI on `PATH`, and set `CRUNCHER_BASELINE` to the absolute path of the earlier installed `cruncher`. The [recorded comparison](diff.jsonl) used `807919a` as the baseline and Pillow 13.0.0 for both builds.
+
+```sh
+cruncher capture film/index.html --width 1920 --height 1080 --scale 2 -o out/source.png
+python bench/diff.py out/source.png > out/diff.jsonl
+```
+
+![4K comparison peak memory and elapsed time](../assets/diff.svg)
+
+Six alternating pairs per case measured fresh CLI processes, including startup, PNG decoding and optional output. GNU time reports peak resident memory for the CLI. This is a different measure from the browser tests, which report proportional memory at the end of a task. CPU includes the timing wrapper. Verification runs outside the timer.
+
+| 3840 × 2160 case | Time before / after | CPU before / after | Peak MiB before / after |
+| --- | ---: | ---: | ---: |
+| Equal images | 246 / 177 ms | 245 / 177 ms | 176 / 85 |
+| One changed pixel | 235 / 169 ms | 235 / 169 ms | 176 / 85 |
+| Every pixel changed | 238 / 180 ms | 238 / 180 ms | 176 / 85 |
+| One pixel and a saved pair | 534 / 459 ms | 533 / 458 ms | 216 / 149 |
+
+All 48 processes returned the expected exit code, count and bounds. The twelve 7680 × 2160 pairs matched byte for byte at 468,564 bytes. Each decoded half matched its source. The fixtures use one film still. Photo-heavy PNGs can spend more time decoding.
+
 ## Agent startup and release
 
 Run `python bench/agent.py --rounds 12`. Set `CRUNCHER_BASELINE` to the absolute path of the older executable for paired runs. The driver starts a new MCP process each time, initializes it, lists tools, inspects the counter and clicks ten times. It checks the expected count after every click. When the server offers `release`, the driver releases the view, pings the connection and checks that no worker remains.
