@@ -136,6 +136,45 @@ def encoder_chart():
     return "\n".join([*parts, "</g></svg>", ""])
 
 
+def idle_chart():
+    samples = rows("idle-precise")
+    groups = [[s for s in samples if s["build"] == k] for k in ("baseline", "current")]
+    if any(len(group) != 10 for group in groups) or len({s["rgb_sha256"] for s in samples}) != 1:
+        raise ValueError("Expected ten pairs with matching 4K pixels")
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="4K repeat capture measurements">',
+        '<rect width="800" height="340" fill="#fafafa" rx="18"/>',
+        '<g font-family="Inter,system-ui,sans-serif" font-size="17" fill="#222">',
+        '<text x="26" y="38" font-size="21" font-weight="600">480 matching 4K screenshots</text>',
+    ]
+    for i, (key, title, unit) in enumerate(
+        [
+            ("active_pss_mib", "Active memory", "MiB"),
+            ("repeat_ms", "Repeat capture", "ms"),
+            ("cpu_ms", "Process CPU", "ms"),
+            ("resume_ms", "First after park", "ms"),
+        ]
+    ):
+        before, after = [median(s[key] for s in group) for group in groups]
+        top = 77 + i * 64
+        parts.append(f'<text x="26" y="{top + 12}">{title}</text>')
+        for row, value in enumerate((before, after)):
+            y = top + row * 23
+            color = "#1859de" if row else "#a8adb6"
+            parts.append(
+                f'<rect x="194" y="{y - 12}" width="{380 * value / max(before, after):.2f}" height="12" fill="{color}" rx="3"/>'
+            )
+            parts.append(f'<text x="680" y="{y}" text-anchor="end">{value:.1f} {unit}</text>')
+        parts.append(
+            f'<text x="770" y="{top + 12}" text-anchor="end">{after / before - 1:+.1%}</text>'
+        )
+    parts.append(
+        '<text x="26" y="320">Gray: copied frame. Blue: direct encoding. Shorter bars are better.</text>'
+    )
+    return "\n".join([*parts, "</g></svg>", ""])
+
+
 if __name__ == "__main__":
     Path("assets/benchmarks.svg").write_text(draw())
     Path("assets/encoder.svg").write_text(encoder_chart())
+    Path("assets/idle.svg").write_text(idle_chart())

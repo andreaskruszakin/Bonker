@@ -1,14 +1,33 @@
 """Measure a retained tab independently of releasing the whole browser."""
 
+import ctypes as c
 import hashlib
 import json
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
-from compare import now, usage
+from compare import now, processes, usage
 from PIL import Image
+
+ROUNDS, REPEATS = 10, 20
+process_clock = c.CDLL(None).clock_getcpuclockid
+process_clock.argtypes = [c.c_int, c.POINTER(c.c_int)]
+process_clock.restype = c.c_int
+
+
+def cpu_sample(pid):
+    """One /proc tick is 10 ms here, enough to reverse the measured change."""
+    sample = {}
+    for child in set(processes(pid)):
+        clock_id = c.c_int()
+        error = process_clock(child, c.byref(clock_id))
+        if error:
+            raise OSError(error, os.strerror(error))
+        sample[child] = time.clock_gettime_ns(clock_id.value)
+    return sample
 
 
 def trial(executable, folder):
@@ -31,14 +50,19 @@ def trial(executable, folder):
 
     try:
         ask()
-        capture("before.png")
-        start_cpu = usage(proc.pid)
+        warmups = [f"warm-{i}.png" for i in range(3)]
+        repeats = [f"repeat-{i}.png" for i in range(REPEATS)]
+        for name in warmups:
+            capture(name)
+        start_cpu = cpu_sample(proc.pid)
         start = now()
-        repeats = [f"repeat-{i}.png" for i in range(6)]
         for name in repeats:
             capture(name)
-        elapsed = (now() - start) / 6
-        cpu = (usage(proc.pid) - start_cpu) / 6
+        elapsed = (now() - start) / REPEATS
+        end_cpu = cpu_sample(proc.pid)
+        if start_cpu.keys() != end_cpu.keys():
+            raise RuntimeError("Process tree changed during measurement")
+        cpu = sum(end_cpu[pid] - start_cpu[pid] for pid in start_cpu) / (REPEATS * 1e6)
         active = usage(proc.pid, True)
         start = now()
         ask(op="park")
@@ -58,7 +82,7 @@ def trial(executable, folder):
         if status:
             raise RuntimeError("Browser failed to exit cleanly")
     hashes = []
-    for name in ("before.png", *repeats, "resumed.png"):
+    for name in (*warmups, *repeats, "resumed.png"):
         with Image.open(folder / name) as image:
             if image.size != (3840, 2160):
                 raise ValueError("Expected a 4K still")
@@ -81,7 +105,7 @@ if __name__ == "__main__":
     builds = {"current": "cruncher", "baseline": os.environ["CRUNCHER_BASELINE"]}
     with tempfile.TemporaryDirectory() as directory:
         reference = None
-        for index in range(6):
+        for index in range(ROUNDS):
             for name in builds if index % 2 else reversed(builds):
                 result = trial(builds[name], Path(directory))
                 reference = reference or result["rgb_sha256"]
