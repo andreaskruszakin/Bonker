@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from compare import now, processes, usage
+from compare import now, processes, usage, worker_peak
 from PIL import Image
 
 ROUNDS, REPEATS = 10, 20
@@ -65,11 +65,7 @@ def trial(executable, folder, *, settled=False):
             raise RuntimeError("Process tree changed during measurement")
         cpu = sum(end_cpu[pid] - start_cpu[pid] for pid in start_cpu) / (REPEATS * 1e6)
         active = usage(proc.pid, True)
-        # WebKit paints in a child process. Measure the encoder worker's
-        # own high-water mark separately from retained process-tree PSS.
-        (worker,) = Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()
-        status = Path(f"/proc/{worker}/status").read_text()
-        peak = int(status.split("VmHWM:")[1].split()[0]) / 1024
+        peak = worker_peak(proc.pid)
         start = now()
         ask(op="park")
         parking = now() - start
@@ -101,7 +97,7 @@ def trial(executable, folder, *, settled=False):
         "repeat_ms": round(elapsed, 2),
         "cpu_ms": round(cpu, 2),
         "active_pss_mib": active,
-        "worker_peak_rss_mib": round(peak, 2),
+        "worker_peak_rss_mib": peak,
         "parked_pss_mib": parked,
         "park_ms": round(parking, 2),
         "resume_ms": round(resume, 2),

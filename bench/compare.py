@@ -49,6 +49,13 @@ def usage(pid, memory=False):
     return round(total, 2)
 
 
+def worker_peak(pid):
+    """Encoder process high-water mark in MiB, separate from whole-tree PSS."""
+    (worker,) = Path(f"/proc/{pid}/task/{pid}/children").read_text().split()
+    status = Path(f"/proc/{worker}/status").read_text()
+    return round(int(status.split("VmHWM:")[1].split()[0]) / 1024, 2)
+
+
 def now():
     return time.perf_counter() * 1000
 
