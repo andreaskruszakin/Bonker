@@ -2,6 +2,9 @@
 
 ## 25-12-2026
 
+- `media.film_view` pauses presentation only when the scene declares `window.render.canRunHidden`. The launch film opts in. `tests/test_movie.py` covers visibility on success and failure and scenes that need animation callbacks.
+- `media.encoder_input` streams frames to FFmpeg over a local socket with a per-write deadline from `Browser`. The tests cover stalled, early and empty encoder exits so failed renders leave existing movies intact.
+- `bench/film.py` measures four recording paths with the full 60 fps scene. `bench/film_report.py` rejects mismatched frame hashes and output sizes. The Linux workflow checks a shorter sequence on both distributions.
 - `Browser.image` now compares the snapshot pixels it returns. `View.presentations` counts draws without copying display buffers. `page.js` drops one redundant tick. The tests cover a late export, a quiet page, a two-frame loop and a background without any content.
 - `bench/compare.py` checks the whole counter sequence against the baseline and records CPU and memory for default capture. The Ubuntu performance job in `.github/workflows/linux.yml` compares the installed alpha and browser drivers on one runner.
 - `Session` starts its worker from the client's package root. Running in a checkout with its own `cruncher.py` can no longer mask the installed encoder.

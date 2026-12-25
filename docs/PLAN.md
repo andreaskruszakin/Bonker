@@ -28,3 +28,13 @@ Keep two animation ticks and fresh pixels at both ends, including when the displ
 buffer lags behind the snapshot. Compare static, changed and continuously moving
 pages. Repeat the installed builds on Debian and Ubuntu and measure the original
 and candidate side by side on a clean runner.
+
+## Linux film transfer
+
+Compare a local Unix stream against the existing raw pipe and a PNG pipe. Feed all
+three the same timed WebKit scene at 1080p60 and 4K60, with identical x264 settings.
+Reject mismatches in decoded content, order or count. Measure elapsed time, process
+CPU, sampled memory and movie size. Bound blocked writes and check that a failed
+encoder is reaped before the worker reports the error.
+Compare parked and visible rendering only for scenes that explicitly support
+running hidden. Verify visibility is restored on success and failure.

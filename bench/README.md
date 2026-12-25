@@ -84,7 +84,30 @@ The [patch runs](patches.jsonl) return images through the same Python session in
 
 This counter changes only a small area. A full-page transition may save nothing. If you only need the final state, skip the intermediate images entirely.
 
-## Film
+## Production film
+
+Render the full eight-second scene once per transport at each resolution:
+
+```sh
+FILM_SCALE=1 FILM_FPS=60 FILM_FRAMES=480 python bench/film.py 1 > out/film-1080p60.jsonl
+FILM_SCALE=2 FILM_FPS=60 FILM_FRAMES=480 python bench/film.py 1 > out/film-2160p60.jsonl
+```
+
+The four paths are lossless PNG on a pipe, raw BGRA on a pipe, raw BGRA over a local Unix stream and the same stream with WebKit presentation paused. The scene and x264 options stay the same. For a longer comparison use `4` instead of `1` to rotate the starting path. `FILM_PATHS=raw,socket` isolates the transport change. `FILM_PATHS=socket,hidden` isolates the preview cost.
+
+Elapsed time starts after loading the page and ends when FFmpeg exits. CPU includes the worker, live WebKit processes and the finished encoder. A separate process samples proportional memory at the first frame, every 16 frames and the last frame. The highest sample can miss a short spike. Each output is decoded after timing. The script rejects a missing frame or a different sequence of frame hashes.
+
+The checked-in [1080p](film-1080p60.jsonl) and [4K](film-2160p60.jsonl) runs start with `FILM_PATHS=hidden,socket,raw,png`. Each is a single full film per path on a shared host. Use `python bench/film_report.py` to check file sizes and hashes before rebuilding the chart.
+
+On this 4K scene the hidden stream took 47.6 s and 94.8 CPU seconds. The original raw pipe took 51.6 s and 143.4 CPU seconds. Keeping the preview visible on the Unix stream took 53.5 s and 154.1 CPU seconds. The largest saving came from skipping the display paint, and a scene that needs a visible view cannot take that shortcut. The stream also bounds stalled writes in both modes.
+
+In [four additional 4K pairs](film-visible-4k.jsonl) with presentation on, we alternated order and used the first 60 frames. The stream finished sooner in all four pairs. Median time fell from 7.81 s to 7.26 s. Sampled memory rose from 1,458 MiB to 1,471 MiB. Run `FILM_PATHS=raw,socket FILM_SCALE=2 FILM_FRAMES=60 FILM_FPS=60 python bench/film.py 4` to repeat. The short and full runs disagree on elapsed time, so measure the visible path with your own film.
+
+All four 4K runs matched the 480 decoded frames of the master in `exports/`. There are 470 distinct images in that sequence. The comparison checks each frame in order, including the repeated frames.
+
+![Four FFmpeg paths for a complete 480-frame scene at both resolutions](../assets/film.svg)
+
+## Original film experiment
 
 The [film runs](film.jsonl) sample the eight-second launch animation at 6 fps for 48 distinct frames at 1920 × 1080. Five pairs alternate PNG and raw input to the same FFmpeg build, x264 High, four threads, veryfast, CRF 14. Both paths use a pipe. The timer runs from the first render call through encoder exit. The raw path took 1.27 s against 2.09 s for PNG. Child CPU time including process startup was 1.73 s against 3.12 s.
 

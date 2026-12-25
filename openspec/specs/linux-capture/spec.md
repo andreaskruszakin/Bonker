@@ -134,3 +134,36 @@ Recording SHALL await each frame at its index divided by the requested rate and 
 
 - **WHEN** the page throws during recording
 - **THEN** an existing movie at the destination stays intact
+
+### Requirement: Only an opted-in film may pause presentation
+
+Recording MUST keep the page visible unless `window.render.canRunHidden` is true. After an opt-in render, the page MUST resume presentation on success or failure.
+
+#### Scenario: A scene awaits a browser animation frame
+
+- **WHEN** the page has not opted in and each render awaits an animation callback
+- **THEN** the callback runs and the film contains each requested frame
+
+#### Scenario: A hidden scene succeeds and then fails
+
+- **WHEN** an opted-in scene completes one recording and throws during the next
+- **THEN** the page can receive animation frames again after each recording
+
+### Requirement: A stalled encoder cannot hold a recording open
+
+Recording MUST bound each frame write and the final encoder wait using the session timeout. A failed recording MUST stop its encoder and discard its temporary output.
+
+#### Scenario: An encoder never reads its input
+
+- **WHEN** the input buffer fills and the write deadline expires
+- **THEN** the agent sees that the encoder stopped reading and the encoder process has exited
+
+#### Scenario: An encoder stalls after the last frame
+
+- **WHEN** the encoder misses its exit deadline
+- **THEN** the operation reports a finish timeout and reaps the child
+
+#### Scenario: An encoder exits early or returns no movie
+
+- **WHEN** FFmpeg stops while the worker is sending frames or exits successfully with an empty output
+- **THEN** the old movie remains intact and the session can still inspect the page

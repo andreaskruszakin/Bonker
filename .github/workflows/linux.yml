@@ -42,6 +42,10 @@ jobs:
           .venv/bin/python -c 'from cruncher import png; assert png.compress_rows and png.zlib_ng'
           .venv/bin/python -m unittest discover -s tests -v
           .venv/bin/cruncher test examples/checkout.html examples/checkout.json
+      - name: Verify film transports produce the same decoded frames
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/')
+        run: |
+          PYTHONPATH="$PWD/bench" FILM_FPS=60 FILM_FRAMES=36 .venv/bin/python bench/film.py 1
       - name: Get the original Linux alpha
         if: env.COMPARE == 'true'
         uses: actions/checkout@v4

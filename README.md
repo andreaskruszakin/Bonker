@@ -67,6 +67,10 @@ Only run trusted flows. Pages can follow links, run scripts and reach services a
 
 Install FFmpeg with libx264. Give the page a `window.render(seconds)` function that sets the whole scene and resolves when its assets are ready. Cruncher steps the page at `index / fps` and sends raw BGRA frames to FFmpeg. Ordinary CSS timers and video playback still use wall time. Output is silent H.264 High, 4:2:0, CRF 14 by default.
 
+Frames travel through a local Unix socket. No server or network port opens. `--timeout` limits each write and the final wait for FFmpeg separately. If the encoder stalls or exits early, Cruncher discards the temporary file and keeps the previous recording.
+
+If your scene draws solely from the supplied time, set `window.render.canRunHidden = true` after defining `render`. Cruncher can then skip painting a live preview alongside the export. Leave this off for scenes that depend on `requestAnimationFrame`, page visibility or playing media. Compare decoded frames before enabling it for a new scene.
+
 ```sh
 cruncher record examples/counter.html --width 1920 --height 1080 --frames 120 --fps 60 -o out/counter.mp4
 ```
