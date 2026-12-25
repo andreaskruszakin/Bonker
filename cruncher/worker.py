@@ -1,6 +1,7 @@
 """One private socket per view. Browser output cannot corrupt the protocol."""
 
 import base64
+import ctypes
 import json
 import math
 import socket
@@ -54,12 +55,12 @@ class Browser:
         if instant:
             if selector:
                 raise ValueError("Instant capture requires the full viewport.")
-            return self.view.snapshot(previous=self.previous), (0, 0, *self.size)
+            return self.view.snapshot(previous=self.previous, retain=retain), (0, 0, *self.size)
 
         deadline = time.monotonic() + self.timeout
         box = self.region(selector, ready=True)
         view = self.view
-        last = view.snapshot(previous=self.previous, retain=retain)
+        last = view.snapshot(previous=None if selector else self.previous, retain=retain)
         initial = view.presentations
         ticks = 0
         stable = 0
@@ -138,7 +139,7 @@ class Browser:
         if op in ("fill", "wait"):
             return self.js(op, **args)
         if op == "changes":
-            pixels, full = self.image(None, args.get("instant", False))
+            pixels, full = self.image(None, args.get("instant", False), retain=True)
             reset = args.get("reset", False) or self.previous is None
             if reset:
                 box = full
@@ -158,7 +159,14 @@ class Browser:
                 data = png.encode(pixels, self.size, box)
                 result["bytes"] = len(data)
                 result["png"] = base64.b64encode(data).decode()
-            self.previous = pixels
+                # Advance the owned baseline only after encoding succeeds.
+                # A single slice copies the changed rows without a Python loop.
+                if self.previous is None:
+                    self.previous = (ctypes.c_ubyte * len(pixels)).from_buffer_copy(pixels)
+                elif pixels is not self.previous:
+                    stride = self.size[0] * 4
+                    rows = slice(box[1] * stride, box[3] * stride)
+                    memoryview(self.previous).cast("B")[rows] = memoryview(pixels).cast("B")[rows]
             self.sequence += 1
             return result
         if op in ("capture", "png"):
@@ -169,8 +177,7 @@ class Browser:
                 box = (0, 0, *self.size)
                 data = self.view.snapshot(encode=lambda raw: png.encode(raw, self.size, box))
             else:
-                # A full export only needs the native frame until encoding.
-                # Patches and moving crops continue to use owned byte strings.
+                # A moving crop still needs byte strings for row comparisons.
                 pixels, box = self.image(selector, instant, retain=not selector)
                 data = png.encode(pixels, self.size, box)
             if op == "capture":

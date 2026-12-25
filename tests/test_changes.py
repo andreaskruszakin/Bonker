@@ -9,9 +9,35 @@ from unittest.mock import patch
 from PIL import Image, ImageChops
 
 from cruncher import CrunchError, Session, png
+from cruncher.worker import Browser
 
 
 class PatchTests(unittest.TestCase):
+    def test_failed_encode_preserves_last_delivered_pixels_and_sequence(self):
+        with patch("cruncher.worker.View") as view:
+            browser = Browser(3, 5, 1, 1)
+        browser.loaded = True
+        black = b"\0\0\0\xff" * 15
+        middle = black[:28] + b"\xff" + black[29:]
+        corners = b"\xff" + middle[1:-2] + b"\xff\xff"
+        view.return_value.snapshot.side_effect = [black, middle, middle, corners, corners]
+
+        def capture():
+            return browser.handle("changes", {"instant": True}, None)
+
+        first = capture()
+        with (
+            patch.object(png, "encode", side_effect=RuntimeError("failed")),
+            self.assertRaisesRegex(RuntimeError, "failed"),
+        ):
+            capture()
+        retry = capture()
+        self.assertEqual(retry["base"], first["frame"])
+        self.assertEqual(retry["frame"], first["frame"] + 1)
+        self.assertEqual(retry["bounds"], (1, 2, 2, 3))
+        self.assertEqual(capture()["bounds"], (0, 0, 3, 5))
+        self.assertNotIn("png", capture())
+
     def test_direct_png_matches_owned_frame_and_preserves_patch_history(self):
         with tempfile.TemporaryDirectory() as folder, Session(321, 239) as page:
             source = Path(folder) / "pattern.html"

@@ -145,21 +145,50 @@ def idle_chart(*, settled=False):
         raise ValueError("Mixed capture modes")
     heading = "480 matching settled 4K screenshots" if settled else "480 matching 4K screenshots"
     method = "retained WebKit frame" if settled else "direct encoding"
+    return paired_chart(
+        heading,
+        method,
+        [
+            (title, unit, [median(s[key] for s in group) for group in groups])
+            for key, title, unit in [
+                ("active_pss_mib", "Active memory", "MiB"),
+                ("repeat_ms", "Repeat capture", "ms"),
+                ("cpu_ms", "Process CPU", "ms"),
+                ("resume_ms", "First after park", "ms"),
+            ]
+        ],
+        "4K repeat capture measurements",
+    )
+
+
+def patch_chart():
+    samples = rows("patch-rows")
+    metrics = []
+    for settled, label in [(False, "Instant"), (True, "Settled")]:
+        groups = [
+            [s["patch"] for s in samples if s["build"] == build and s["settled"] == settled]
+            for build in ("base", "candidate")
+        ]
+        if any(len(group) != 24 for group in groups):
+            raise ValueError("Expected six pairs of four patch runs in each mode")
+        for key, name in [("ms", "time"), ("worker_cpu_ms", "CPU")]:
+            metrics.append((f"{label} {name}", "ms", [median(s[key] for s in g) for g in groups]))
+    return paired_chart(
+        "Ten checked clicks with a picture after each",
+        "updated rows",
+        metrics,
+        "Time and CPU for patches in both capture modes",
+    )
+
+
+def paired_chart(heading, method, metrics, description):
     parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="4K repeat capture measurements">',
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="{description}">',
         '<rect width="800" height="340" fill="#fafafa" rx="18"/>',
         '<g font-family="Inter,system-ui,sans-serif" font-size="17" fill="#222">',
         f'<text x="26" y="38" font-size="21" font-weight="600">{heading}</text>',
     ]
-    for i, (key, title, unit) in enumerate(
-        [
-            ("active_pss_mib", "Active memory", "MiB"),
-            ("repeat_ms", "Repeat capture", "ms"),
-            ("cpu_ms", "Process CPU", "ms"),
-            ("resume_ms", "First after park", "ms"),
-        ]
-    ):
-        before, after = [median(s[key] for s in group) for group in groups]
+    for i, (title, unit, (before, after)) in enumerate(metrics):
         top = 77 + i * 64
         parts.append(f'<text x="26" y="{top + 12}">{title}</text>')
         for row, value in enumerate((before, after)):
@@ -232,4 +261,5 @@ if __name__ == "__main__":
     Path("assets/encoder.svg").write_text(encoder_chart())
     Path("assets/idle.svg").write_text(idle_chart())
     Path("assets/settled-memory.svg").write_text(idle_chart(settled=True))
+    Path("assets/patch-rows.svg").write_text(patch_chart())
     Path("assets/switches.svg").write_text(live_chart())

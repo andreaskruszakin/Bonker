@@ -181,6 +181,11 @@ The changes operation MUST identify the base frame and supply a lossless changed
 - **WHEN** two consecutive calls see the same image
 - **THEN** the second advances the sequence and omits image data
 
+#### Scenario: Encoding a changed rectangle fails
+
+- **WHEN** an image cannot be encoded and the agent retries the request
+- **THEN** the next patch uses the last successful frame as its base and includes every change since that frame
+
 ### Requirement: MCP starts WebKit only when the page is needed
 
 The MCP server SHALL handle discovery, ping, an idle park and invalid arguments without creating a browser. The first valid page action SHALL load only the source selected at launch.
