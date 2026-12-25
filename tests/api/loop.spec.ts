@@ -141,7 +141,7 @@ test('never', async () => { expect(1).toBe(2) })` })
   test('open waits for a server that is still starting', async ({}, info) => {
     const folder = info.outputPath('late')
     const port = await project(folder, {})
-    const child = execFile(process.execPath, ['-e', `setTimeout(() => import('./server.mjs'), 1500)`], { cwd: folder })
+    const child = execFile(process.execPath, ['-e', `setTimeout(() => import('./server.mjs'), 4000)`], { cwd: folder })
     try {
       const opened = await bonker(folder, 'open', `127.0.0.1:${port}`)
       expect(opened.text).toContain('button "Pay"')
