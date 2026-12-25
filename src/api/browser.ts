@@ -24,13 +24,13 @@ export class Browser extends Emitter {
   version() { return this._driver.version }
   isConnected() { return this.connected }
   contexts() { return [...this.all] }
-  async newContext(options: ContextOptions = {}): Promise<BrowserContext> {
+  async newContext(options: ContextOptions = {}): Promise<BrowserContext> { return this._claim(await this._spare(options)) }
+  /** A context made ahead of time. Nobody hears of it until a test takes it. @internal */
+  async _spare(options: ContextOptions = {}): Promise<BrowserContext> {
     if (!this.connected) throw new Error('browser.newContext: Target page, context or browser has been closed')
-    const context = await BrowserContext.open(this, { ...ambient.contextOptions, ...options })
-    this.all.add(context)
-    ambient.opened?.(context)
-    return context
+    return BrowserContext.open(this, { ...ambient.contextOptions, ...options })
   }
+  /** @internal */ _claim(context: BrowserContext) { this.all.add(context); ambient.opened?.(context); return context }
   /** A page in a context of its own. Closing the page closes the context with it. */
   async newPage(options: ContextOptions = {}): Promise<Page> {
     const context = await this.newContext(options)

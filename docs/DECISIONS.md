@@ -25,16 +25,37 @@ and answers once it is there, still and uncovered. Polling from outside would ad
 
 Waiting less than Playwright broke real tests, so these rules hold:
 
-- `goto` waits for the scripts and requests that are running when the page loads, for at most 150 ms.
+- `goto` waits for the scripts and requests that are running when the page loads, then gives the page
+  20 turns to run them. A turn is one message the page posts to itself. At most 300 ms.
 - The first click, key or read of one element on a new page waits until the page has stopped building
-  itself: two frames in a row without a new element, and a main thread that answers. At most 500 ms,
-  or 30 frames within a second on a machine too busy to draw. Playwright asks again every so often and
-  arrives late by itself. Bonker is told the moment an element appears, which can be before the app has
-  filled it in. `goto` doesn't wait for this, because pages that load others ahead of time would each
-  lose 100 to 250 ms. `count`, `isVisible` and `page.evaluate` still answer at once.
+  itself: 30 turns in a row changed no element, and nothing changed in the last 20 ms either. At most a
+  second. Playwright asks again every so often and arrives late by itself. Bonker is told the moment an
+  element appears, which can be before the app has filled it in. `count`, `isVisible` and
+  `page.evaluate` still answer at once.
+- Turns count work, so a slow machine has no more to wait for than a fast one. Two earlier rules got
+  this wrong. One judged by the clock, and a busy machine always waited the full second. The other
+  waited for two painted frames, which cost WebKit 100 ms on every page. A page that adds one piece per
+  painted frame can still be read too early when its frames are more than 20 ms apart.
 - After a click or a key, the next look at the page waits for one drawn frame. Ten key presses in a
   row wait once.
 - An assertion that had to wait answers after a drawn frame, so the next line sees what a person would.
+
+## Stop when nothing can change any more
+
+Most failed runs we looked at were a wrong name for something that was on the page all along, and each
+one waited 30 seconds to say so. When nobody chose a timeout, a wait now ends once the page has been
+still for 5 seconds: no change to an element, no request, no running animation, no `aria-busy`. The
+error names what comes closest. A timer longer than 5 seconds that shows nothing meanwhile is the case
+this gets wrong, so a timeout in the test or the config is always kept in full, and `--patient` turns
+the early stop off.
+
+## Warm servers go away by themselves
+
+Starting the dev server was the longest part of a run with one test in it. `--warm` leaves it up, in a
+small process of its own that counts the quiet time and stops it after 10 minutes. It starts over when
+the config, `package.json`, the lockfile or an `.env` file changes. A command with `build` in it is
+never kept, because its output would be old. It's a switch and not the default, since a server that
+outlives its command surprises people.
 
 ## Motion gets its own clock
 

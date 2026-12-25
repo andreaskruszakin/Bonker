@@ -1,7 +1,7 @@
 import ENGINE from 'injected:index'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import type { Step } from '../page/select.ts'
-import { deadline, functionText, isGone, WorldGone, pack, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
+import { deadline, functionText, isGone, WorldGone, pack, patience, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
 import { ElementHandle, JSHandle } from './handle.ts'
 import { FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions } from './locator.ts'
 import type { Page } from './page.ts'
@@ -121,12 +121,13 @@ export class Frame extends LocatorOwner {
   /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
   /** Calls an engine method that takes (steps, handles, ...rest). Survives navigations by asking again.
    * @internal */
-  async _ask<T>(method: string, steps: Step[], rest: (left: number) => any[], { handles = [], limit = deadline(0, 0) }: RunOptions = {}): Promise<T> {
+  async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0) }: RunOptions = {}): Promise<T> {
     for (;;) {
-      const args = [{ value: steps }, { value: rest(limit.left()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
+      const args = [{ value: steps }, { value: rest(limit.page()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
         // The page answers by itself. The extra second only covers a page that has stopped running.
         const { value } = await within(this._call(`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
+        if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error
@@ -150,7 +151,7 @@ export class Frame extends LocatorOwner {
       const body = functionText(fn as Function)
       const { value } = before.all
         ? await this._call(around(body, 's, a, c, ...h', 'this.evaluateAll(s, f, a, h, c)'), [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
-        : await within(this._call(around(body, 's, a, c, t, ...h', 'this.evaluateOn(s, f, a, h, t, c)'), [{ value: before.steps }, { value: packed }, { value: count }, { value: limit.left() }, ...handles], true, limit), limit, () => 'hung', 1000)
+        : await within(this._call(around(body, 's, a, c, t, ...h', 'this.evaluateOn(s, f, a, h, t, c)'), [{ value: before.steps }, { value: packed }, { value: count }, { value: limit.page() }, ...handles], true, limit), limit, () => 'hung', 1000)
       return value.failed ? value : unwrap(value)
     }
     const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'this.evaluate(f, a, h)'), [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)
@@ -205,23 +206,23 @@ export class Frame extends LocatorOwner {
     if (until === 'load' && loaderId) await this._calm()
     return loaderId ? page._documents.get(loaderId)?.request._response ?? null : null
   }
-  /** `load` fires before lazy code has arrived and drawn. This waits for that code and one painted
-   * frame, 150 ms at most, so what follows sees the page a person would.
+  /** `load` fires before lazy code has arrived and run. This waits for that code and gives it 20 turns
+   * to put itself on the page, 300 ms at most, so what follows sees the page a person would.
    * @internal */
-  async _calm(most = 150) {
+  async _calm(most = 300) {
     const limit = deadline(most, most)
     try {
-      for (let turn = 0; turn < most / 50 && !limit.over(); turn++) {
+      for (let turn = 0; turn < 6 && !limit.over(); turn++) {
         await this._until(() => !this._code.size, limit, () => '')
-        await this._call('function() { return this.drawn() }', [], true, limit)
+        await within(this._call('function() { return this.turns(20) }', [], true, limit), limit, () => '')
         if (!this._code.size) return
       }
     } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
   }
   private _touched?: World
   /** Before the first input in a new document, and before the first read of an element, the page has to
-   * have finished building itself: 500 ms at most, or twice that on a machine too busy to draw. A
-   * person never clicks or reads sooner, and an app is allowed to rely on that.
+   * have finished building itself, a second at most. A person never clicks or reads sooner, and an app
+   * is allowed to rely on that.
    * @internal */
   async _ready() {
     const world = this.world
@@ -231,7 +232,7 @@ export class Frame extends LocatorOwner {
     try {
       while (!limit.over()) {
         await this._until(() => !this._code.size, limit, () => '')
-        await this._call('function(t, l) { return this.calm(t, l) }', [{ value: Math.min(500, limit.left()) }, { value: limit.left() }], true, limit)
+        await this._call('function(t) { return this.calm(t) }', [{ value: limit.left() }], true, limit)
         if (!this._code.size) return
       }
     } catch { /* as above */ }

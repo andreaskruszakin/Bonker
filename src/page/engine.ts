@@ -6,6 +6,8 @@ import {
 import { query, refOf, toRegExp, type Step } from './select.ts'
 import { snapshot, type SnapshotOptions } from './snapshot.ts'
 import { filmControl, track } from './motion.ts'
+import { naming } from './naming.ts'
+import { nearest } from './nearest.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
 const own: Real = {
@@ -27,12 +29,37 @@ export function describe(element: Element) {
 }
 
 type Check<T> = () => { done: T } | { wait: string }
+/** How long a wait may take. With `still`, a wait nobody chose a limit for, it also ends once the page
+ *  has done nothing for that long: whatever is missing by then is not on its way. */
+export type Limit = number | { most: number; still: number }
+const most = (limit: Limit) => (typeof limit === 'number' ? limit : limit.most)
+const less = (limit: Limit, left: number): Limit => (typeof limit === 'number' ? left : { ...limit, most: left })
+class Stillness {
+  private moved = real().now()
+  private readonly observer?: MutationObserver
+  readonly ms: number
+  constructor(limit: Limit) {
+    this.ms = typeof limit === 'number' ? 0 : limit.still
+    if (!this.ms) return
+    this.observer = new MutationObserver(() => { this.moved = real().now() })
+    this.observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+  }
+  /** A spinner, a moving element or a half-loaded page all mean that something is still coming. */
+  over(): boolean {
+    if (!this.ms || real().now() - this.moved < this.ms) return false
+    const busy = document.readyState !== 'complete' || document.querySelector('[aria-busy=true]') || document.getAnimations().some((animation) => animation.playState === 'running')
+    if (busy) this.moved = real().now() - this.ms + 500
+    return !busy
+  }
+  end() { this.observer?.disconnect() }
+}
 /**
  * Runs `check` until it is done. A change in the page wakes it at once; a slow timer covers what
  * no event announces, such as a style that a media query or an animation changes.
  */
-function until<T>(timeout: number, check: Check<T>): Promise<{ done: T } | Failure> {
+function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit)): Promise<{ done: T } | Failure> {
   const clock = real()
+  const timeout = most(limit)
   const end = timeout > 0 ? clock.now() + timeout : Infinity
   let reason = ''
   const attempt = () => cached(() => {
@@ -41,7 +68,7 @@ function until<T>(timeout: number, check: Check<T>): Promise<{ done: T } | Failu
     return result
   })
   const first = attempt()
-  if (first) return Promise.resolve(first)
+  if (first) { stillness.end(); return Promise.resolve(first) }
   return new Promise((resolve, reject) => {
     let timer = 0 as any
     let queued = false
@@ -50,6 +77,7 @@ function until<T>(timeout: number, check: Check<T>): Promise<{ done: T } | Failu
     const finish = (settle: () => void) => {
       clock.clearTimeout(timer)
       observer.disconnect()
+      stillness.end()
       for (const name of events) window.removeEventListener(name, wake, true)
       settle()
     }
@@ -61,6 +89,7 @@ function until<T>(timeout: number, check: Check<T>): Promise<{ done: T } | Failu
       } catch (error) { return finish(() => reject(error)) }
       const left = end - clock.now()
       if (left <= 0) return finish(() => resolve({ failed: 'timeout', log: reason }))
+      if (stillness.over()) return finish(() => resolve({ failed: 'still', log: reason }))
       clock.clearTimeout(timer)
       timer = clock.setTimeout(run, Math.min(pause, left))
       pause = Math.min(pause * 1.5, 100)
@@ -80,7 +109,7 @@ class Strict extends Error {}
 function one(steps: Step[], handles: Element[], strict: boolean): Element | undefined {
   const found = query(steps, document, handles)
   if (strict && found.length > 1) {
-    const list = found.slice(0, 10).map((element, index) => `    ${index + 1}) ${describe(element)}`)
+    const list = found.slice(0, 10).map((element, index) => `    ${index + 1}) ${describe(element)} aka ${naming(element)}`)
     if (found.length > 10) list.push('    ...')
     throw new Strict(`strict mode violation: %LOCATOR% resolved to ${found.length} elements:\n${list.join('\n')}\n`)
   }
@@ -158,7 +187,7 @@ const inView = (element: Element) => new Promise<number>((resolve) => {
 const revealed = () => new Promise<void>((resolve) => { real().setTimeout(resolve, 0) })
 
 export type TargetOptions = {
-  strict: boolean; timeout: number; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'
+  strict: boolean; timeout: Limit; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'
 }
 
 const guards: Record<string, string[]> = {
@@ -250,7 +279,7 @@ class Engine {
   }
   handleText(text: string, arg: any, handles: any[]) { const value = (0, eval)(text); return typeof value === 'function' ? value(this.parse(arg, handles)) : value }
   /** Waits for the element, then runs the caller's function on it, in one trip. */
-  async evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], timeout: number, count: number) {
+  async evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], timeout: Limit, count: number) {
     const waited = await this.settle(() => until(timeout, () => { const element = one(steps, handles.slice(count), true); return element ? { done: element } : { wait: '' } }))
     if (!('done' in waited)) return waited
     return this.packed(() => fn(waited.done, this.parse(arg, handles)))
@@ -283,7 +312,7 @@ class Engine {
   at(list: Element[], index: number) { return list[index] }
   describe(element: Element) { return describe(element) }
 
-  waitFor(steps: Step[], handles: Element[], state: string, timeout: number, strict: boolean) {
+  waitFor(steps: Step[], handles: Element[], state: string, timeout: Limit, strict: boolean) {
     return this.settle(() => until(timeout, () => {
       const element = one(steps, handles, strict)
       const visible = Boolean(element && isVisible(element))
@@ -298,7 +327,7 @@ class Engine {
   }
 
   /** Reads one fact from the element once it exists. */
-  read(steps: Step[], handles: Element[], what: string, arg: any, timeout: number) {
+  read(steps: Step[], handles: Element[], what: string, arg: any, timeout: Limit) {
     return this.settle(() => until<any>(timeout, () => {
       const element = one(steps, handles, true)
       if (!element) return { wait: '' }
@@ -362,12 +391,14 @@ class Engine {
   async target(steps: Step[], handles: Element[], options: TargetOptions): Promise<{ done: { x: number; y: number; text: string } } | Failure> {
     this.guard?.end()
     const clock = real()
-    const end = options.timeout > 0 ? clock.now() + options.timeout : Infinity
+    const end = most(options.timeout) > 0 ? clock.now() + most(options.timeout) : Infinity
+    const stillness = new Stillness(options.timeout)
+    const over = () => (clock.now() >= end ? 'timeout' : stillness.over() ? 'still' : undefined)
     let log = ''
     try {
       for (let attempt = 0; ; attempt++) {
         const left = end === Infinity ? 0 : Math.max(1, end - clock.now())
-        const ready = await until(left, () => {
+        const ready = await until(less(options.timeout, left), () => {
           const element = one(steps, handles, options.strict)
           if (!element) return { wait: '' }
           const found = `locator resolved to ${describe(element)}`
@@ -377,15 +408,16 @@ class Engine {
           if (options.editable && !this.editable(element)) return { wait: `${found}\nelement is not editable` }
           return { done: element }
         })
-        if (!('done' in ready)) return { failed: 'timeout', log: [log, ready.log].filter(Boolean).join('\n') }
+        if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !(await still(element, end))) { log = 'element is not stable'; if (clock.now() < end) continue; return { failed: 'timeout', log } }
+        if (options.stable !== false && !options.force && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         scrollTo(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
         if (typeof point === 'string') {
           log = point
-          if (options.force || clock.now() >= end) return { failed: options.force ? 'error' : 'timeout', log: options.force ? 'Element is outside of the viewport' : log }
+          const late = over()
+          if (options.force || late) return { failed: options.force ? 'error' : late!, log: options.force ? 'Element is outside of the viewport' : log }
           await frame()
           continue
         }
@@ -393,7 +425,8 @@ class Engine {
           const hit = hits(element, deepest(point.x, point.y))
           if (hit !== true) {
             log = hit
-            if (clock.now() >= end) return { failed: 'timeout', log }
+            const late = over()
+            if (late) return { failed: late, log }
             await new Promise((resolve) => clock.setTimeout(resolve, attempt < 2 ? 16 : 60))
             continue
           }
@@ -404,7 +437,7 @@ class Engine {
     } catch (error) {
       if (error instanceof Strict) return { failed: 'strict', log: error.message }
       return { failed: 'error', log: (error as Error).message }
-    }
+    } finally { stillness.end() }
   }
   /** Between the check and the press the page may move. If the press would land elsewhere, stop it. */
   private protect(element: Element, kind: 'mouse' | 'tap' | 'hover') {
@@ -422,33 +455,33 @@ class Engine {
     for (const name of names) window.addEventListener(name, listen, { capture: true, passive: false })
     this.guard = guard
   }
-  /** Resolves once the page has stopped building itself: two frames in a row in which nothing was
-   *  added and the main thread answered at once. A framework that renders in slices keeps it busy
-   *  between frames without touching the page, which is what the second check is for. A page that
-   *  never stops gets `most` milliseconds, or 30 frames where the machine is too busy to draw them in
-   *  that time, up to `limit`. */
-  async calm(most: number, limit = most) {
-    const clock = real()
-    const start = clock.now()
-    const end = start + limit
-    let grew = false
-    const watch = new MutationObserver(() => { grew = true })
-    watch.observe(document, { subtree: true, childList: true })
+  /** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
+   *  in slices posts its next slice the same way, so its slices run in between. */
+  async turns(count: number, enough = () => false) {
     const { port1, port2 } = new MessageChannel()
-    const answer = () => new Promise<number>((resolve) => { const at = clock.now(); port1.onmessage = () => resolve(clock.now() - at); port2.postMessage(0) })
-    const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
-    for (let quiet = 0, frames = 0; quiet < 2 && clock.now() < (frames < 30 ? end : start + most); frames++) {
-      const from = clock.now()
-      await next()
-      const gap = clock.now() - from
-      // The first answer waits for the frame's own painting, which a looping animation always has.
-      await answer()
-      const late = Math.max(await answer(), await answer(), await answer())
-      quiet = grew || late > 4 || gap > 40 ? 0 : quiet + 1
-      grew = false
-    }
-    watch.disconnect()
+    for (let i = 0; i < count && !enough(); i++) await new Promise<void>((resolve) => { port1.onmessage = () => resolve(); port2.postMessage(0) })
     port1.close()
+    return true
+  }
+  /** How often the page added or removed something, and when it last did, from the moment the engine arrives. */
+  private growth = { count: 0, at: real().now() }
+  private readonly growing = new MutationObserver(() => { this.growth = { count: this.growth.count + 1, at: real().now() } })
+  constructor() { this.growing.observe(document, { subtree: true, childList: true }) }
+  /** Resolves once the page has stopped building itself: 30 of its turns in a row changed no element,
+   *  and nothing changed one in the last 20 ms either. The turns are what counts on a slow machine,
+   *  because they count the page's work and never the clock. A page that never stops gets `most`
+   *  milliseconds. */
+  async calm(most: number) {
+    const clock = real()
+    const end = clock.now() + most
+    for (let seen = -1; seen !== this.growth.count && clock.now() < end;) {
+      seen = this.growth.count
+      const grew = () => seen !== this.growth.count
+      await this.turns(30, grew)
+      const rest = 20 - (clock.now() - this.growth.at)
+      if (!grew() && rest > 0) await new Promise((resolve) => clock.setTimeout(resolve, rest))
+    }
+    this.growing.disconnect()
     return true
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
@@ -521,7 +554,7 @@ class Engine {
       return { done: chosen.map((option) => option.value) }
     }))
   }
-  async focus(steps: Step[], handles: Element[], timeout: number, clear = false) {
+  async focus(steps: Step[], handles: Element[], timeout: Limit, clear = false) {
     let moved = false
     const result = await this.settle(() => until(timeout, () => {
       const element = one(steps, handles, true) as HTMLElement | undefined
@@ -533,13 +566,13 @@ class Engine {
     if (moved) await revealed()
     return result
   }
-  blur(steps: Step[], handles: Element[], timeout: number) { return this.settle(() => until(timeout, () => { const element = one(steps, handles, true) as HTMLElement | undefined; if (!element) return { wait: '' }; element.blur(); return { done: true } })) }
-  async scroll(steps: Step[], handles: Element[], timeout: number) {
+  blur(steps: Step[], handles: Element[], timeout: Limit) { return this.settle(() => until(timeout, () => { const element = one(steps, handles, true) as HTMLElement | undefined; if (!element) return { wait: '' }; element.blur(); return { done: true } })) }
+  async scroll(steps: Step[], handles: Element[], timeout: Limit) {
     const ready = await this.target(steps, handles, { strict: true, timeout, point: false, enabled: false })
     if ('done' in ready) { const element = one(steps, handles, true); if (element) scrollTo(element, 0) }
     return ready
   }
-  dispatch(steps: Step[], handles: Element[], type: string, init: any, timeout: number) {
+  dispatch(steps: Step[], handles: Element[], type: string, init: any, timeout: Limit) {
     return this.settle(() => until(timeout, () => {
       const element = one(steps, handles, true)
       if (!element) return { wait: '' }
@@ -729,32 +762,9 @@ class Engine {
   track = (steps: Step[], handles: Element[], options: any) => track(() => query(steps, document, handles), options)
   film = filmControl
   /** How a test would name this element: the shortest description that finds it and nothing else. */
-  naming(steps: Step[], handles: Element[]) {
-    const element = one(steps, handles, true)
-    if (!element) return null
-    const root = document
-    const only = (found: Step[]) => { const matches = cached(() => query(found, root, [])); return matches.length === 1 && matches[0] === element }
-    const code: [string, Step[]][] = []
-    const role = roleOf(element)
-    const name = nameOf(element)
-    const js = (value: string) => `'${value.replace(/[\\']/g, '\\$&').replace(/\n/g, '\\n')}'`
-    if (role && name && name.length < 80 && !['generic', 'none', 'presentation'].includes(role)) code.push([`getByRole(${js(role)}, { name: ${js(name)}, exact: true })`, [{ role, query: { name: { text: name, exact: true } } } as Step]])
-    const test = element.getAttribute('data-testid')
-    if (test) code.push([`getByTestId(${js(test)})`, [{ attribute: 'data-testid', value: { text: test, exact: true } }]])
-    const placeholder = element.getAttribute('placeholder')
-    if (placeholder) code.push([`getByPlaceholder(${js(placeholder)}, { exact: true })`, [{ attribute: 'placeholder', value: { text: placeholder, exact: true } }]])
-    if (element.id && !/\d{3,}|^:|«/.test(element.id)) { const css = `#${CSS.escape(element.id)}`; code.push([`locator(${js(css)})`, [{ css }]]) }
-    const text = squash(textOf(element).full)
-    if (text && text.length < 80) code.push([`getByText(${js(text)}, { exact: true })`, [{ text: { text, exact: true } }]])
-    for (const [line, found] of code) { try { if (only(found)) return line } catch {} }
-    let css = ''
-    for (let node: Element | null = element; node && node !== document.documentElement; node = node.parentElement) {
-      const part = node.id && !/\d{3,}|^:|«/.test(node.id) ? `#${CSS.escape(node.id)}` : `${node.localName}:nth-of-type(${[...(node.parentElement?.children ?? [])].filter((other) => other.localName === node!.localName).indexOf(node) + 1})`
-      css = css ? `${part} > ${css}` : part
-      if (only([{ css }])) break
-    }
-    return `locator(${js(css)})`
-  }
+  naming(steps: Step[], handles: Element[]) { const element = one(steps, handles, true); return element ? naming(element) : null }
+  /** What to say about a locator that finds nothing. */
+  nearest(steps: Step[], handles: Element[]) { return { ...nearest(steps, handles), title: document.title, blank: !document.body?.innerText.trim() && !document.querySelector('canvas,img,svg,video,input,iframe') } }
   /** Role and name of each match, for comparing against another tool. */
   audit(steps: Step[], handles: Element[]) { return cached(() => query(steps, document, handles).map((element) => [roleOf(element), nameOf(element), isAriaHidden(element), isVisible(element)])) }
 }

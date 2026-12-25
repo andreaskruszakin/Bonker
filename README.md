@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.4-18191b?style=flat-square&labelColor=26282d" alt="Version 0.2.4">
+  <img src="https://img.shields.io/badge/version-0.2.3-18191b?style=flat-square&labelColor=26282d" alt="Version 0.2.3">
   <img src="https://img.shields.io/badge/engines-Chromium%20and%20WebKit-18191b?style=flat-square&labelColor=26282d" alt="Chromium and WebKit">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -35,7 +35,7 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.2.4/bonker-browser-0.2.4.tgz
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.2.3/bonker-browser-0.2.3.tgz
 npx playwright install chromium webkit
 npx bonker doctor
 ```
@@ -49,6 +49,27 @@ npx bonker test
 ```
 
 It reads your `playwright.config.ts`, starts the same web servers and runs the same files. You change nothing, so you can try it on a branch and go back a minute later. To move over for good, import `test` and `expect` from `bonker-browser`.
+
+**A failing locator says what it nearly matched**, so you don't have to open the page to find out:
+
+```
+TimeoutError: locator.click: Timeout 29639ms cut short after 5.1 s. The page had stopped changing and nothing was loading.
+Call log:
+  - waiting for getByRole('button', { name: 'Save changes' })
+
+Nothing matches on http://localhost:3000/settings. 2 elements have the role button, none with that name.
+Closest:
+  - getByRole('button', { name: 'Save', exact: true })
+```
+
+That test had 30 seconds. Bonker stopped after 5, because the page had no request, spinner or animation left that could bring the button. A timeout you type yourself always gets its full time, and `--patient` turns the early stop off.
+
+Four switches for the loop of running, reading and fixing:
+
+- **`bonker test --warm`** keeps your dev server up between runs. It goes away after 10 quiet minutes, or when the config or a dependency changes.
+- **`bonker test --hold`** leaves the page of the first failed test open. `bonker look`, `click` and `shot` then work on it, right where the test stopped.
+- **`bonker flaky tests/cart.spec.ts:41`** runs one test alone, on a slowed machine and next to the rest of its file, and says which of the three breaks it.
+- **`bonker open localhost:3000`** waits for a server that is still starting.
 
 ## Give it to an agent
 

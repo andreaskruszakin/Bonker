@@ -14,12 +14,13 @@ import { readFile, readFixture, type Suite, type TestCase } from './suite.ts'
 
 export type ToWorker =
   | { kind: 'init'; configFile?: string; folder: string; overrides: Overrides; project: number; workerIndex: number; parallelIndex: number; entry: string; warm?: string; browser: boolean }
-  | { kind: 'run'; file: string; tests: { id: string; retry: number; repeat: number }[] }
+  | { kind: 'run'; file: string; hold: boolean; tests: { id: string; retry: number; repeat: number }[] }
   | { kind: 'end' }
 export type FromWorker =
   | { kind: 'begin'; id: string; startTime: number }
   | { kind: 'end'; id: string; status: Status; expectedStatus: Status; duration: number; errors: TestError[]; annotations: Annotation[]; timeout: number; attachments: (Omit<Attachment, 'body'> & { body?: string })[]; steps: StepRecord[] }
   | { kind: 'done'; broken: boolean }
+  | { kind: 'held'; session?: string }
   | { kind: 'fatal'; error: TestError }
 
 export type Result = { retry: number; workerIndex: number; parallelIndex: number; status: Status; duration: number; startTime: number; errors: TestError[]; attachments: Attachment[]; stdout: string[]; stderr: string[]; annotations: Annotation[]; steps: StepRecord[] }
@@ -32,8 +33,8 @@ export const outcome = (job: Job): 'expected' | 'unexpected' | 'flaky' | 'skippe
   if (good.length === real.length) return 'expected'
   return real.at(-1)!.status === job.expectedStatus ? 'flaky' : 'unexpected'
 }
-export type Options = Overrides & { config?: string; files: string[]; projects: string[]; grep?: string; grepInvert?: string; list?: boolean; lastFailed?: boolean; passWithNoTests?: boolean; noDeps?: boolean; folder?: string; onlyChanged?: boolean }
-export type Run = { config: FullConfig; jobs: Job[]; errors: TestError[]; startTime: number; duration: number; folder: string }
+export type Options = Overrides & { config?: string; files: string[]; projects: string[]; grep?: string; grepInvert?: string; list?: boolean; lastFailed?: boolean; passWithNoTests?: boolean; noDeps?: boolean; folder?: string; onlyChanged?: boolean; warm?: boolean; hold?: boolean }
+export type Run = { config: FullConfig; jobs: Job[]; errors: TestError[]; startTime: number; duration: number; folder: string; /** A failed test whose page was left open. */ held?: { title: string; session?: string } }
 
 type Match = FullProject['testMatch']
 const matcher = (match: Match, fallback: string) => {
@@ -161,7 +162,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
 
   // ---- running them
 
-  const servers = new ServerPool((text) => process.stderr.write(text))
+  const servers = new ServerPool((text) => process.stderr.write(text), options.warm || options.hold ? { configFile } : undefined)
   const teardowns: (() => unknown)[] = []
   const workers = new Set<Worker>()
   let stopped: 'limit' | 'signal' | undefined
@@ -177,7 +178,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const callModule = async (path: string) => { const loaded = await import(pathToFileURL(path).href); let fn = loaded.default; if (fn && typeof fn !== 'function' && typeof fn.default === 'function') fn = fn.default; return fn }
 
   const makeWorker = (project: number, parallelIndex: number, group: Group) => {
-    const worker = new Worker(made++, parallelIndex, project)
+    const worker = new Worker(made++, parallelIndex, project, options.hold)
     workers.add(worker)
     worker.onOutput = (stream, text) => {
       const job = worker.current
@@ -225,7 +226,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   /** Runs jobs on one worker and returns those it did not get to. */
   async function runOn(worker: Worker, group: Group, list: Job[], again: Job[]): Promise<Job[]> {
     const pending = [...list]
-    worker.send({ kind: 'run', file: group.file, tests: list.map((job) => ({ id: job.test.id, retry: job.results.length, repeat: job.repeat })) })
+    worker.send({ kind: 'run', file: group.file, hold: Boolean(options.hold) && !run.held, tests: list.map((job) => ({ id: job.test.id, retry: job.results.length, repeat: job.repeat })) })
     for (;;) {
       const message = await worker.next()
       if (message.kind === 'begin') {
@@ -257,6 +258,12 @@ export async function runTests(options: Options, entry: string): Promise<number>
           if (!retry && ++failures === config.maxFailures) stop('limit')
         }
         await tell('testEnd', job, result)
+      } else if (message.kind === 'held') {
+        // The process stays behind with the page open. This run carries on without it.
+        workers.delete(worker)
+        worker.release()
+        run.held = { title: list.find((job) => !pending.includes(job))?.test.title ?? '', session: message.session }
+        return pending
       } else if (message.kind === 'done') {
         if (message.broken) { workers.delete(worker); void worker.end(); worker.gone = true }
         return pending
@@ -310,6 +317,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const bad = jobs.filter((job) => outcome(job) === 'unexpected')
   saveLast(config, bad, stopped !== undefined, jobs)
   await tell('end', run)
+  if (run.held) { const at = run.held.session ? ` --session ${run.held.session}` : ''; process.stdout.write(`\n  "${run.held.title}" is still open where it failed. Go on from there: bonker look${at}, bonker click "..."${at}, bonker close${at}\n`) }
   return stopped === 'signal' ? 130 : errors.length || bad.length ? 1 : 0
 }
 
@@ -364,9 +372,9 @@ class Worker {
   private waiting?: (message: FromWorker) => void
   private ended = false
   private readonly exited: Promise<void>
-  constructor(readonly index: number, readonly parallelIndex: number, readonly project: number) {
+  constructor(readonly index: number, readonly parallelIndex: number, readonly project: number, detached = false) {
     this.child = fork(fileURLToPath(new URL('./worker.js', import.meta.url)), [], {
-      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
+      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, detached, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
     })
     this.child.stdout!.on('data', (data) => this.onOutput('stdout', String(data)))
     this.child.stderr!.on('data', (data) => this.onOutput('stderr', String(data)))
@@ -377,10 +385,14 @@ class Worker {
   private deliver(message: FromWorker) { if (this.waiting) { const next = this.waiting; this.waiting = undefined; next(message) } else this.inbox.push(message) }
   next(): Promise<FromWorker> { const message = this.inbox.shift(); return message ? Promise.resolve(message) : new Promise((done) => { this.waiting = done }) }
   send(message: ToWorker) { if (this.child.connected) this.child.send(message, () => {}) }
+  /** Lets go of the process without ending it. */
+  private released = false
+  release() { this.released = this.gone = this.ended = true; this.child.disconnect(); this.child.stdout!.destroy(); this.child.stderr!.destroy(); this.child.unref() }
   /** Ends mid-test. The browser goes with the process. */
   stop(now: boolean) { if (now) { this.child.kill('SIGTERM'); setTimeout(() => this.child.kill('SIGKILL'), 1500).unref() } }
   async end() {
     this.ended = true
+    if (this.released) return
     if (this.child.exitCode !== null || this.child.signalCode) return
     this.send({ kind: 'end' })
     const limit = setTimeout(() => this.child.kill('SIGKILL'), 12_000)
