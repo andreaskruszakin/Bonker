@@ -5,15 +5,21 @@ const { writeFileSync } = require('node:fs')
 const { pathToFileURL } = require('node:url')
 
 async function run() {
-  const [, , name, file] = process.argv
+  const [, , name, file, options] = process.argv
+  const live = options && JSON.parse(options)
   const fast = name === 'chromium-fast'
   const browser = await pw[fast ? 'chromium' : name].launch(fast
     ? { args: ['--disable-gpu-vsync', '--disable-frame-rate-limit'] } : {})
   try {
-    const viewport = { width: 800, height: 450 }
-    const page = await browser.newPage({ viewport, deviceScaleFactor: 2 })
+    const [width, height, scale] = live?.viewport ?? [800, 450, 2]
+    const viewport = { width, height }
+    const page = await browser.newPage({
+      viewport, deviceScaleFactor: scale,
+      reducedMotion: live?.reduced_motion ? 'reduce' : 'no-preference'
+    })
     const cdp = fast && await page.context().newCDPSession(page)
-    const open = source => page.goto(pathToFileURL(source).href)
+    const open = source => page.goto(live ? source : pathToFileURL(source).href)
+    const controls = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=checkbox],[role=tab],[contenteditable=true]'
     await open(file)
     const reply = result => process.stdout.write(JSON.stringify({ result }) + '\n')
     reply({ version: browser.version() })
@@ -29,6 +35,14 @@ async function run() {
             return [element.id, [x, y, width, height]]
           })
         )))
+      } else if (live && op === 'inspect') {
+        reply(await page.evaluate(selector => ({
+          controls: [...document.querySelectorAll(selector)].flatMap((el, id) => {
+            const { x, y, width, height } = el.getBoundingClientRect()
+            if (!el.checkVisibility({opacityProperty:true, visibilityProperty:true}) || !width || !height) return []
+            return [{ id, name: (el.getAttribute('aria-label') || el.innerText || '').trim(), bounds: [x,y,width,height] }]
+          })
+        }), controls))
       } else if (op === 'inspect') {
         reply(await page.evaluate(() => ({
           controls: [...document.querySelectorAll('button')].map(button => {
@@ -37,14 +51,21 @@ async function run() {
           })
         })))
       } else if (op === 'click') {
-        const [x, y] = await page.evaluate(target => {
-          const el = document.querySelector(target)
+        const [x, y] = await page.evaluate(([target, selector]) => {
+          const el = selector ? document.querySelectorAll(selector)[target] : document.querySelector(target)
           const b = el.getBoundingClientRect()
           const x = b.x + b.width / 2, y = b.y + b.height / 2
           if (el.disabled || !el.contains(document.elementFromPoint(x, y))) throw Error('Covered button')
           return [x, y]
-        }, target)
+        }, [target, live ? controls : null])
         await page.mouse.click(x, y)
+        reply(true)
+      } else if (live && op === 'wait') {
+        await page.waitForFunction(([selector, text]) => {
+          const el = document.querySelector(selector)
+          return el?.checkVisibility({opacityProperty:true, visibilityProperty:true}) &&
+            (text == null || el.innerText.includes(text))
+        }, [selector,text], {timeout:10000})
         reply(true)
       } else if (op === 'wait') {
         await page.evaluate(([selector, text]) => {
@@ -52,22 +73,43 @@ async function run() {
         }, [selector, text])
         reply(true)
       } else if (op === 'capture') {
-        let png, retries = 0
-        if (fast) {
+        let retries = 0
+        async function snapshot() {
+          if (!fast) return page.screenshot()
           for (;;) {
             try {
               const { data } = await cdp.send('Page.captureScreenshot', {
-                format: 'png', optimizeForSpeed: true, clip: { x: 0, y: 0, ...viewport, scale: 2 }
+                format: 'png', optimizeForSpeed: true, clip: { x: 0, y: 0, ...viewport, scale }
               })
-              png = Buffer.from(data, 'base64')
-              break
+              return Buffer.from(data, 'base64')
             } catch (error) {
               if (!error.message.includes('Unable to capture screenshot') || retries === 3) throw error
               retries++
               await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
             }
           }
-        } else png = await page.screenshot()
+        }
+        const deadline = Date.now() + 10000
+        if (live) await page.evaluate(async () => {
+          await document.fonts.ready
+          const tick = () => new Promise(resolve => requestAnimationFrame(resolve))
+          const until = performance.now() + 10000
+          await tick()
+          while (document.getAnimations().some(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime))) {
+            if (performance.now() > until) throw Error('Animation did not settle')
+            await tick()
+          }
+        })
+        let png = await snapshot()
+        if (live) {
+          for (;;) {
+            if (Date.now() > deadline) throw Error('Image did not settle')
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+            const prior = png
+            png = await snapshot()
+            if (prior.equals(png)) break
+          }
+        }
         writeFileSync(path, png)
         reply({ bytes: png.length, retries })
       } else throw Error(op)

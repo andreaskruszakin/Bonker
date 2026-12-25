@@ -23,14 +23,17 @@ CLI / Python / MCP -> worker -> WPE WebKit
 3. Give FFmpeg the raw frame while WebKit still owns it. Test the decoded output against a PNG pipe.
 
 This build targets trusted fixtures. Browser coverage stays with cross-browser suites.
-The next portability question is which other Linux distributions ship a compatible runtime.
+The installed-package checks run in clean Ubuntu 24.04 and Debian 12 containers on
+x86-64. Both use the WPE build from Playwright 1.66.1. Other engine builds and CPU
+architectures need their own runtime and screenshot checks.
 
 ## Spec
 
-The [ten requirements and scenarios](../openspec/specs/linux-capture/spec.md) describe the working alpha.
+The [requirements and scenarios](../openspec/specs/linux-capture/spec.md) describe the working alpha.
 The [benchmark notes](../bench/README.md) distinguish browser checks, still images and movies.
 
 ## Tasks
 
 - POC complete: drive checkout, reject stale controls, verify moving crops, reconstruct patches and decode ordered film frames.
-- Before wider use: test on a second Linux installation and repeat the measurements on the target app.
+- Verified on both Linux distributions: installed-wheel operation, navigation between documents, hover changes, MCP recovery, patch reconstruction and stalled encoders.
+- Before adopting Cruncher in another app, run the [navigation loop](../bench/README.md#verify-a-real-navigation-loop) with that app's postconditions and check its screenshots against the browser its users run.
