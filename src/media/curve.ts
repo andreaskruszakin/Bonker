@@ -57,10 +57,19 @@ export function nameCurve(points: Point[], seen: number): Curve & { duration: nu
     if (best.c < 0.004) return { kind: name === 'linear' ? 'linear' : 'bezier', css: name, error: best.c, overshoot, duration: whole(length(best.v[0]!)) }
   }
   const starts = [[0.2, 0.8, 0.2, 1], [0.42, 0, 0.58, 1], [0.6, 0, 0.9, 0.4], [0.3, 1.4, 0.6, 1]]
-  const curve = starts.map((start) => minimise(([a, b, c, d, l]) => { const shape = bezier(clamp(a!), b!, clamp(c!), d!); return off((t) => shape(t / length(l!))) }, [...start, seen * 1.05], [0.15, 0.15, -0.15, -0.15, seen * 0.1], 320)).sort((a, b) => a.c - b.c)[0]!
+  const shaped = ([a, b, c, d]: number[], l: number) => { const shape = bezier(clamp(a!), b!, clamp(c!), d!); return off((t) => shape(t / l)) }
+  // Length and shape trade off against each other, so walk the lengths first and polish the best one.
+  const lengths = Array.from({ length: 14 }, (_, i) => seen * (0.97 + i * 0.045))
+  const rough = starts.map((start) => ({ l: seen, ...minimise((v) => shaped(v, seen), start, [0.15, 0.15, -0.15, -0.15], 60) })).sort((x, y) => x.c - y.c)[0]!
+  const near = lengths.map((l) => ({ l, ...minimise((v) => shaped(v, l), rough.v, [0.1, 0.1, -0.1, -0.1], 90) })).sort((x, y) => x.c - y.c)[0]!
+  const fine = Array.from({ length: 9 }, (_, i) => near.l + (i - 4) * seen * 0.011).map((l) => ({ l, ...minimise((v) => shaped(v, l), near.v, [0.04, 0.04, -0.04, -0.04], 90) })).sort((x, y) => x.c - y.c)[0]!
+  const curve = minimise((v) => shaped(v, length(v[4]!)), [...fine.v, fine.l], [0.01, 0.01, -0.01, -0.01, seen * 0.005], 300)
   const fit = [[170, 26], [400, 30], [900, 40], [120, 10]].map((start) => minimise(([k, c]) => (k! <= 1 || c! <= 0.1 ? 1e3 : off((t) => spring(k!, c!)(t / 1000))), start, [start[0]! * 0.4, start[1]! * 0.4])).sort((a, b) => a.c - b.c)[0]!
   // A bezier can imitate a calm spring closely, so a spring has to be clearly the better answer.
   if (fit.c < 0.012 && fit.c < curve.c * 0.6) { const [stiffness, damping] = fit.v; return { kind: 'spring', css: `spring (stiffness ${Math.round(stiffness!)}, damping ${round(damping!, 1)})`, error: fit.c, overshoot, spring: { stiffness: stiffness!, damping: damping!, mass: 1 }, duration: Math.round(seen) } }
-  const [a, b, c, d, l] = curve.v
+  // People write 1, so a control point next to 1 is tried as 1 with the length free to follow.
+  const tidy = curve.v.slice(0, 4).map((value, i) => (Math.abs(value - 1) < 0.03 ? 1 : Math.abs(value) < 0.01 ? 0 : i % 2 ? value : clamp(value)))
+  const snapped = minimise(([a, c, l]) => shaped([a!, tidy[1]!, c!, tidy[3]!], length(l!)), [tidy[0]!, tidy[2]!, curve.v[4]!], [0.01, 0.01, -seen * 0.02], 120)
+  const [a, b, c, d, l] = snapped.c < curve.c + 0.0008 ? [snapped.v[0]!, tidy[1]!, snapped.v[1]!, tidy[3]!, snapped.v[2]!] : curve.v
   return { kind: 'bezier', css: `cubic-bezier(${[clamp(a!), b!, clamp(c!), d!].map((value) => round(value)).join(', ')})`, error: curve.c, overshoot, duration: whole(length(l!)) }
 }
