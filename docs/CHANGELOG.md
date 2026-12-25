@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- Restored the original checkout timing in `film/index.html` and kept the quick bat swing. `film/render.sh` now exports `bonker-12s.mp4`, leaving the nine-second cut intact. The quote-post and film use the measured 6.2× speedup for warm screenshots.
 - Renamed Cruncher to Bonker across the Python package, CLI, MCP, docs, charts and Linux jobs. `cruncher.py`, the old command and `CRUNCHER_WPE` keep existing agent scripts working. `film/index.html` opens with the supplied dog and bat. `bench/launch.py` generates its comparison from 384 timed captures. The old `film/reference.html` scene and original master remain the fixed fidelity reference.
 - `capture` accepts the same checks as `wait_all`. `page.js` and `worker.py` recheck page state through the final export so a changed receipt cannot replace good evidence. The checkout flow uses one checked capture. MCP and file tests cover rejection and retry.
 - `--low-memory` and `Session(low_memory=True)` let WebKit allocate display layers on demand. `worker.py` checks every intermediate export in this mode to catch alternating frames. `bench/switches.py` compares state checks and screenshots separately.
