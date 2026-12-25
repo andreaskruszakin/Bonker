@@ -119,7 +119,14 @@ class Browser:
             return self.js(op, generation=self.generation)
         if op == "click":
             point = self.js(op, **args)
-            self.view.click(point["x"], point["y"])
+            self.view.move(**point)
+            link = self.js("checkPress", **point)
+            self.loaded = False
+            if self.view.press(**point):
+                self.previous = None
+            elif link:
+                self.js("checkLink")
+            self.loaded = True
             return dict(clicked=True, **point)
         if op in ("fill", "wait"):
             return self.js(op, **args)

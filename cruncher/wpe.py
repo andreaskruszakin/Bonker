@@ -215,7 +215,9 @@ class View:
         self._crash = self._load_error = None
         self._load_started = self._load_cancelled = self._loaded = False
         self._lib.webkit_web_view_load_uri(self._view, url.encode())
+        self._finish_load(url)
 
+    def _finish_load(self, url: str) -> None:
         def done() -> object:
             # Moving to a fragment of the current page ends without ever starting.
             moved = not self._load_started and not self._lib.webkit_web_view_is_loading(self._view)
@@ -243,13 +245,23 @@ class View:
         self._begin()
         return self._evaluate(body, None)
 
-    def click(self, x: float, y: float) -> None:
-        """Click at a CSS pixel position and return once the page has handled it."""
+    def move(self, x: float, y: float) -> None:
+        """Move first so the client can check the resulting hover state."""
         self._begin()
         lib, view = self._lib, self._surface
         now = time.monotonic_ns() // 1_000_000 & 0xFFFFFFFF
+        event = lib.wpe_event_pointer_move_new(POINTER_MOVE, view, 0, now, 0, x, y, 0, 0)
+        lib.wpe_view_event(view, event)
+        lib.wpe_event_unref(event)
+
+    def press(self, x: float, y: float) -> bool:
+        """Press and release, then finish any document load started by the click."""
+        self._begin()
+        self._load_started = self._load_cancelled = self._loaded = False
+        self._load_error = None
+        lib, view = self._lib, self._surface
+        now = time.monotonic_ns() // 1_000_000 & 0xFFFFFFFF
         for event in (
-            lib.wpe_event_pointer_move_new(POINTER_MOVE, view, 0, now, 0, x, y, 0, 0),
             lib.wpe_event_pointer_button_new(POINTER_DOWN, view, 0, now, BUTTON1_HELD, 1, x, y, 1),
             lib.wpe_event_pointer_button_new(POINTER_UP, view, 0, now, 0, 1, x, y, 1),
         ):
@@ -257,13 +269,17 @@ class View:
             lib.wpe_event_unref(event)
         # WebKit sends a mouse event only after the page acknowledges the one
         # before it, so one round trip per event puts us behind the release.
-        for _ in range(3):
+        for _ in range(2):
             try:
                 self._evaluate("return ''", b"cruncher")
             except WebKitError:
                 # A click may navigate away and take the script context with it.
-                if self._crash:
+                if self._crash or not self._load_started:
                     raise
+        if self._load_started or lib.webkit_web_view_is_loading(self._view):
+            self._finish_load("clicked page")
+            return True
+        return False
 
     def snapshot(self, write=None, *, previous: bytes | None = None) -> bytes:
         """Paint now. A synchronous writer can consume the borrowed buffer before release."""
@@ -442,7 +458,7 @@ class View:
 
     def _on_load_changed(self, _view: int, event: int, _data: None) -> None:
         if event == LOAD_STARTED:
-            self._load_started, self._load_cancelled = True, False
+            self._load_started, self._load_cancelled, self._loaded = True, False, False
         elif event == LOAD_FINISHED and self._load_started and not self._load_cancelled:
             self._loaded = True
 

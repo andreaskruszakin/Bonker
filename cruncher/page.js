@@ -18,6 +18,16 @@ function box(element) {
   const r = element.getBoundingClientRect()
   return [r.x, r.y, r.width, r.height]
 }
+function disabled(element) {
+  return element.matches(":disabled") || !!element.closest("[inert],[aria-disabled=true]")
+}
+function remember(element) {
+  return {element, name:label(element), url:location.href, href:element.closest("a[href]")?.href}
+}
+function current(ref) {
+  return ref && ref.url === location.href && ref.element.isConnected &&
+    label(ref.element) === ref.name && ref.element.closest("a[href]")?.href === ref.href
+}
 function surface() {
   return {url: location.href, title: document.title, width: innerWidth, height: innerHeight, scale: devicePixelRatio}
 }
@@ -30,6 +40,7 @@ async function waitFor(selector, text) {
   throw new Error("Timed out waiting for " + selector + (text == null ? "" : " containing " + text))
 }
 const key = Symbol.for("cruncher.targets")
+const pending = Symbol.for("cruncher.press")
 const {op, args} = request
 if (op === "open") return JSON.stringify(surface())
 if (op === "wait") {
@@ -44,19 +55,51 @@ if (op === "inspect") {
   for (const element of elements) {
     if (!visible(element)) continue
     const id = "@" + args.generation + "." + (refs.size + 1)
-    const name = label(element)
-    refs.set(id, {element, name, url:location.href})
-    controls.push({id, name, role:element.getAttribute("role") || element.localName,
-      disabled:element.matches(":disabled,[aria-disabled=true]"), bounds:box(element)})
+    const ref = remember(element)
+    refs.set(id, ref)
+    controls.push({id, name:ref.name, role:element.getAttribute("role") || element.localName,
+      disabled:disabled(element), bounds:box(element)})
     if (refs.size === 500) break
   }
   return JSON.stringify({...surface(),controls,truncated:refs.size===500})
+}
+if (op === "checkPress") {
+  // Moving the pointer can replace the button or reveal a different one
+  // at the very same coordinates. Never resolve the selector a second time.
+  const ref = window[pending]
+  delete window[pending]
+  if (!current(ref) || !visible(ref.element) || disabled(ref.element) ||
+      !ref.element.contains(document.elementFromPoint(args.x, args.y)))
+    throw new Error("Target changed on hover. Inspect the page again.")
+  const link = ref.element.closest("a[href]")
+  if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self"))
+    return JSON.stringify(false)
+  const target = new URL(link.href, location.href)
+  if (!["file:", "http:", "https:"].includes(target.protocol) ||
+      target.href.split("#")[0] === location.href.split("#")[0])
+    return JSON.stringify(false)
+  // WebKit sometimes refuses a missing destination without firing load-failed.
+  // In-page routers cancel the link action and manage the URL themselves.
+  const navigation = {url: location.href}
+  navigation.listen = event => { if (event.isTrusted) navigation.event = event }
+  window[pending] = navigation
+  window.addEventListener("click", navigation.listen, {once:true, capture:true})
+  return JSON.stringify(true)
+}
+if (op === "checkLink") {
+  const navigation = window[pending]
+  if (!navigation) return JSON.stringify(true)
+  window.removeEventListener("click", navigation.listen, true)
+  delete window[pending]
+  if (location.href === navigation.url && !navigation.event?.defaultPrevented)
+    throw new Error("Link did not load its destination.")
+  return JSON.stringify(true)
 }
 if (op === "click" || op === "fill") {
   const ref = args.target.startsWith("@") ? window[key]?.get(args.target) : null
   let element
   if (args.target.startsWith("@")) {
-    if (!ref || ref.url !== location.href || !ref.element.isConnected || label(ref.element) !== ref.name)
+    if (!current(ref))
       throw new Error("Stale target. Inspect the page again.")
     element = ref.element
   } else {
@@ -64,19 +107,23 @@ if (op === "click" || op === "fill") {
     if (matches.length !== 1) throw new Error("Expected one target, found " + matches.length)
     element = matches[0]
   }
-  if (!visible(element) || element.closest("[inert],[aria-disabled=true]") || element.matches(":disabled"))
+  if (!visible(element) || disabled(element))
     throw new Error("Target is hidden or disabled.")
+  const original = ref || remember(element)
   const [left,top,width,height] = box(element)
   if (left<0 || top<0 || left+width>innerWidth || top+height>innerHeight) {
     element.scrollIntoView({block:"center",inline:"center",behavior:"instant"})
     await tick()
   }
-  if (!visible(element) || (ref && label(element)!==ref.name)) throw new Error("Target changed during scroll.")
+  if (!visible(element) || disabled(element) || !current(original)) throw new Error("Target changed during scroll.")
   const [x,y,w,h] = box(element)
   const cx = (Math.max(0,x)+Math.min(innerWidth,x+w))/2
   const cy = (Math.max(0,y)+Math.min(innerHeight,y+h))/2
   if (!element.contains(document.elementFromPoint(cx,cy))) throw new Error("Target centre is covered.")
-  if (op === "click") return JSON.stringify({x:cx,y:cy})
+  if (op === "click") {
+    window[pending] = original
+    return JSON.stringify({x:cx,y:cy})
+  }
   if (element.readOnly || !element.matches("textarea,input:not([type]),input:is([type=text],[type=email],[type=search],[type=tel],[type=url],[type=password])"))
     throw new Error("Expected an editable text field.")
   element.focus()

@@ -42,6 +42,35 @@ A click MUST use native pointer events and reject ambiguous, disabled or covered
 - **WHEN** the agent fills a name and clicks the order button
 - **THEN** the fixture recognises a trusted click and shows the receipt
 
+#### Scenario: Hover changes the action
+
+- **WHEN** moving the pointer replaces, disables, renames or covers the chosen control
+- **THEN** the action fails before pressing a different target
+
+#### Scenario: A link changes destination
+
+- **WHEN** the href changes between inspection and clicking the ID
+- **THEN** the agent must inspect the link again
+
+### Requirement: A document load must finish before the next assertion
+
+The driver SHALL wait for a document navigation that WebKit starts during a click. It MUST discard the patch baseline on a new document and report failed loads.
+
+#### Scenario: A link opens another document
+
+- **WHEN** a flow immediately checks a heading on the destination
+- **THEN** the assertion runs in the new document and the next changes call returns a full image
+
+#### Scenario: The app cancels the link action
+
+- **WHEN** a router prevents default navigation and updates the current page
+- **THEN** the next assertion can check the same document
+
+#### Scenario: A navigation fails
+
+- **WHEN** the target document cannot load
+- **THEN** the agent sees an error and must open a page before inspecting again
+
 ### Requirement: Tests stop on a failed step
 
 A test SHALL identify the first failed step and stop before later actions.
