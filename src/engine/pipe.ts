@@ -12,6 +12,23 @@ export class ProtocolError extends Error {
   }
 }
 
+// A browser that hangs while it starts never notices that its pipe closed, so whatever ends this
+// process has to end the browsers too, the ones that haven't answered yet included.
+const live = new Set<Pipe>()
+const endAll = () => { for (const pipe of live) pipe.kill() }
+function watchForTheEnd() {
+  if (watching) return
+  watching = true
+  process.on('exit', endAll)
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
+    process.on(signal, () => {
+      // Someone else who listens decides when to leave. The browsers go once they do.
+      if (process.listenerCount(signal) === 1) process.exit(code)
+    })
+  }
+}
+let watching = false
+
 /**
  * One browser process and the private pipe to it. Both engines speak JSON messages that end in
  * a zero byte, on file descriptors 3 and 4, so nothing listens on a port.
@@ -32,6 +49,8 @@ export class Pipe {
   constructor(command: string, args: string[], env: NodeJS.ProcessEnv) {
     // A detached child leads its own process group, so closing it takes its helpers with it.
     this.process = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env, detached: true })
+    live.add(this)
+    watchForTheEnd()
     this.out = this.process.stdio[3] as Writable
     const input = this.process.stdio[4] as Readable
     input.on('data', (data: Buffer) => this.read(data))
@@ -39,7 +58,7 @@ export class Pipe {
     input.on('error', () => {})
     this.process.stderr!.on('data', (data: Buffer) => { this.stderr = (this.stderr + data).slice(-4000) })
     this.exited = new Promise((resolve) => {
-      const end = () => { this.end(); resolve() }
+      const end = () => { live.delete(this); this.end(); resolve() }
       this.process.once('exit', end)
       this.process.once('error', (error) => { this.stderr += error.message; end() })
     })

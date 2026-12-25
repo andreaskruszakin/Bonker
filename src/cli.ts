@@ -121,12 +121,18 @@ async function doctor() {
   for (const type of [chromium, webkit]) {
     const began = performance.now()
     try {
-      const browser = await type.launch()
+      const browser = await type.launch({ timeout: 20_000 })
       const page = await browser.newPage()
       await page.setContent('<h1>ok</h1>')
       await browser.close()
       process.stdout.write(`${type.name()}: ready in ${Math.round(performance.now() - began)} ms, ${findBrowser(type.name() as 'chromium')}\n`)
-    } catch (error) { bad++; process.stdout.write(`${type.name()}: ${(error as Error).message.split('\n')[0]}\n  install it with: npx playwright install --with-deps ${type.name()}\n`) }
+    } catch (error) {
+      bad++
+      const [message = ''] = (error as Error).message.split('\n')
+      const help = !/Timeout/.test(message) ? `install it with: npx playwright install --with-deps ${type.name()}`
+        : process.platform === 'darwin' && type === webkit ? 'on a Mac it only starts for a user who is signed in on the screen, so not over plain ssh' : 'it is installed and does not answer'
+      process.stdout.write(`${type.name()}: ${message}\n  ${help}\n`)
+    }
   }
   const { spawnSync } = await import('node:child_process')
   process.stdout.write(spawnSync(ffmpegPath(), ['-version']).status === 0 ? `ffmpeg: ${ffmpegPath()}\n` : 'ffmpeg: missing, only films need it\n')

@@ -8,10 +8,6 @@ import { BrowserContext, type ContextOptions } from './context.ts'
 import type { Page } from './page.ts'
 import { ambient } from './ambient.ts'
 
-const running = new Set<BrowserDriver>()
-// A browser must never outlive the program that opened it, however that program ends.
-process.once('exit', () => { for (const driver of running) driver.kill() })
-
 export class Browser extends Emitter {
   private readonly all = new Set<BrowserContext>()
   private connected = true
@@ -20,7 +16,6 @@ export class Browser extends Emitter {
     super()
     _driver.onclose = () => {
       this.connected = false
-      running.delete(_driver)
       for (const context of this.all) for (const page of context.pages()) page.closed()
       this.emit('disconnected', this)
     }
@@ -63,7 +58,6 @@ export class BrowserType {
       const open: Promise<BrowserDriver> = this.engine === 'chromium' ? ChromiumBrowser.open(pipe) : WebKitBrowser.open(pipe)
       const limit = options.timeout ?? 180_000
       const driver = await (limit ? Promise.race([open, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`browserType.launch: Timeout ${limit}ms exceeded.`)), limit) })]) : open)
-      running.add(driver)
       const browser = new Browser(driver, this)
       browser._slowMo = options.slowMo ?? 0
       return browser
