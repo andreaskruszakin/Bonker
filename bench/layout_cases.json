@@ -1,0 +1,58 @@
+{
+  "sizing": {
+    "css": "section{width:120px;height:40px;padding:8px 10px;border:2px solid #000}\n        #inner{box-sizing:content-box}#outer{box-sizing:border-box}",
+    "body": "<section id=inner></section><section id=outer></section>"
+  },
+  "utilities": {
+    "css": "@layer theme { :root{--spacing:.25rem;--rail:220px} }\n        @layer utilities {\n          .w-full{width:100%}.mx-auto{margin-inline:auto}\n          .p-3{padding:calc(var(--spacing)*3)} .gap-2{gap:calc(var(--spacing)*2)}\n          .grid{display:grid} .h-7{height:calc(var(--spacing)*7)}\n          @media (width >= 40rem) { .sm\\:columns{grid-template-columns:var(--rail) 1fr} }\n        }\n        #workspace{max-width:720px}",
+    "body": "<main id=workspace class=\"w-full mx-auto grid p-3 gap-2 sm:columns\"><aside id=rail class=h-7></aside><section id=content class=h-7></section></main>"
+  },
+  "pointer": {
+    "css": "#veil,#button{position:absolute;left:8px;top:8px;width:104px;height:44px}\n        #veil{pointer-events:none;z-index:4;background:#fff}",
+    "body": "<button id=button>Open</button><div id=veil></div>"
+  },
+  "flex": {
+    "css": "main{display:flex;gap:12px;padding:16px;align-items:center;height:96px}\n        #lead{width:92px;height:28px}#fill{flex:1;height:42px}#tail{width:70px;height:26px}",
+    "body": "<main id=row><div id=lead></div><div id=fill></div><div id=tail></div></main>"
+  },
+  "alignment": {
+    "css": "main{display:flex;height:80px}main div{width:40px;height:20px}\n        #end{align-self:flex-end}#middle{align-self:center}\n        section{display:grid;width:180px;aspect-ratio:3 / 2;align-content:center;\n        grid-template-columns:60px;grid-template-rows:20px;justify-content:end}\n        #chip{width:24px;height:10px;align-self:end;justify-self:center}",
+    "body": "<main><div id=end></div><div id=middle></div></main><section id=grid><div id=chip></div></section>"
+  },
+  "containing-block": {
+    "css": "body{margin:12px}section{height:80px;width:140px}\n        span{position:relative;top:40px;left:70px}\n        #child{width:20px;height:20px;position:relative;top:-50%;left:-50%}\n        #fixed,#absolute{width:10px;height:10px;top:2px;left:5px}\n        #fixed{position:fixed}#absolute{position:absolute}",
+    "body": "<section><span><div id=child></div></span></section><div id=fixed></div><div id=absolute></div>"
+  },
+  "grid": {
+    "css": "main{display:grid;width:620px;grid-template-columns:120px 1fr 2fr;gap:8px 10px}\n        section{height:32px}",
+    "body": "<main id=grid><section id=g0></section><section id=g1></section><section id=g2></section><section id=g3></section><section id=g4></section><section id=g5></section></main>"
+  },
+  "wrap": {
+    "css": "#copy{width:164px;font-family:monospace;font-size:16px;line-height:22px}",
+    "body": "<div id=copy>One two three four five six seven eight nine ten</div><div id=next>After</div>"
+  },
+  "overflow": {
+    "css": "#clip{width:128px;height:28px;overflow:hidden}#wide{width:180px;height:42px}",
+    "body": "<div id=clip><div id=wide>Overflow</div></div>"
+  },
+  "scroll": {
+    "css": "#scroll{height:1200px}#bar{position:sticky;top:8px;height:48px}\n        #pin{position:fixed;bottom:14px;right:22px;width:60px;height:26px}#flow{height:50px}",
+    "body": "<div id=scroll><div id=bar></div><div id=flow></div><div id=pin></div></div>"
+  },
+  "stack": {
+    "css": "button{position:absolute;left:18px;top:12px;width:100px;height:42px}\n        #top{background:#333;z-index:2}#below{z-index:1}",
+    "body": "<button id=top>Save</button><button id=below>Cancel</button>"
+  },
+  "hexi-loading": {
+    "css": "main{height:450px;padding:0 24px 64px;display:flex;flex-direction:column;\n        align-items:center;justify-content:center}#group{width:100%;max-width:640px;display:flex;\n        flex-direction:column;gap:12px}#pill{margin-left:12px;width:112px;height:8px}#tray{width:100%;height:40px}",
+    "body": "<main id=workspace><div id=group><div id=pill></div><div id=tray></div></div></main>"
+  },
+  "hexi-composer": {
+    "css": "#shell{width:100%;max-width:640px;margin:0 auto;border:1px solid #aaa;\n        border-radius:20px;padding:5px}#prompt{padding:12px;line-height:20px}footer{display:flex;\n        gap:4px;justify-content:space-between;align-items:center}button{width:28px;height:28px;padding:0}",
+    "body": "<main id=shell><div id=prompt>Ask anything</div><footer id=actions><button id=add>+</button><button id=send>↑</button></footer></main>"
+  },
+  "seeded": {
+    "css": "button{position:absolute;top:20px;width:100px;height:40px}\n        #first{left:10px}#second{left:86px}#blocked{left:280px}\n        #cover{position:absolute;left:280px;top:20px;width:100px;height:40px;background:#111;z-index:9}\n        #cut{width:48px;height:10px;line-height:20px;overflow:hidden}\n        #dim{margin-top:80px;color:#aaa;background:white}",
+    "body": "<button id=first>A</button><button id=second>B</button><button id=blocked>C</button><div id=cover></div><div id=cut>Clipped text</div><div id=dim>Low contrast</div>"
+  }
+}

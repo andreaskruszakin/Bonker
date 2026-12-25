@@ -94,4 +94,4 @@ python -m unittest discover -s tests -v
 
 [Behaviour spec](openspec/specs/linux-capture/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
 
-Inspired by Daniel White's [Native Kit](https://github.com/danielwh2/native-kit). The [dashboard fixture](bench/dashboard.html) retains [his license](bench/LICENSE.dashboard). Cruncher ships neither a browser nor FFmpeg.
+Inspired by Daniel White's [Native Kit](https://github.com/danielwh2/native-kit). The [dashboard](bench/dashboard.html) and [layout fixtures](bench/layout_cases.json) retain [his license](bench/LICENSE.dashboard). Run the [110-box comparison](bench/README.md#layout-accuracy) to check geometry against Chromium and WebKit. Cruncher ships neither a browser nor FFmpeg.

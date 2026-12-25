@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `bench/layout.py`, `layout_cases.json` and the two browser drivers compare 110 boxes with Chromium and WebKit. The Ubuntu comparison job now catches layout drift, failed scrolling and clicks accepted through a blocking overlay.
 - `media.film_view` pauses presentation only when the scene declares `window.render.canRunHidden`. The launch film opts in. `tests/test_movie.py` covers visibility on success and failure and scenes that need animation callbacks.
 - `media.encoder_input` streams frames to FFmpeg over a local socket with a per-write deadline from `Browser`. The tests cover stalled, early and empty encoder exits so failed renders leave existing movies intact.
 - `bench/film.py` measures four recording paths with the full 60 fps scene. `bench/film_report.py` rejects mismatched frame hashes and output sizes. The Linux workflow checks a shorter sequence on both distributions.

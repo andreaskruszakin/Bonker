@@ -40,8 +40,19 @@ print(json.dumps({"result": {"version": "9f6e52d"}}), flush=True)
 first = True
 for line in sys.stdin:
     request = json.loads(line)
+    if request["op"] == "layout":
+        if request["scroll"]:
+            call("preview_act", action="scroll", deltaY=request["scroll"])
+        nodes = call("scene_query")["nodes"]
+        boxes = {
+            n["nodeKey"][1:]: [n["box"][k] for k in ("x", "y", "w", "h")]
+            for n in nodes
+            if n["nodeKey"].startswith("#")
+        }
+        print(json.dumps({"result": boxes}), flush=True)
+        continue
     if request["op"] != "capture":
-        raise ValueError("This benchmark only measures rendering.")
+        raise ValueError("Expected a layout query or capture.")
     if not first:
         call("clock_step", mode="manual", frames=1)
     first = False

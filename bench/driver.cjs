@@ -22,6 +22,13 @@ async function run() {
       if (op === 'open') {
         await open(source)
         reply(true)
+      } else if (op === 'layout') {
+        reply(await page.evaluate(() => Object.fromEntries(
+          [...document.querySelectorAll('[id]')].map(element => {
+            const { x, y, width, height } = element.getBoundingClientRect()
+            return [element.id, [x, y, width, height]]
+          })
+        )))
       } else if (op === 'inspect') {
         reply(await page.evaluate(() => ({
           controls: [...document.querySelectorAll('button')].map(button => {
