@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `bench/browser_film.py` compares the full 4K launch film across Cruncher and three Playwright paths. `driver.cjs`, `film.py` and `fidelity.py` feed FFmpeg matching frames and check each source. `film_report.py` charts the five runs. `test_fidelity.py` rejects repeated timestamps even when the frame count is right.
 - `png._flat` feeds `_pixels.pack_flat` row ranges into one compression stream, avoiding a 23.7 MiB RGB allocation on 4K captures. `tests/test_changes.py` covers partial strips and mixed detail. `bench/idle.py` records peak worker memory and PNG hashes.
 - `media.compare` compares strips so a one-pixel 4K change needs 85 MiB peak RAM instead of 176 MiB. `tests/test_movie.py` covers transparent pixels and distant changes. `bench/diff.py` verifies the CLI results and both halves of each saved pair.
 - `wait_all` in `page.js`, the Python client, CLI and MCP checks related facts in one page sample. The checkout verifies the receipt and amount together. `tests/test_browser.py` and `tests/test_agent.py` catch contradictory states and partial number matches. `bench/switches.py --together` applies the same checks to all four drivers.
