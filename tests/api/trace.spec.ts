@@ -20,9 +20,9 @@ const shop = `<!doctype html><title>Shop</title><link rel="stylesheet" href="/sh
 <label>Name <input></label><button>Save</button><output></output>
 <script>document.querySelector('button').onclick = async () => {
   const answer = await fetch('/orders', { method: 'POST', body: document.querySelector('input').value })
-  document.querySelector('output').textContent = 'Saved as ' + (await answer.json()).id
   await fetch('/missing')
   console.error('The receipt is missing')
+  document.querySelector('output').textContent = 'Saved as ' + (await answer.json()).id
 }</script>`
 let server: Server
 let home = ''
@@ -49,7 +49,7 @@ type Info = { outputPath(...parts: string[]): string }
 async function run(info: Info, config: string, spec: string, ...args: string[]): Promise<{ code: number; text: string; folder: string }> {
   const folder = info.outputPath('project')
   await mkdir(folder, { recursive: true })
-  await writeFile(join(folder, 'playwright.config.ts'), `export default { testDir: '.', workers: 2, reporter: 'list', ${config} }`)
+  await writeFile(join(folder, 'playwright.config.ts'), `export default { testDir: '.', workers: 2, timeout: 10_000, reporter: 'list', ${config} }`)
   await writeFile(join(folder, 'shop.spec.ts'), `import { expect, test } from '@playwright/test'\n${spec}`)
   return new Promise((resolve) => execFile(process.execPath, [cli, 'test', ...args], { cwd: folder }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr, folder })))
 }
@@ -67,7 +67,6 @@ test('saves an order', async ({ page }) => {
   await test.step('fill the form', async () => { await page.getByLabel('Name').fill('Ada') })
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.locator('output')).toHaveText('Saved as A-17')
-  await page.waitForEvent('console')
   expect(await page.title()).toBe('Shop')
   await expect(page.locator('output')).toHaveText('${receipt}', { timeout: 300 })
 })`
@@ -130,7 +129,7 @@ test('a trace holds the actions, the pages, the requests and the error, and read
 
   const read = await new Promise<string>((resolve) => execFile(process.execPath, [cli, 'trace', path], (_, stdout, stderr) => resolve(stdout + stderr)))
   expect(read.split('\n').length).toBeLessThan(60)
-  for (const part of ['saves an order', 'fill the form', 'Failed at', 'shop.spec.ts:11', 'Saved as B-1', 'The receipt is missing', '404']) expect(read).toContain(part)
+  for (const part of ['saves an order', 'fill the form', 'Failed at', 'shop.spec.ts:10', 'Saved as B-1', 'The receipt is missing', '404']) expect(read).toContain(part)
 })
 
 test('a long trace still reads in under 60 lines', async ({ browserName }, info) => {
