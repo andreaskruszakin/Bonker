@@ -54,6 +54,7 @@ export function parseSelector(selector: string): { path: Step[][]; steps: Step[]
     if (engine === 'text') steps.push({ text: textBody(body), own: true })
     else if (engine === 'xpath' || (!engine && /^(\(*\/\/|\.\.)/.test(part))) steps.push({ xpath: body })
     else if (!engine && /^(["']).*\1$/s.test(part)) steps.push({ text: textBody(part), own: true })
+    else if (engine === 'aria-ref') steps.push({ ref: body })
     else if (engine === 'nth') steps.push({ nth: Number(body) })
     else if (engine === 'visible') steps.push({ visible: body === 'true' })
     else if (engine === 'id') steps.push({ css: `[id=${JSON.stringify(body)}]` })

@@ -567,8 +567,9 @@ export class Page extends LocatorOwner implements PageHost {
   /** @internal */ async _frameShot(type: 'png' | 'jpeg') { const viewport = this.viewportSize()!; const webkit = this._context.browser()?.browserType().name() === 'webkit'; const { x, y } = webkit ? { x: 0, y: 0 } : await this.main.evaluate(() => ({ x: scrollX, y: scrollY })); return this.driver.screenshot({ rect: { x, y, ...viewport }, type, quality: 100, wholePage: false, transparent: false, cssScale: false }) }
 
   /** Waits until fonts, images, finite animations and layout have come to rest. */
-  async settled({ timeout }: { timeout?: number } = {}) {
+  async settled({ timeout, skipMotion }: { timeout?: number; /** Jump animations to their end instead of waiting for them. */ skipMotion?: boolean } = {}) {
     const limit = deadline(timeout, this._timeout() || 10_000)
+    if (skipMotion) await this.main._call('function() { return this.finishMotion() }', [], true, limit)
     await this.main._call('function(t) { return this.settled(t) }', [{ value: limit.left() }], true, limit)
   }
 }

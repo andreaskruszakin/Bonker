@@ -1,0 +1,82 @@
+// The browser stays open between commands: `open` starts a small background process, and every later
+// command is one line over a socket only this user can reach.
+import { createConnection, createServer } from 'node:net'
+import { spawn } from 'node:child_process'
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+import { homedir, tmpdir } from 'node:os'
+import { Session, type Call, type Reply } from './session.ts'
+
+type Answer = Reply & { failed?: boolean }
+const idle = 20 * 60_000
+const home = () => { const folder = process.env.XDG_RUNTIME_DIR ? join(process.env.XDG_RUNTIME_DIR, 'bonker') : join(homedir() || tmpdir(), '.cache', 'bonker', 'sessions'); mkdirSync(folder, { recursive: true, mode: 0o700 }); chmodSync(folder, 0o700); return folder }
+/** Each agent conversation gets a browser of its own. Without one to go by, each folder does. */
+export const sessionName = (given?: string) => given ?? process.env.BONKER_SESSION ?? createHash('sha256').update(process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CODEX_SESSION_ID ?? process.env.T3CODE_THREAD_ID ?? process.cwd()).digest('hex').slice(0, 10)
+const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return join(home(), `${name}.sock`) }
+
+export function ask(name: string, call: Call): Promise<Answer> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection(socketOf(name))
+    let text = ''
+    socket.on('connect', () => socket.write(`${JSON.stringify(call)}\n`))
+    socket.on('data', (data) => { text += data })
+    socket.on('error', reject)
+    socket.on('close', () => { if (text) resolve(JSON.parse(text)); else reject(Object.assign(new Error('The session ended before it answered'), { code: 'EMPTY' })) })
+    socket.setEncoding('utf8')
+  })
+}
+const absent = (error: any) => error?.code === 'ENOENT' || error?.code === 'ECONNREFUSED'
+/** Sends a command, starting the session first when the command is one that opens a page. */
+export async function send(name: string, call: Call, entry: string): Promise<Answer> {
+  try { return await ask(name, call) } catch (error) {
+    if (!absent(error)) throw error
+    if (call.name !== 'open') return { failed: true, text: 'No page is open. Start with: bonker open <url>' }
+  }
+  const log = join(home(), `${name}.log`)
+  const child = spawn(process.execPath, [entry, '__serve', name], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], cwd: homedir() || '/' })
+  await new Promise<void>((resolve, reject) => { child.stdout!.once('data', () => resolve()); child.once('exit', (code) => reject(new Error(`The session could not start (exit ${code}). See ${log}`))) })
+  child.stdout!.destroy()
+  child.unref()
+  return ask(name, call)
+}
+export async function serve(name: string) {
+  const path = socketOf(name)
+  const note = join(home(), `${name}.json`)
+  rmSync(path, { force: true })
+  const session = new Session()
+  let last = Date.now()
+  let queue: Promise<unknown> = Promise.resolve()
+  const stop = async () => { server.close(); rmSync(path, { force: true }); rmSync(note, { force: true }); await Promise.race([session.close(), new Promise((resolve) => setTimeout(resolve, 3000))]); process.exit(0) }
+  const server = createServer((socket) => {
+    let text = ''
+    socket.setEncoding('utf8')
+    socket.on('error', () => {})
+    socket.on('data', (data) => {
+      text += data
+      if (!text.endsWith('\n')) return
+      const call: Call = JSON.parse(text)
+      last = Date.now()
+      // Commands run one at a time, in the order they came.
+      queue = queue.then(async () => {
+        let answer: Answer
+        if (call.name === 'close') { socket.end(JSON.stringify({ text: 'closed' })); await stop(); return }
+        try { answer = await session.run(call) } catch (error) { answer = { failed: true, text: (error as Error).message } }
+        last = Date.now()
+        writeFileSync(note, JSON.stringify({ pid: process.pid, cwd: call.cwd, last: call.name, at: new Date().toISOString() }))
+        socket.end(JSON.stringify(answer))
+      })
+    })
+  })
+  process.umask(0o077)
+  await new Promise<void>((resolve) => server.listen(path, resolve))
+  setInterval(() => { if (Date.now() - last > idle) void stop() }, 30_000)
+  process.on('SIGTERM', () => void stop())
+  process.on('unhandledRejection', () => {})
+  process.stdout.on('error', () => {})
+  process.stdout.write('ready\n')
+}
+export function sessions() {
+  const folder = home()
+  return readdirSync(folder).filter((file) => file.endsWith('.json')).map((file) => ({ name: file.slice(0, -5), ...JSON.parse(readFileSync(join(folder, file), 'utf8')) }))
+}

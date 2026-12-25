@@ -197,14 +197,14 @@ export class Frame extends LocatorOwner {
     return loaderId ? page._documents.get(loaderId)?.request._response ?? null : null
   }
   /** `load` fires before lazy code has arrived and drawn. This waits for that code and one painted
-   * frame, 150 ms at most, so what follows sees the page a person would.
+   * frame, 500 ms at most, so what follows sees the page a person would.
    * @internal */
-  async _calm() {
-    const limit = deadline(150, 150)
+  async _calm(most = 500) {
+    const limit = deadline(most, most)
     try {
-      for (let turn = 0; turn < 3 && !limit.over(); turn++) {
+      for (let turn = 0; turn < 10 && !limit.over(); turn++) {
         await this._until(() => !this._code.size, limit, () => '')
-        await this._call('function() { return this.drawn() }', [], true, limit)
+        await this._call('function(t) { return this.calm(t) }', [{ value: limit.left() }], true, limit)
         if (!this._code.size) return
       }
     } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }

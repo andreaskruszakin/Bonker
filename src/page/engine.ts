@@ -416,6 +416,32 @@ class Engine {
     for (const name of names) window.addEventListener(name, listen, { capture: true, passive: false })
     this.guard = guard
   }
+  /** Resolves once the page has stopped building itself: two frames in a row in which nothing was
+   *  added and the main thread answered at once. A framework that renders in slices keeps it busy
+   *  between frames without touching the page, which is what the second check is for. */
+  async calm(most: number) {
+    const clock = real()
+    const end = clock.now() + most
+    let grew = false
+    const watch = new MutationObserver(() => { grew = true })
+    watch.observe(document, { subtree: true, childList: true })
+    const { port1, port2 } = new MessageChannel()
+    const answer = () => new Promise<number>((resolve) => { const at = clock.now(); port1.onmessage = () => resolve(clock.now() - at); port2.postMessage(0) })
+    const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
+    for (let quiet = 0; quiet < 2 && clock.now() < end;) {
+      const from = clock.now()
+      await next()
+      const gap = clock.now() - from
+      // The first answer waits for the frame's own painting, which a looping animation always has.
+      await answer()
+      const late = Math.max(await answer(), await answer(), await answer())
+      quiet = grew || late > 4 || gap > 100 ? 0 : quiet + 1
+      grew = false
+    }
+    watch.disconnect()
+    port1.close()
+    return true
+  }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets 50 ms. */
   drawn() { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), 50) }) }
   landed() {
@@ -647,6 +673,8 @@ class Engine {
     }
   }
   private restoreMotion?: () => void
+  /** Jumps every finite animation to its last frame. */
+  finishMotion() { let count = 0; for (const animation of document.getAnimations()) if (animation.playState === 'running' && animation.playbackRate && Number.isFinite(animation.effect?.getComputedTiming().endTime as number)) { try { animation.finish(); count++ } catch {} } return count }
   async painted() { await document.fonts?.ready; await frame(); await frame(); return true }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {

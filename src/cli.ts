@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-import { pathToFileURL } from 'node:url'
+import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import { runTests, type Options } from './runner/run.ts'
+import type { Call } from './agent/session.ts'
 
 const entry = new URL('./shim.js', import.meta.url).href
-const help = `bonker test [files...]          run a project's tests, Playwright files included, as they are
+const testHelp = `bonker test [files...]          run a project's tests, Playwright files included, as they are
 
   -c, --config <file>           bonker.config or playwright.config, found by itself in this folder
   --project <name...>           only these projects
@@ -57,22 +59,125 @@ function parseTest(args: string[]): Options {
       case '--trace': case '--tsconfig': case '--ui-host': case '--ui-port': value(); break
       case '--debug': case '--ui': throw new Error(`${arg} is not available in Bonker. A failed test leaves error-context.md with the page, console and requests in it.`)
       default:
-        if (arg.startsWith('-')) throw new Error(`unknown option '${arg}'\n\n${help}`)
+        if (arg.startsWith('-')) throw new Error(`unknown option '${arg}'\n\n${testHelp}`)
         options.files.push(arg)
     }
   }
   return options
 }
 
+const help = `Bonker drives a real browser: Chromium, or the WebKit in Safari.
+
+Open a page, act on it, prove it. The browser stays open between commands.
+
+  bonker open <url>                 a fresh browser on this page, and its outline
+      --size 390x844  --phone  --device "Pixel 7"  --scale 2  --browser webkit
+      --dark  --reduced-motion  --login login.json  --headed
+  bonker look [target]              the page as an outline. e12 is a ref you can act on
+  bonker click <target>             also dblclick, tap, hover, focus, check, uncheck
+      --accept ["text"]             say OK to the confirm or prompt it opens
+      --right  --with Shift
+  bonker fill <target> <text>       also select <target> <option>, upload <target> <file>
+  bonker press <key...>             Enter, Control+K. Also type <text>
+  bonker drag <target> <target>     or --by 120,0
+  bonker scroll [down|up|top|bottom|pixels|target]
+  bonker goto <url>                 also back, reload, tabs, tab <n>, size 768x900, dark, light
+  bonker wait <text|time>
+  bonker text [target]              what it says, as plain text
+  bonker eval <js>
+
+A target is a ref (e12), the words on the control ("Place order"), or a CSS selector.
+Every action answers with what changed, console errors and failed requests.
+
+  bonker expect "Paid by Alex"      waits up to 5 s for it, exit code 1 when it isn't so
+  bonker expect <target> <text>     --exact --gone --count 3 --value x --checked --focused --disabled --url /done
+  bonker save tests/checkout.spec.ts     everything since open, as a test that runs without an agent
+  bonker login login.json           cookies and storage, for --login next time
+
+  bonker shot [file.png] [target]   once motion has ended and images are in. --full, --live
+  bonker proof before <url>         pictures at 390 and 1440 wide, then make the change, then
+  bonker proof after                the same again, side by side.  --widths  --both  --full  --do "click Menu"
+  bonker track <target...>          how it moves, frame by frame: distance, time and easing
+      --do "click Open"  --for 600  --json frames.json
+  bonker film out.mp4 --for 6s      every frame at its exact time. --at "500 click Save"  --fps 60
+
+  bonker do                         several commands from stdin, one per line, stops at the first failure
+  bonker close                      also closes itself after 20 quiet minutes
+  bonker sessions                   what is open
+
+  bonker test [files...]            run a project's tests, Playwright files included. bonker test --help
+  bonker mcp                        the same commands as MCP tools on stdio
+  bonker doctor                     what is installed
+
+  --session <name>                  a browser of your own, for agents that work side by side
+  --on <url>                        open, run one command, close: bonker shot --on localhost:3000 home.png
+`
+
+async function doctor() {
+  const { findBrowser } = await import('./engine/launch.ts')
+  const { chromium, webkit } = await import('./api/browser.ts')
+  const { ffmpegPath } = await import('./api/video.ts')
+  let bad = 0
+  for (const type of [chromium, webkit]) {
+    const began = performance.now()
+    try {
+      const browser = await type.launch()
+      const page = await browser.newPage()
+      await page.setContent('<h1>ok</h1>')
+      await browser.close()
+      process.stdout.write(`${type.name()}: ready in ${Math.round(performance.now() - began)} ms, ${findBrowser(type.name() as 'chromium')}\n`)
+    } catch (error) { bad++; process.stdout.write(`${type.name()}: ${(error as Error).message.split('\n')[0]}\n  install it with: npx playwright install --with-deps ${type.name()}\n`) }
+  }
+  const { spawnSync } = await import('node:child_process')
+  process.stdout.write(spawnSync(ffmpegPath(), ['-version']).status === 0 ? `ffmpeg: ${ffmpegPath()}\n` : 'ffmpeg: missing, only films need it\n')
+  return bad === 2 ? 1 : 0
+}
+
+async function version() { const { readFile } = await import('node:fs/promises'); return JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version as string }
+
+async function agent(argv: string[]): Promise<number> {
+  const { parse, words, Session } = await import('./agent/session.ts')
+  const { send, serve, sessionName, sessions } = await import('./agent/remote.ts')
+  if (argv[0] === '__serve') { await serve(argv[1]!); return -1 }
+  const first = parse(argv)
+  const name = typeof first.flags.session === 'string' ? first.flags.session : undefined
+  const on = typeof first.flags.on === 'string' ? first.flags.on : undefined
+  delete first.flags.session
+  if (first.name === 'sessions') { const all = sessions(); process.stdout.write(all.length ? all.map((one) => `${one.name}  ${one.last} at ${one.at}  ${one.cwd}\n`).join('') : 'no session is open\n'); return 0 }
+  const calls: Call[] = []
+  if (first.name === 'do') {
+    const lines = first.args.length ? first.args : await (async () => { const all: string[] = []; for await (const line of createInterface({ input: process.stdin })) all.push(line); return all })()
+    for (const line of lines) if (line.trim() && !line.trim().startsWith('#')) calls.push({ ...parse(words(line)), cwd: process.cwd() })
+  } else calls.push({ ...first, cwd: process.cwd() })
+  let single: InstanceType<typeof Session> | undefined
+  try {
+    if (on || calls.every((call) => call.name === 'proof')) single = new Session()
+    if (on) {
+      const { args: _args, name: _name, flags } = first
+      await single!.run({ name: 'open', args: [on], flags: { ...flags, quiet: true }, cwd: process.cwd() })
+    }
+    for (const [index, call] of calls.entries()) {
+      delete call.flags.on
+      const answer = single ? await single.run(call).catch((error: Error) => ({ failed: true, text: error.message })) : await send(sessionName(name), call, fileURLToPath(import.meta.url))
+      const failed = 'failed' in answer && answer.failed
+      ;(failed ? process.stderr : process.stdout).write(`${calls.length > 1 ? `${index ? '\n' : ''}> ${[call.name, ...call.args].join(' ')}\n` : ''}${answer.text}\n`)
+      if (failed) return 1
+    }
+    return 0
+  } finally { await single?.close() }
+}
+
 async function main() {
   const [command, ...rest] = process.argv.slice(2)
   if (command === 'test') {
-    if (rest.includes('--help') || rest.includes('-h')) { process.stdout.write(help); return 0 }
+    if (rest.includes('--help') || rest.includes('-h')) { process.stdout.write(testHelp); return 0 }
     return runTests(parseTest(rest), entry)
   }
-  process.stdout.write(help)
-  return command && !['help', '--help', '-h'].includes(command) ? 1 : 0
+  if (!command || ['help', '--help', '-h'].includes(command)) { process.stdout.write(help); return 0 }
+  if (command === '--version' || command === '-v') { process.stdout.write(`${await version()}\n`); return 0 }
+  if (command === 'mcp') { const { mcp } = await import('./agent/mcp.ts'); await mcp(await version()); return 0 }
+  if (command === 'doctor') return doctor()
+  return agent([command, ...rest])
 }
 process.stdout.on('error', () => process.exit(1))
-main().then((code) => { process.exitCode = code; setTimeout(() => process.exit(code), 500).unref() }, (error) => { process.stderr.write(`${error?.stack ?? error}\n`); process.exit(1) })
-void pathToFileURL
+main().then((code) => { if (code < 0) return; process.exitCode = code; setTimeout(() => process.exit(code), 500).unref() }, (error) => { process.stderr.write(`${process.env.BONKER_DEBUG ? error?.stack ?? error : error?.message ?? error}\n`); process.exit(1) })
