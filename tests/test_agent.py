@@ -57,7 +57,26 @@ class AgentTests(unittest.TestCase):
         self.assertIn("error", self.tool("reopen", source="examples/checkout.html"))
         self.assertIn("error", self.tool("capture", instant=True, region="#next"))
         self.assertIn("error", self.tool("fill", target="#next"))
+        for checks in (
+            [],
+            [{}],
+            ["#value"],
+            [{"selector": "p", "exact": True}],
+            [{"selector": "#value", "text": 1}],
+            [{"selector": "p"}] * 33,
+        ):
+            self.assertIn("error", self.tool("wait_all", checks=checks))
         self.assertTrue(self.tool("inspect")["result"]["isError"])
+
+    def test_wait_all_checks_the_whole_number(self):
+        self.start("examples/counter.html")
+        for _ in range(10):
+            self.tool("click", target="#next")
+        checks = [{"selector": "#value", "text": "1", "exact": True}, {"selector": "#next"}]
+        self.assertTrue(self.tool("wait_all", checks=checks)["result"]["isError"])
+        checks[0]["text"] = "10"
+        result = self.tool("wait_all", checks=checks)["result"]
+        self.assertEqual(len(json.loads(result["content"][0]["text"])["bounds"]), 2)
 
     def test_release_drops_worker_and_control_ids_but_keeps_connection(self):
         self.start("examples/counter.html")

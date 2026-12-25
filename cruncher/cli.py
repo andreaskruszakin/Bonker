@@ -75,6 +75,7 @@ def action(session, step):
         "click": session.click,
         "fill": session.fill,
         "wait": session.wait,
+        "wait_all": session.wait_all,
         "capture": session.capture,
         "record": session.record,
         "open": session.open,

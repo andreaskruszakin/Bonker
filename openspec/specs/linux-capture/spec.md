@@ -90,6 +90,25 @@ The driver SHALL wait for a document navigation that WebKit starts during a clic
 - **WHEN** the target document cannot load
 - **THEN** the agent sees an error and must open a page before inspecting again
 
+### Requirement: Related assertions describe one page state
+
+`wait_all` MUST sample 1 to 32 checks together under one deadline. Each selector MUST resolve to exactly one element, which must be visible. Text checks match a substring unless `exact` requests the whole rendered text. A successful reply SHALL return CSS bounds in request order.
+
+#### Scenario: A payment changes state
+
+- **WHEN** the page alternates between Paid with Pending and Cancelled with Confirmed
+- **THEN** checking Paid and Confirmed together times out even though separate waits can pass
+
+#### Scenario: A counter passes the expected number
+
+- **WHEN** an agent asks for the exact text 1 and the counter shows 10
+- **THEN** the check does not match
+
+#### Scenario: A check list is malformed
+
+- **WHEN** an MCP client sends an empty list, more than 32 checks or an invalid condition
+- **THEN** the server rejects the request before opening the app
+
 ### Requirement: Tests stop on a failed step
 
 A test SHALL identify the first failed step and stop before later actions.

@@ -5,10 +5,27 @@ import sys
 from contextlib import ExitStack
 
 from . import CrunchError, Session, __version__
+from .session import MAX_CHECKS, validate_checks
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTANT = "Skip asset and motion checks for a known static viewport. Cannot use with region."
 FLAGS = {"reset", "instant"}
+CHECKS = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": MAX_CHECKS,
+    "items": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["selector"],
+        "dependentRequired": {"exact": ["text"]},
+        "properties": {
+            "selector": {"type": "string", "pattern": r"\S"},
+            "text": {"type": "string", "description": "Text to find in the element"},
+            "exact": {"type": "boolean", "description": "Match the entire visible text"},
+        },
+    },
+}
 TOOLS = {
     "inspect": ("List control IDs, labels and CSS bounds in the current page.", {}, []),
     "click": (
@@ -25,6 +42,11 @@ TOOLS = {
         "Wait for a visible element and optional text.",
         {"selector": "CSS selector", "text": "Text to find"},
         ["selector"],
+    ),
+    "wait_all": (
+        "Wait until all checks hold together. Each selector must match one visible element.",
+        {"checks": CHECKS},
+        ["checks"],
     ),
     "capture": (
         "Return one settled PNG, optionally cropped to a CSS selector.",
@@ -59,7 +81,9 @@ def catalog():
                 "type": "object",
                 "additionalProperties": False,
                 "properties": {
-                    k: {"type": "boolean" if k in FLAGS else "string", "description": v}
+                    k: v
+                    if isinstance(v, dict)
+                    else {"type": "boolean" if k in FLAGS else "string", "description": v}
                     for k, v in props.items()
                 },
                 "required": required,
@@ -71,6 +95,9 @@ def catalog():
 
 def validate(name, args):
     _, props, required = TOOLS[name]
+    if name == "wait_all" and isinstance(args, dict) and args.keys() == {"checks"}:
+        validate_checks(args["checks"])
+        return
     if (
         not isinstance(args, dict)
         or set(args) - props.keys()

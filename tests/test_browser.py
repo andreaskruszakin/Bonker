@@ -27,6 +27,34 @@ class BrowserTests(unittest.TestCase):
         source.write_text("<!doctype html><meta charset=utf-8><style>body{margin:0}</style>" + body)
         self.page.open(source)
 
+    def test_checks_must_match_in_the_same_page_state(self):
+        source = self.root / "alternating.html"
+        source.write_text("""<h1>Paid</h1><p>Pending</p>
+          <script>
+            let paid = true
+            function toggle() {
+              paid = !paid
+              document.querySelector("h1").textContent = paid ? "Paid" : "Cancelled"
+              document.querySelector("p").textContent = paid ? "Pending" : "Confirmed"
+              requestAnimationFrame(toggle)
+            }
+            requestAnimationFrame(toggle)
+          </script>""")
+        with Session(320, 180, timeout=1) as page:
+            page.open(source)
+            checks = [{"selector": "h1", "text": "Paid"}, {"selector": "p", "text": "Confirmed"}]
+            for check in checks:
+                page.wait(**check)
+            with self.assertRaisesRegex(CrunchError, "Timed out"):
+                page.wait_all(checks)
+            checks[1]["text"] = "Pending"
+            result = page.wait_all(checks)
+            self.assertTrue(result["matched"])
+            self.assertEqual(len(result["bounds"]), 2)
+            self.assertLess(result["bounds"][0][1], result["bounds"][1][1])
+            with self.assertRaisesRegex(CrunchError, "Check 1"):
+                page.wait_all([{"selector": "h1, p"}])
+
     def test_motion_preference_precedes_scripts_and_is_session_local(self):
         source = self.root / "motion.html"
         source.write_text("""<!doctype html>

@@ -134,6 +134,8 @@ Add `--browsers` for an HTTP or HTTPS app with visible, uniquely named navigatio
 
 Only use the loop on a read-only test flow. Each step runs repeatedly, and the reference adapter is intended for stable control lists. `python bench/switches.py out/site.json --browsers --rounds 4` gives each of the four drivers one turn in each position when no extra baseline is set. See the [real app results](../docs/LINUX.md).
 
+Add `--together` to check the heading, page content and selected link in one page sample per attempt. Cruncher uses `wait_all`. Each Playwright driver evaluates the same conditions in one `waitForFunction` call. Every selector must match exactly one visible element. Without the flag, the drivers run separate waits to reproduce the earlier measurements.
+
 In one private app we alternated two documentation pages at 2560 × 1440, with normal motion. A 14 × 14 theme indicator changes colour twice a second. It was the only rectangle excluded from the cross-run comparison. Each capture still had to settle across the whole screen. All remaining pixels matched. Across six paired runs, 48 switches per build, the pooled median barely changed, from 349 to 347 ms. The 95th percentile fell from 509 to 421 ms. The script uses inclusive percentiles. This effect depends on when a late change lands during the capture.
 
 ## Settled capture results
