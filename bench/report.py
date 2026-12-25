@@ -181,7 +181,33 @@ def patch_chart():
     )
 
 
-def paired_chart(heading, method, metrics, description):
+def agent_chart():
+    samples = rows("joint-agent")
+    groups = [
+        [row["actions"] for row in samples if row["build"] == mode]
+        for mode in ("separate", "together")
+    ]
+    if any(len(group) != 48 for group in groups):
+        raise ValueError("Expected 48 pairs of MCP sessions")
+    metrics = [
+        (title, unit, [median(row[key] for row in group) for group in groups])
+        for key, title, unit in [
+            ("calls", "Tool calls", ""),
+            ("bytes", "Traffic", "B"),
+            ("ms", "Elapsed", "ms"),
+            ("cpu_ms", "Process CPU", "ms"),
+        ]
+    ]
+    return paired_chart(
+        "Ten MCP clicks with two checks after each",
+        "joint checks",
+        metrics,
+        "MCP action cost for 48 pairs of sessions",
+        baseline="separate checks",
+    )
+
+
+def paired_chart(heading, method, metrics, description, *, baseline="copied frame"):
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="{description}">',
         '<rect width="800" height="340" fill="#fafafa" rx="18"/>',
@@ -197,18 +223,26 @@ def paired_chart(heading, method, metrics, description):
             parts.append(
                 f'<rect x="194" y="{y - 12}" width="{380 * value / max(before, after):.2f}" height="12" fill="{color}" rx="3"/>'
             )
-            parts.append(f'<text x="680" y="{y}" text-anchor="end">{value:.1f} {unit}</text>')
+            display = f"{value:,.0f}" if unit in ("", "B") else f"{value:.1f}"
+            parts.append(f'<text x="680" y="{y}" text-anchor="end">{display} {unit}</text>')
         parts.append(
             f'<text x="770" y="{top + 12}" text-anchor="end">{after / before - 1:+.1%}</text>'
         )
     parts.append(
-        f'<text x="26" y="320">Gray: copied frame. Blue: {method}. Shorter bars are better.</text>'
+        f'<text x="26" y="320">Gray: {baseline}. Blue: {method}. Shorter bars are better.</text>'
     )
     return "\n".join([*parts, "</g></svg>", ""])
 
 
-def live_chart():
-    runs = [row for row in rows("switches") if "build" in row]
+def live_chart(*, together=False):
+    runs = [row for row in rows("joint-live" if together else "switches") if "build" in row]
+    if any(row.get("together", False) != together for row in runs):
+        raise ValueError("Mixed page checks")
+    heading = (
+        "128 switches with three simultaneous checks and a 2× PNG"
+        if together
+        else "128 page switches with a verified 2560 × 1440 PNG"
+    )
     names = {
         "current": "Cruncher",
         "chromium-fast": "Tuned Chromium",
@@ -222,7 +256,7 @@ def live_chart():
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 482" role="img" aria-label="128 verified page switches on Linux">',
         '<rect width="800" height="482" fill="#fafafa" rx="18"/>',
         '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
-        '<text x="24" y="40" font-size="22" font-weight="600">128 page switches with a verified 2560 × 1440 PNG</text>',
+        f'<text x="24" y="40" font-size="22" font-weight="600">{heading}</text>',
     ]
     for index, (key, title, factor, unit) in enumerate(
         [
@@ -263,3 +297,5 @@ if __name__ == "__main__":
     Path("assets/settled-memory.svg").write_text(idle_chart(settled=True))
     Path("assets/patch-rows.svg").write_text(patch_chart())
     Path("assets/switches.svg").write_text(live_chart())
+    Path("assets/joint-live.svg").write_text(live_chart(together=True))
+    Path("assets/joint-agent.svg").write_text(agent_chart())

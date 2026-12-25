@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 482" role="img" aria-label="128 verified page switches on Linux">
+<rect width="800" height="482" fill="#fafafa" rx="18"/>
+<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">
+<text x="24" y="40" font-size="22" font-weight="600">128 switches with three simultaneous checks and a 2× PNG</text>
+<text x="24" y="85" font-size="18" font-weight="600">One switch</text>
+<text x="24" y="117">Cruncher</text>
+<rect x="172" y="105" width="68.39" height="12" rx="3" fill="#1859de"/>
+<text x="383" y="117" text-anchor="end">369 ms</text>
+<text x="24" y="149">Tuned Chromium</text>
+<rect x="172" y="137" width="65.60" height="12" rx="3" fill="#b9bdc6"/>
+<text x="383" y="149" text-anchor="end">354 ms</text>
+<text x="24" y="181">Chromium</text>
+<rect x="172" y="169" width="83.12" height="12" rx="3" fill="#b9bdc6"/>
+<text x="383" y="181" text-anchor="end">448 ms</text>
+<text x="24" y="213">WebKit</text>
+<rect x="172" y="201" width="135.00" height="12" rx="3" fill="#b9bdc6"/>
+<text x="383" y="213" text-anchor="end">728 ms</text>
+<text x="414" y="85" font-size="18" font-weight="600">CPU for eight switches</text>
+<text x="414" y="117">Cruncher</text>
+<rect x="562" y="105" width="26.45" height="12" rx="3" fill="#1859de"/>
+<text x="773" y="117" text-anchor="end">3.33 s</text>
+<text x="414" y="149">Tuned Chromium</text>
+<rect x="562" y="137" width="39.30" height="12" rx="3" fill="#b9bdc6"/>
+<text x="773" y="149" text-anchor="end">4.96 s</text>
+<text x="414" y="181">Chromium</text>
+<rect x="562" y="169" width="24.31" height="12" rx="3" fill="#b9bdc6"/>
+<text x="773" y="181" text-anchor="end">3.06 s</text>
+<text x="414" y="213">WebKit</text>
+<rect x="562" y="201" width="135.00" height="12" rx="3" fill="#b9bdc6"/>
+<text x="773" y="213" text-anchor="end">17.02 s</text>
+<text x="24" y="271" font-size="18" font-weight="600">Memory after eight switches</text>
+<text x="24" y="303">Cruncher</text>
+<rect x="172" y="291" width="96.79" height="12" rx="3" fill="#1859de"/>
+<text x="383" y="303" text-anchor="end">434 MiB</text>
+<text x="24" y="335">Tuned Chromium</text>
+<rect x="172" y="323" width="97.25" height="12" rx="3" fill="#b9bdc6"/>
+<text x="383" y="335" text-anchor="end">436 MiB</text>
+<text x="24" y="367">Chromium</text>
+<rect x="172" y="355" width="88.15" height="12" rx="3" fill="#b9bdc6"/>
+<text x="383" y="367" text-anchor="end">395 MiB</text>
+<text x="24" y="399">WebKit</text>
+<rect x="172" y="387" width="135.00" height="12" rx="3" fill="#b9bdc6"/>
+<text x="383" y="399" text-anchor="end">605 MiB</text>
+<text x="414" y="271" font-size="18" font-weight="600">Eight PNGs</text>
+<text x="414" y="303">Cruncher</text>
+<rect x="562" y="291" width="99.29" height="12" rx="3" fill="#1859de"/>
+<text x="773" y="303" text-anchor="end">1.33 MB</text>
+<text x="414" y="335">Tuned Chromium</text>
+<rect x="562" y="323" width="135.00" height="12" rx="3" fill="#b9bdc6"/>
+<text x="773" y="335" text-anchor="end">1.80 MB</text>
+<text x="414" y="367">Chromium</text>
+<rect x="562" y="355" width="93.66" height="12" rx="3" fill="#b9bdc6"/>
+<text x="773" y="367" text-anchor="end">1.25 MB</text>
+<text x="414" y="399">WebKit</text>
+<rect x="562" y="387" width="120.64" height="12" rx="3" fill="#b9bdc6"/>
+<text x="773" y="399" text-anchor="end">1.61 MB</text>
+<text x="24" y="454">Median of four runs per driver. Switch times pool 32 actions each. Shorter bars are better.</text>
+</g></svg>

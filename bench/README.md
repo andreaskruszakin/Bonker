@@ -32,6 +32,14 @@ Across [12 pairs](agent.jsonl) on the devbox, tool discovery fell from 74 to 25 
 
 `park` keeps the document and its memory. `release` discards it. Measure a working browser against another working browser, and a connection waiting for its first tool against another idle connection.
 
+### One page sample for two checks
+
+`python bench/agent.py --compare-checks --rounds 12` alternates two fresh MCP sessions on the same installed build. After each of ten clicks, the client checks the counter value and the button label. It sends either two `wait` requests or one `wait_all` request. The action timer and UTF-8 traffic count cover both directions from the first click through the final reply. They exclude startup, discovery, inspection and release. CPU covers the server and its children. No language model runs in this test.
+
+![Calls, bytes, time and CPU for separate and joint checks](../assets/joint-agent.svg)
+
+In the [first 12 pairs](joint-agent.jsonl), joint checks took 44.2 ms against 41.3 ms for separate calls. We repeated with `--rounds 36` on the same shared host. This time they took 22.0 ms against 30.4 ms. The chart pools both runs. The timing varied, but every ten-click job saved ten calls and 1,890 bytes. Median active memory was within 1 MiB across modes. All 96 connections released their browser.
+
 ## Memory while a 4K page stays open
 
 With the earlier executable in `CRUNCHER_BASELINE`, run `python bench/idle.py`. The [initial run](idle.jsonl) used six alternating pairs of fresh sessions on the first frame of the launch film. Each session wrote an initial instant PNG, six timed repeats and one after `park`. All 96 decoded images matched the same RGB reference at 3840 × 2160.

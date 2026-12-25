@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `wait_all` in `page.js`, the Python client, CLI and MCP checks related facts in one page sample. The checkout verifies the receipt and amount together. `tests/test_browser.py` and `tests/test_agent.py` catch contradictory states and partial number matches. `bench/switches.py --together` applies the same checks to all four drivers.
 - `Browser.handle` updates one patch baseline after encoding, saving a full-frame copy on small changes. `tests/test_changes.py` covers retries. `bench/changes.py` and `bench/report.py` compare both capture modes across 960 reconstructed images.
 - `page.js` checks the focused field before writing and verifies its value after edit handlers. `tests/test_browser.py` covers replaced, locked and rewritten inputs, length limits and multiline values. The MCP tool description and README explain how `fill` reports a rejected edit.
 - `View.snapshot` retains WebKit's immutable bytes during full-screen comparisons. `Browser.image` keeps ordinary copies for patches and regions. `tests/test_buffers.py` verifies lifetime, final release and row layout. `bench/idle.py --settled` measures the memory difference.
