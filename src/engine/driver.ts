@@ -45,7 +45,7 @@ export type Paused = {
   /** Protocol id for answering, which differs from the network id on Chromium. */
   id: string; requestId?: string; frameId?: string; url: string; method: string; headers: Record<string, string>; postData?: Buffer; resourceType: string
 }
-export type FulfillInfo = { status: number; headers: Header[]; body: Buffer }
+export type FulfillInfo = { status: number; headers: Header[]; body: Buffer; /** What the body is when no header says so. */ fallbackType: string }
 export type ContinueInfo = { url?: string; method?: string; headers?: Record<string, string>; postData?: Buffer }
 
 /** What an engine tells the page above it. Implemented once, by `Page`. */

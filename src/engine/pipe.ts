@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 
 export type Json = Record<string, any>
-type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; method: string; owner?: string }
+type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; method: string; owner?: string; now?: (value: any) => void }
 
 /** A command the browser refused, or one that lost its page. `method` names the protocol call. */
 export class ProtocolError extends Error {
@@ -62,16 +62,17 @@ export class Pipe {
       else {
         this.pending.delete(message.id)
         if (message.error) pending.reject(new ProtocolError(pending.method, message.error.message))
-        else pending.resolve(message.result)
+        else { pending.now?.(message.result); pending.resolve(message.result) }
       }
     }
     if (start < data.length) this.chunks.push(data.subarray(start))
   }
 
-  send(method: string, params: Json = {}, extra: Json = {}, owner?: string): Promise<any> {
+  /** `now` runs before the next message is read. A promise would run after it, and miss the events that follow the answer. */
+  send(method: string, params: Json = {}, extra: Json = {}, owner?: string, now?: (value: any) => void): Promise<any> {
     if (this.closed) return Promise.reject(new ProtocolError(method, this.closeReason()))
     const id = ++this.nextId
-    const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method, owner }))
+    const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject, method, owner, now }))
     this.out.write(JSON.stringify({ id, method, params, ...extra }) + '\0')
     return promise
   }

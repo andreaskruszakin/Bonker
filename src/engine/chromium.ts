@@ -8,9 +8,9 @@ import type {
 class Session extends Hub {
   detached = false
   constructor(private readonly pipe: Pipe, readonly id?: string) { super() }
-  send(method: string, params: Json = {}): Promise<any> {
+  send(method: string, params: Json = {}, now?: (value: any) => void): Promise<any> {
     if (this.detached) return Promise.reject(new ProtocolError(method, 'Target page, context or browser has been closed'))
-    return this.pipe.send(method, params, this.id ? { sessionId: this.id } : {}, this.id)
+    return this.pipe.send(method, params, this.id ? { sessionId: this.id } : {}, this.id, now)
   }
   /** Fire and forget, for settings whose failure only means the page is gone. */
   post(method: string, params: Json = {}) { this.send(method, params).catch(() => {}) }
@@ -182,12 +182,12 @@ class ChromiumPage implements PageDriver {
   start() {
     const { client } = this
     this.listen()
-    const frameTree = client.send('Page.getFrameTree')
+    const frameTree = client.send('Page.getFrameTree', {}, ({ frameTree }) => this.adoptTree(frameTree))
     const { routing } = this
     this.scriptIds.push(...this.scripts.map((source) => this.addScript(source)))
     this.started = true
     const steps = [
-      client.send('Page.enable'), frameTree.then(({ frameTree }) => this.adoptTree(frameTree)),
+      client.send('Page.enable'), frameTree,
       client.send('Page.setLifecycleEventsEnabled', { enabled: true }), client.send('Runtime.enable'), client.send('Network.enable'), client.send('Log.enable'),
       client.send('Emulation.setFocusEmulationEnabled', { enabled: true }), this.emulate(this.emulation),
       ...this.scriptIds,

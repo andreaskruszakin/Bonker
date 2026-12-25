@@ -40,6 +40,7 @@ export class Frame extends LocatorOwner {
   /** Set while the frame has asked to go somewhere and has not got there yet. */
   /** @internal */ _leaving?: { loaderId?: string }
   /** @internal */ readonly _inflight = new Set<string>()
+  /** @internal */ readonly _code = new Set<string>()
   private idleTimer?: NodeJS.Timeout
   private world?: World
   private readonly watchers = new Set<() => void>()
@@ -58,6 +59,7 @@ export class Frame extends LocatorOwner {
     this._events.clear()
     this._events.add('commit')
     this._inflight.clear()
+    this._code.clear()
     if (!this._leaving?.loaderId || this._leaving.loaderId === loaderId) this._leaving = undefined
     this._idle()
     this._changed()
@@ -190,7 +192,21 @@ export class Frame extends LocatorOwner {
       }, limit, late)
     }
     await this._until(() => until === 'commit' || this._events.has(until), limit, late)
+    if (until === 'load' && loaderId) await this._calm()
     return loaderId ? page._documents.get(loaderId)?.request._response ?? null : null
+  }
+  /** `load` fires before lazy code has arrived and drawn. This waits for that code and one painted
+   * frame, 150 ms at most, so what follows sees the page a person would.
+   * @internal */
+  async _calm() {
+    const limit = deadline(150, 150)
+    try {
+      for (let turn = 0; turn < 3 && !limit.over(); turn++) {
+        await this._until(() => !this._code.size, limit, () => '')
+        await this._call('function() { return this.drawn() }', [], true, limit)
+        if (!this._code.size) return
+      }
+    } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
   }
   async waitForLoadState(state: WaitUntil = 'load', options: { timeout?: number } = {}) {
     const limit = deadline(options.timeout, this._page._navigationTimeout())

@@ -117,7 +117,7 @@ export class Route {
     // A mocked answer to another origin would otherwise be refused by the page's own CORS check.
     const origin = this._paused.headers.origin
     if (origin && !all['access-control-allow-origin'] && !response) { try { if (new URL(this._paused.url).origin !== origin) { all['access-control-allow-origin'] = origin; all['access-control-allow-credentials'] = 'true'; all.vary = 'Origin' } } catch { /* no usable origin */ } }
-    await this.finish(this._page.driver.fulfill(this._paused, { status: status ?? 200, headers: Object.entries(all).map(([name, value]) => ({ name, value })), body: content }))
+    await this.finish(this._page.driver.fulfill(this._paused, { status: status ?? 200, headers: Object.entries(all).map(([name, value]) => ({ name, value })), body: content, fallbackType: Buffer.isBuffer(body) ? 'application/octet-stream' : 'text/plain' }))
   }
   async abort(reason = 'failed') { this.claim(); await this.finish(this._page.driver.abort(this._paused, reason)) }
   private merged(options: ContinueOptions) {

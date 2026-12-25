@@ -316,7 +316,8 @@ function hashOf(group: Group): string {
   const { test } = group.jobs[0]!
   const uses = test.parent.chain().flatMap((suite) => suite.use)
   const own = test.type.tables.flatMap((table) => Object.keys(table).filter((name) => readFixture(table[name]).options?.scope === 'worker'))
-  return JSON.stringify([group.project, uses.map((use) => [...workerOptions, ...own].filter((name) => name in use).map((name) => [name, use[name]]))], (_, value) => (typeof value === 'function' ? String(value) : value))
+  // Repeats of a test start from nothing too.
+  return JSON.stringify([group.project, group.jobs[0]!.repeat, uses.map((use) => [...workerOptions, ...own].filter((name) => name in use).map((name) => [name, use[name]]))], (_, value) => (typeof value === 'function' ? String(value) : value))
 }
 /** Projects in the order their dependencies allow, the independent ones together. */
 function order(projects: FullProject[], config: FullConfig): FullProject[][] {

@@ -59,31 +59,28 @@ export class Keyboard {
     this.pressed.delete(entry.code)
     await this.page.driver.key({ type: 'up', ...entry, modifiers: this.modifiers(), repeat: false })
   }
-  async press(combo: string, options: { delay?: number } = {}) {
+  async press(combo: string, options: { delay?: number } = {}) { await this.strike(combo, options); await this.page.afterInput() }
+  private async strike(combo: string, options: { delay?: number }) {
     const parts: string[] = []
     let part = ''
     for (const char of combo) { if (char === '+' && part) { parts.push(part); part = '' } else part += char }
     parts.push(part)
     const last = parts.pop()!
-    // Down and up travel together unless the test asks for a pause between them.
-    const jobs: Promise<void>[] = []
-    const step = async (work: () => Promise<void>) => { const job = work(); jobs.push(job); if (options.delay) await job; else job.catch(() => {}) }
-    for (const name of parts) await step(() => this.down(name))
-    await step(() => this.down(last))
+    for (const name of parts) await this.down(name)
+    await this.down(last)
     if (options.delay) await new Promise((resolve) => setTimeout(resolve, options.delay))
-    await step(() => this.up(last))
-    for (const name of parts.reverse()) await step(() => this.up(name))
-    await Promise.all(jobs)
-    await this.page.afterInput()
+    await this.up(last)
+    for (const name of parts.reverse()) await this.up(name)
   }
   async type(text: string, options: { delay?: number } = {}) {
     for (const char of text) {
-      if (keys.has(char)) await this.press(char, options)
+      if (keys.has(char)) await this.strike(char, options)
       else {
         if (options.delay) await new Promise((resolve) => setTimeout(resolve, options.delay))
         await this.insertText(char)
       }
     }
+    await this.page.afterInput()
   }
   async insertText(text: string) { await this.page.driver.insertText(text) }
   async hold(modifiers: readonly Modifier[]) {
@@ -114,6 +111,7 @@ export class Mouse {
     this.buttons.add(button)
     this.last = button
     await this.page.driver.mouse('down', this.x, this.y, button, this.mask(), this.page.keyboard.modifiers(), clickCount)
+    await this.page.afterInput()
   }
   async up({ button = 'left', clickCount = 1 }: ClickOptions = {}) {
     this.buttons.delete(button)
@@ -128,9 +126,16 @@ export class Mouse {
       for (let count = 1; count <= clickCount; count++) { await this.down({ button, clickCount: count }); await new Promise((resolve) => setTimeout(resolve, delay)); await this.up({ button, clickCount: count }); if (count < clickCount) await new Promise((resolve) => setTimeout(resolve, delay)) }
       return
     }
+    const { driver, keyboard } = this.page
     const jobs: Promise<void>[] = [this.move(x, y)]
-    for (let count = 1; count <= clickCount; count++) jobs.push(this.down({ button, clickCount: count }), this.up({ button, clickCount: count }))
+    for (let count = 1; count <= clickCount; count++) {
+      this.buttons.add(button)
+      jobs.push(driver.mouse('down', x, y, button, this.mask(), keyboard.modifiers(), count))
+      this.buttons.delete(button)
+      jobs.push(driver.mouse('up', x, y, button, this.mask(), keyboard.modifiers(), count))
+    }
     await Promise.all(jobs)
+    await this.page.afterInput()
   }
   async dblclick(x: number, y: number, options: ClickOptions = {}) { await this.click(x, y, { ...options, clickCount: 2 }) }
   async wheel(deltaX: number, deltaY: number) { await this.page.driver.wheel(this.x, this.y, deltaX, deltaY, this.page.keyboard.modifiers()) }

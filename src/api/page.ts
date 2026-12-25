@@ -209,7 +209,7 @@ export class Page extends LocatorOwner implements PageHost {
     }
     this.requests.set(info.id, request)
     if (info.documentId) this._documents.set(info.documentId, { request })
-    if (frame && info.resourceType !== 'websocket' && info.resourceType !== 'eventsource') { frame._inflight.add(info.id); frame._idle() }
+    if (frame && info.resourceType !== 'websocket' && info.resourceType !== 'eventsource') { frame._inflight.add(info.id); if (codeTypes.has(info.resourceType)) frame._code.add(info.id); frame._idle() }
     const paused = this.pausedFirst.get(info.id)
     if (paused) { this.pausedFirst.delete(info.id); this.offer(request, paused) }
     else if (!this._routing()) this.emit('request', request)
@@ -251,6 +251,7 @@ export class Page extends LocatorOwner implements PageHost {
     request._settle()
     const frame = this.frameMap.get(request._info.frameId ?? '')
     if (frame?._inflight.delete(id)) frame._idle()
+    if (frame?._code.delete(id) && !frame._code.size) frame._changed()
     // An answer without content (204, a download) ends a navigation that never commits.
     if (frame?._leaving && request.isNavigationRequest() && [204, 205].includes(request._response?.status() ?? 0)) { frame._leaving = undefined; frame._changed() }
   }
@@ -329,7 +330,16 @@ export class Page extends LocatorOwner implements PageHost {
     const patience = deadline(limit.end === Infinity ? 30_000 : limit.left(), 30_000)
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
-  /** @internal */ async afterInput() { if (this._slowMo) await sleep(this._slowMo) }
+  /** Input is done once the page has drawn its answer to it. Without this a check can read the page
+   * in the gap between the key and the frame, which no person could.
+   * @internal */
+  async afterInput() {
+    if (this._slowMo) await sleep(this._slowMo)
+    if (this._dialogs || this.isGone || this.main._leaving) return
+    let timer: NodeJS.Timeout
+    await Promise.race([this.main._call('function() { return this.drawn() }', [], true, deadline(60, 60)).catch(() => {}), new Promise((resolve) => { timer = setTimeout(resolve, 80) })])
+    clearTimeout(timer!)
+  }
   /** @internal */ async _start() {
     this._slowMo = this._context.browser()?._slowMo ?? 0
     await this.driver.ready
@@ -369,6 +379,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!(await start())) return null
     const state = options.waitUntil ?? 'load'
     await this.main._until(() => this.main._moves !== before && (state === 'commit' || this.main._events.has(state)), limit, () => `page.${name}: Timeout ${limit.limit}ms exceeded.`)
+    if (state === 'load') await this.main._calm()
     return this.main._loaderId === old ? null : this._documents.get(this.main._loaderId ?? '')?.request._response ?? null
   }
   reload(options?: NavigateOptions) { return this.travel('reload', async () => { await this.driver.reload(); return true }, options) }
@@ -560,5 +571,7 @@ export async function initScript(script: string | Function | { path?: string; co
   if (script.path) return (await import('node:fs/promises')).readFile(script.path, 'utf8')
   throw new Error('Either path or content property must be present')
 }
-const bindingScript = (name: string) => `if (!window[${JSON.stringify(name)}]) { window.__bonkerCalls ??= new Map(); window[${JSON.stringify(name)}] = (...args) => new Promise((resolve, reject) => { const id = Math.random().toString(36).slice(2) + window.__bonkerCalls.size; window.__bonkerCalls.set(id, [resolve, reject]); window.__bonkerCall(JSON.stringify({ name: ${JSON.stringify(name)}, id, args: args.map((arg) => arg === undefined ? { $b: 'u' } : arg) })) }) }`
+/** What a page may still be fetching after `load` that changes what is on it. */
+const codeTypes = new Set(['script', 'stylesheet', 'fetch', 'xhr'])
+const bindingScript = (name: string) => `(() => { if (!window[${JSON.stringify(name)}]) { window.__bonkerCalls ??= new Map(); window[${JSON.stringify(name)}] = (...args) => new Promise((resolve, reject) => { const id = Math.random().toString(36).slice(2) + window.__bonkerCalls.size; window.__bonkerCalls.set(id, [resolve, reject]); window.__bonkerCall(JSON.stringify({ name: ${JSON.stringify(name)}, id, args: args.map((arg) => arg === undefined ? { $b: 'u' } : arg) })) }) } })()`
 

@@ -1,6 +1,4 @@
 {
-  "status": "failed",
-  "failedTests": [
-    "chromium:8f2dd9ee3a1a8518dee7"
-  ]
+  "status": "passed",
+  "failedTests": []
 }

@@ -416,6 +416,8 @@ class Engine {
     for (const name of names) window.addEventListener(name, listen, { capture: true, passive: false })
     this.guard = guard
   }
+  /** Resolves once the page has drawn a frame. A page that isn't drawing gets 50 ms. */
+  drawn() { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), 50) }) }
   landed() {
     const { guard } = this
     guard?.end()
@@ -515,11 +517,15 @@ class Engine {
 
   async expect(steps: Step[], handles: Element[], options: Expectation): Promise<{ done: Reading } | (Failure & { last?: Reading })> {
     let last: Reading | undefined
+    let looks = 0
     if (options.kind === 'inViewport') return this.expectInView(steps, handles, options)
     const result = await this.settle(() => until<Reading>(options.timeout, () => {
+      looks++
       last = this.check(steps, handles, options)
       return last.pass !== options.isNot ? { done: last } : { wait: '' }
     }))
+    // What just changed may not be on screen yet. Whatever the test reads next should be.
+    if ('done' in result && looks > 1) await this.drawn()
     return 'done' in result ? result : { ...result, last }
   }
   private async expectInView(steps: Step[], handles: Element[], options: Expectation) {

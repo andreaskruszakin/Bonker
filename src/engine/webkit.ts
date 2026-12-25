@@ -10,15 +10,16 @@ const gone = 'Target page, context or browser has been closed'
 
 /** One page process. A cross-site navigation starts in a second one and swaps over when it commits. */
 class Target extends Hub {
-  private readonly pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; method: string }>()
+  private readonly pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; method: string; now?: (value: any) => void }>()
   private nextId = 0
   dead = false
   constructor(private readonly page: WebKitPage, readonly id: string) { super() }
-  send(method: string, params: Json = {}): Promise<any> {
+  /** `now` runs before the next message is read, see Pipe.send. */
+  send(method: string, params: Json = {}, now?: (value: any) => void): Promise<any> {
     if (this.dead) return Promise.reject(new ProtocolError(method, gone))
     const id = ++this.nextId
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject, method })
+      this.pending.set(id, { resolve, reject, method, now })
       // The outer envelope only answers when the target itself is missing.
       this.page.proxy('Target.sendMessageToTarget', { targetId: this.id, message: JSON.stringify({ id, method, params }) }).catch((error) => {
         if (this.pending.delete(id)) reject(error)
@@ -32,7 +33,7 @@ class Target extends Hub {
     const entry = this.pending.get(message.id)
     this.pending.delete(message.id)
     if (message.error) entry?.reject(new ProtocolError(entry.method, message.error.message))
-    else entry?.resolve(message.result)
+    else { entry?.now?.(message.result); entry?.resolve(message.result) }
   }
   end() {
     this.dead = true
@@ -226,7 +227,7 @@ class WebKitPage implements PageDriver {
     const next = this.emulation
     const jobs = [
       target.send('Page.enable'),
-      target.send('Page.getResourceTree').then(({ frameTree }) => { if (target === this.target) this.adoptTree(frameTree) }),
+      target.send('Page.getResourceTree', {}, ({ frameTree }) => { if (target === this.target) this.adoptTree(frameTree) }),
       target.send('Runtime.enable'), target.send('Console.enable'), target.send('Network.enable'),
       ...this.bindings.map((name) => target.send('Runtime.addBinding', { name })),
       ...this.mediaJobs(target),
@@ -435,9 +436,9 @@ class WebKitPage implements PageDriver {
     this.pausedOn.delete(id)
     return target
   }
-  async fulfill({ id }: Paused, { status, headers, body }: FulfillInfo) {
+  async fulfill({ id }: Paused, { status, headers, body, fallbackType }: FulfillInfo) {
     const flat = Object.fromEntries(headers.map(({ name, value }) => [name, value]))
-    const type = headers.find(({ name }) => name.toLowerCase() === 'content-type')?.value ?? 'application/octet-stream'
+    const type = headers.find(({ name }) => name.toLowerCase() === 'content-type')?.value ?? fallbackType
     await this.holder(id).send('Network.interceptRequestWithResponse', { requestId: id, status, statusText: '', mimeType: type.split(';')[0]!.trim(), headers: flat, base64Encoded: true, content: body.toString('base64') })
   }
   async proceed({ id }: Paused, { url, method, headers, postData }: ContinueInfo) {

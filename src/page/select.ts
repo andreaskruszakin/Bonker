@@ -151,7 +151,7 @@ function matchesCompound(element: Element, { css, extras, scope }: Compound, bas
       case 'text-matches': { const [source, flags] = splitTop(body, ',').map(unquote); return smallest(element, textMatcher({ source: source!, flags: flags ?? '' })) }
       case 'light': return element.matches(body)
       case 'nth-match': { const [selector, index] = [body.slice(0, body.lastIndexOf(',')), body.slice(body.lastIndexOf(',') + 1)]; return queryCss(base, selector)[Number(index) - 1] === element }
-      case 'has': return queryCss(element, body.trim().replace(/^([>+~])/, ':scope $1')).length > 0
+      case 'has': return queryCss(element, body).length > 0
       case 'not': return !parseCss(body).some((compounds) => matchesComplex(element, compounds, base))
       default: return parseCss(body).some((compounds) => matchesComplex(element, compounds, base))
     }
@@ -169,7 +169,10 @@ function matchesComplex(element: Element, compounds: Compound[], base: Root, ind
   for (let before = element.previousElementSibling; before; before = before.previousElementSibling) if (matchesComplex(before, compounds, base, index - 1)) return true
   return false
 }
-export function queryCss(root: Root, css: string): Element[] {
+/** `> span` means a child of the element we search in, which CSS only allows with `:scope` in front. */
+const anchored = (css: string) => (/(^|,)\s*[>+~]/.test(css) ? splitTop(css, ',').map((part) => part.replace(/^([>+~])/, ':scope $1')).join(', ') : css)
+export function queryCss(root: Root, given: string): Element[] {
+  const css = anchored(given)
   const shadows = shadowRoots(root)
   const plain = !usesExtras.test(css)
   if (plain && !shadows.length) {
