@@ -42,6 +42,8 @@ with Session(800, 450, scale=2) as page:
 
 `inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. An ID expires on the next inspection. Cruncher rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
 
+After moving the pointer, Cruncher checks the original control again before pressing. If a hover replaces the button or changes its destination, inspect again. A click waits for a document load that WebKit starts during that action. App-managed navigation and delayed work still need a `wait` for the expected result. A failed document load requires a new `open`.
+
 For a reduced-motion check, add `--reduced-motion` to a browser command or use `Session(reduced_motion=True)`. WebKit sets the preference before the first script runs. CSS and `matchMedia` both see it. The page decides which effects to stop. Leave the flag off to check normal motion.
 
 - **One picture.** `capture` waits for fonts, visible images and finite animations. It compares export pixels over two animation ticks and returns the image it checked. `--region` checks the visible part of one element. Use `--instant` only for a static viewport whose state you have checked.

@@ -86,6 +86,62 @@ class BrowserTests(unittest.TestCase):
         self.page.request("park")
         self.assertEqual(self.page.inspect()["title"], "Checkout")
 
+    def test_hover_cannot_redirect_a_press(self):
+        for index, change in enumerate(
+            [
+                "this.hidden=true;other.hidden=false",
+                "this.disabled=true",
+                "this.textContent='Different'",
+                "this.style.transform='translateX(200px)'",
+                "this.replaceWith(this.cloneNode(true))",
+            ]
+        ):
+            with self.subTest(change=change):
+                self.html(f"""<title>untouched</title>
+                <style>button{{position:absolute;left:80px;top:{20 + index * 50}px;width:140px;height:40px}}</style>
+                <button id=first onpointerenter="{change}" onclick="document.title='first'">Choose</button>
+                <button id=other hidden onclick="document.title='other'">Other</button>""")
+                control = self.page.inspect()["controls"][0]
+                with self.assertRaisesRegex(CrunchError, "hover"):
+                    self.page.click(control["id"] if index % 2 else "#first")
+                self.assertEqual(self.page.inspect()["title"], "untouched")
+
+    def test_stale_link_destination(self):
+        self.html("""<a href="#one" id="target">Read</a>
+        <button onclick="document.getElementById('target').href='#two'">Switch</button>""")
+        link, switch = self.page.inspect()["controls"]
+        self.page.click(switch["id"])
+        with self.assertRaisesRegex(CrunchError, "Stale"):
+            self.page.click(link["id"])
+        self.assertNotIn("#two", self.page.inspect()["url"])
+
+    def test_click_waits_for_navigation_and_reports_failure(self):
+        destination = self.root / "destination.html"
+        destination.write_text("""<h1>Result</h1>
+        <a href="#section">Jump</a><a href="missing.html">Missing</a>""")
+        self.html('<a href="destination.html">Next</a>')
+        self.page.changes(instant=True)
+        self.page.click("a")
+        self.page.wait("h1", "Result")
+        self.assertIsNone(self.page.changes(instant=True)["base"])
+        self.assertEqual(self.page.inspect()["url"], destination.as_uri())
+        self.page.click('a[href="#section"]')
+        self.assertEqual(self.page.inspect()["url"], destination.as_uri() + "#section")
+        with Session(480, 320, 2, timeout=0.8) as page:
+            page.open(destination)
+            with self.assertRaisesRegex(CrunchError, "load"):
+                page.click('a[href="missing.html"]')
+            with self.assertRaisesRegex(CrunchError, "Open a page"):
+                page.inspect()
+            page.open(destination)
+            page.wait("h1", "Result")
+
+    def test_prevented_link_keeps_the_current_document(self):
+        self.html("""<a href="another.html" onclick="event.preventDefault();
+        document.title='Handled'"><span>Show panel</span></a>""")
+        self.page.click("a")
+        self.assertEqual(self.page.inspect()["title"], "Handled")
+
     def test_no_hidden_or_ambiguous_click(self):
         self.html(
             '<button disabled>A</button><button id="b">B</button><div style="position:fixed;inset:0"></div>'
