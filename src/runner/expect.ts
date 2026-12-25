@@ -191,15 +191,16 @@ function matchers(received: any, config: Config, isNot: boolean, poll?: { timeou
       if (poll) {
         const step = state.info?._startStep(`Expect "${isNot ? 'not ' : ''}poll ${name}"`, 'expect')
         const work = () => pollFor(received, name, matcher as Plain, args, meta, poll, trace)
-        return step ? step.run(work).then(() => step(), (error: Error) => { step(error); throw error }) : work()
+        return step ? step.run(work).then((soft) => step(soft), (error: Error) => { step(error); throw error }) : work()
       }
       const self = custom[name] ? { ...meta, promise: '', timeout: config.timeout ?? state.expect.timeout, equals, utils: { printExpected: show, printReceived: show, matcherHint: (hinted: string) => hint(hinted, isNot), stringify: show, diff } } : meta
       const step = state.info?._startStep(`Expect "${isNot ? 'not ' : ''}${name}"`, 'expect')
       try {
         const work = () => (matcher as any).call(self, received, ...args)
         const result = step ? step.run(work) : work()
-        if (result && typeof result.then === 'function') return result.then((value: Result) => { step?.(settle(value, meta, trace)) }).catch((error: Error) => { step?.(error); throw error })
-        step?.(settle(result, meta, trace))
+        if (result && typeof result.then === 'function') return result.then((value: Result) => { const soft = settle(value, meta, trace); step?.(soft) }).catch((error: Error) => { step?.(error); throw error })
+        const soft = settle(result, meta, trace)
+        step?.(soft)
       } catch (error) { step?.(error as Error); throw error }
     }
   }
@@ -243,8 +244,7 @@ async function pollFor(fn: () => unknown, name: string, matcher: Plain, args: an
     const wait = waits[Math.min(turn, waits.length - 1)]!
     if (limit > 0 && performance.now() + wait - start >= limit) {
       const message = result!.message()
-      settle({ pass: meta.isNot, message: () => `${message}\n\nCall Log:\n- Timeout ${limit}ms exceeded while waiting on the predicate` }, meta, trace)
-      return
+      return settle({ pass: meta.isNot, message: () => `${message}\n\nCall Log:\n- Timeout ${limit}ms exceeded while waiting on the predicate` }, meta, trace)
     }
     await sleep(wait)
   }

@@ -193,3 +193,12 @@ test("Playwright's own viewer shows the actions and draws the page", async ({ pa
   await page.getByRole('tab', { name: 'Network' }).click()
   await expect(page.getByRole('tabpanel', { name: 'Network' })).toContainText('orders')
 })
+
+test('an assertion outside a test still throws, with nothing to report its step to', async ({ browserName }, info) => {
+  test.skip(browserName !== 'chromium', 'no page is opened, so one engine is enough')
+  await writeFile(info.outputPath('script.mjs'), `import { expect } from ${JSON.stringify(new URL('../../dist/index.js', import.meta.url).href)}
+const tried = [() => expect(1).toBe(2), () => expect(Promise.resolve(1)).resolves.toBe(2)]
+for (const run of tried) await (async () => run())().then(() => console.log('let it pass'), () => console.log('threw'))`)
+  const said = await new Promise<string>((resolve) => execFile(process.execPath, [info.outputPath('script.mjs')], (_, stdout, stderr) => resolve(stdout + stderr)))
+  expect(said).toBe('threw\nthrew\n')
+})
