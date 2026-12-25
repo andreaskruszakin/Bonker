@@ -1,0 +1,18 @@
+{"page": "bench/dashboard.html", "reference": "webkit", "engine": "cruncher", "changed": 4, "bounds": [0, 0, 2, 2], "mean_channel_error": 8.8e-05, "rgb_ssim": 0.999994}
+{"page": "bench/dashboard.html", "reference": "webkit", "engine": "chromium-fast", "changed": 431761, "bounds": [0, 0, 1584, 900], "mean_channel_error": 4.637504, "rgb_ssim": 0.907922}
+{"page": "bench/dashboard.html", "reference": "webkit", "engine": "scene", "changed": 349982, "bounds": [0, 0, 1584, 900], "mean_channel_error": 4.196936, "rgb_ssim": 0.893482}
+{"page": "bench/dashboard.html", "reference": "chromium", "engine": "cruncher", "changed": 431757, "bounds": [16, 58, 1584, 900], "mean_channel_error": 4.637416, "rgb_ssim": 0.907928}
+{"page": "bench/dashboard.html", "reference": "chromium", "engine": "chromium-fast", "changed": 0, "bounds": null, "mean_channel_error": 0.0, "rgb_ssim": 1.0}
+{"page": "bench/dashboard.html", "reference": "chromium", "engine": "scene", "changed": 489727, "bounds": [16, 58, 1584, 900], "mean_channel_error": 7.656829, "rgb_ssim": 0.822755}
+{"page": "examples/counter.html", "reference": "webkit", "engine": "cruncher", "changed": 0, "bounds": null, "mean_channel_error": 0.0, "rgb_ssim": 1.0}
+{"page": "examples/counter.html", "reference": "webkit", "engine": "chromium-fast", "changed": 2844, "bounds": [628, 320, 972, 606], "mean_channel_error": 0.045509, "rgb_ssim": 0.999279}
+{"page": "examples/counter.html", "reference": "webkit", "engine": "scene", "changed": 82911, "bounds": [0, 26, 971, 606], "mean_channel_error": 7.708609, "rgb_ssim": 0.961616}
+{"page": "examples/counter.html", "reference": "chromium", "engine": "cruncher", "changed": 2844, "bounds": [628, 320, 972, 606], "mean_channel_error": 0.045509, "rgb_ssim": 0.999279}
+{"page": "examples/counter.html", "reference": "chromium", "engine": "chromium-fast", "changed": 0, "bounds": null, "mean_channel_error": 0.0, "rgb_ssim": 1.0}
+{"page": "examples/counter.html", "reference": "chromium", "engine": "scene", "changed": 83134, "bounds": [0, 26, 972, 606], "mean_channel_error": 7.720338, "rgb_ssim": 0.961687}
+{"page": "examples/checkout.html", "reference": "webkit", "engine": "cruncher", "changed": 0, "bounds": null, "mean_channel_error": 0.0, "rgb_ssim": 1.0}
+{"page": "examples/checkout.html", "reference": "webkit", "engine": "chromium-fast", "changed": 16409, "bounds": [416, 173, 1184, 731], "mean_channel_error": 0.427841, "rgb_ssim": 0.988998}
+{"page": "examples/checkout.html", "reference": "webkit", "engine": "scene", "changed": 789199, "bounds": [0, 0, 1184, 900], "mean_channel_error": 16.240932, "rgb_ssim": 0.915805}
+{"page": "examples/checkout.html", "reference": "chromium", "engine": "cruncher", "changed": 16409, "bounds": [416, 173, 1184, 731], "mean_channel_error": 0.427841, "rgb_ssim": 0.988998}
+{"page": "examples/checkout.html", "reference": "chromium", "engine": "chromium-fast", "changed": 0, "bounds": null, "mean_channel_error": 0.0, "rgb_ssim": 1.0}
+{"page": "examples/checkout.html", "reference": "chromium", "engine": "scene", "changed": 788532, "bounds": [0, 0, 1183, 900], "mean_channel_error": 16.181075, "rgb_ssim": 0.917759}

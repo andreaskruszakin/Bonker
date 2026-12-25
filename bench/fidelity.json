@@ -1,0 +1,15 @@
+{
+  "frames": 480,
+  "fps": 60,
+  "bytes": 2902886,
+  "yuv420p": {
+    "minimum": 0.999388,
+    "worst_frame": 209,
+    "mean": 0.999747
+  },
+  "rgb": {
+    "minimum": 0.997358,
+    "worst_frame": 208,
+    "mean": 0.998756
+  }
+}

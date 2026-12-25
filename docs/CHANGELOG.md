@@ -2,6 +2,8 @@
 
 ## 25-12-2026
 
+- `bench/stills.py` compares three rendered pages against Playwright WebKit and Chromium. The Ubuntu job checks similarity and the optional Linux Scene run saves `assets/checkout-comparison.png`, where the missing input is visible.
+- `bench/fidelity.py` checks all 480 master timestamps and compares each decoded frame with WebKit in RGB and YUV. `bench/test_fidelity.py` checks the scorer on both Linux jobs, including a single poor frame that a high average would hide.
 - `cli.execute` and `mcp.serve` wait for a valid page action before starting WebKit. `release` discards a session without closing stdio and `reopen` restores the configured page. `Browser.handle` keeps IDs distinct across workers. `tests/test_agent.py` and `bench/agent.py` exercise the installed server over stdio.
 - `_pixels.pack_flat` uses an SSSE3 shuffle on supported x86-64 CPUs to pack four pixels at once. `test_changes.py` checks the ends of rows against Pillow, and `bench/packing.jsonl` compares the native and scalar builds.
 - `View.wait_for_document` handles a delayed load notification. `View._request` releases the old script handler when navigation starts so a discarded page cannot block the next check. `tests/test_navigation.py` covers both event orders.

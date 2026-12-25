@@ -40,6 +40,18 @@ At 800 × 450 CSS pixels and 2× scale, it measures x, y, width and height for 1
 
 In the [Linux results](layout.jsonl), Cruncher matched both references exactly for all 110 boxes. Scene matched 50 exactly. All 60 fractional differences came from one grid, the dashboard. Its largest error was 0.796875 CSS pixels. **Both engines passed the upstream tolerance.** These numbers measure layout geometry. They say nothing about glyph rasterization, paint quality or arbitrary websites.
 
+## Screenshot fidelity
+
+`python bench/stills.py` checks the initial dashboard, counter and checkout at 1600 × 900. It decodes the PNGs to RGB and reports the count and bounds of differing pixels, mean absolute channel error and structural similarity. Each Cruncher image must reach 0.995 similarity against Playwright WebKit. The script also reports differences against Chromium. It includes the experimental Scene renderer and refreshes the illustration when `DORMER_SCENE` is set.
+
+From left to right: Playwright WebKit, Cruncher and Linux Scene at revision `9f6e52d`. The comparison uses the original pixels. Only this preview is scaled.
+
+![WebKit and Cruncher centre the checkout with a name field. Scene puts it at the top and leaves out the field.](../assets/checkout-comparison.png)
+
+On the [devbox run](stills.jsonl), Cruncher matched all 1,440,000 pixels on both checkout and counter against WebKit. The dashboard differed in four pixels at the top left. Scene matched the layout tolerance on all 15 geometry fixtures, but the checkout shows why a rectangle check alone misses rendering differences.
+
+Chromium draws the dashboard differently. Its tuned and default captures matched exactly, while Cruncher's dashboard scored 0.908 against Chromium and 0.999994 against WebKit. Use Chromium to verify Chromium-specific output. These three fixtures do not establish fidelity for an arbitrary site.
+
 ## Compare two installations
 
 Set `CRUNCHER_BASELINE` to the absolute path of the earlier `cruncher` executable. `compare.py` rotates it through the same measurements as the current executable on `PATH`. Both start from a temporary directory so each worker imports its own package. For each installation the driver checks four extra settled screenshots against the first instant capture. It compares the dashboard and the full ordered sequence of ten counter images across the two builds.
@@ -166,6 +178,17 @@ In [four additional 4K pairs](film-visible-4k.jsonl) with presentation on, we al
 All four 4K runs matched the 480 decoded frames of the master in `exports/`. There are 470 distinct images in that sequence. The comparison checks each frame in order, including the repeated frames.
 
 ![Four FFmpeg paths for a complete 480-frame scene at both resolutions](../assets/film.svg)
+
+## Check the master against the source
+
+Run `python bench/fidelity.py` from the repository root with the pinned WebKit runtime, Inter, FFmpeg, FFprobe and the Git LFS master present. It checks all 480 presentation timestamps, the eight-second duration, resolution, H.264 profile and colour metadata. A fresh, visible WebKit view draws the original scene at each timestamp. FFmpeg compares that frame with the decoded master twice:
+
+- RGB measures the end result, including the colour conversion and chroma subsampling.
+- YUV 4:2:0 compares against the same conversion used before compression, isolating the encoder loss.
+
+The [recorded run](fidelity.json) had a minimum RGB structural similarity of 0.997358 on frame 208, at 3.450 seconds. The minimum YUV score was 0.999388 on frame 209. A score of 1 means identical structure. Every frame must reach 0.95 in both comparisons. This uses the [Dormer film check](https://github.com/danielwh2/native-kit/blob/9f6e52d673bb3bee769047de2f847af66205a40d/BENCHMARKS.md) as the YUV reference threshold. An overall score can hide a local colour difference, so review the worst frame and keep the exact frame hashes for transport comparisons.
+
+CI checks that the scorer rejects a gap, a duplicate frame number, a non-finite score and a single poor frame. The full render check runs locally because it needs the master and the matching font.
 
 ## Original film experiment
 
