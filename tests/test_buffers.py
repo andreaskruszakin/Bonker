@@ -1,5 +1,7 @@
 import ctypes as c
+import gc
 import unittest
+from unittest.mock import Mock
 
 from cruncher.wpe import _SIGNATURES, View, WebKitError
 
@@ -9,7 +11,7 @@ class FrameBufferTests(unittest.TestCase):
 
     def setUp(self):
         lib = c.CDLL("libglib-2.0.so.0")
-        for name in ("g_bytes_get_data", "g_bytes_unref", "memcmp"):
+        for name in ("g_bytes_get_data", "g_bytes_ref", "g_bytes_unref", "memcmp"):
             restype, *args = _SIGNATURES[name]
             fn = getattr(lib, name)
             fn.restype, fn.argtypes = restype, args
@@ -19,11 +21,11 @@ class FrameBufferTests(unittest.TestCase):
         self.view._lib = lib
         self.view._pixels = (2, 2)
 
-    def read(self, pixels, previous, stride=8):
+    def read(self, pixels, previous, stride=8, *, retain=False):
         lib = self.view._lib
         data = lib.g_bytes_new(pixels, len(pixels))
         try:
-            return self.view._copy(data, stride, previous)
+            return self.view._copy(data, stride, previous, retain=retain)
         finally:
             lib.g_bytes_unref(data)
 
@@ -42,3 +44,33 @@ class FrameBufferTests(unittest.TestCase):
             self.read(padded[:-1], frame, 12)
         with self.assertRaises(WebKitError):
             self.read(frame[:-1], frame)
+
+    def test_reader_holds_one_reference_until_every_consumer_finishes(self):
+        lib = self.view._lib
+        unref = Mock(wraps=lib.g_bytes_unref)
+        lib.g_bytes_unref = unref
+        original = bytes(range(16))
+        data = self.read(original, None, retain=True)
+        self.assertEqual(unref.call_count, 1)
+        self.assertEqual(bytes(data), original)
+        self.assertIs(self.read(original, data, retain=True), data)
+        self.assertEqual(unref.call_count, 2)
+        consumer = memoryview(data)
+        del data
+        gc.collect()
+        self.assertEqual(consumer.tobytes(), original)
+        self.assertEqual(unref.call_count, 2)
+        consumer.release()
+        gc.collect()
+        self.assertEqual(unref.call_count, 3)
+
+    def test_padded_rows_still_copy_and_late_byte_changes_still_count(self):
+        original = bytes(range(16))
+        retained = self.read(original, None, retain=True)
+        other = original[:-1] + b"\xff"
+        self.assertEqual(bytes(self.read(other, retained, retain=True)), other)
+        self.assertEqual(bytes(retained), original)
+        padded = original[:8] + b"pad!" + original[8:]
+        self.assertEqual(self.read(padded, retained, 12, retain=True), original)
+        with self.assertRaises(WebKitError):
+            self.read(padded[:-1], retained, 12, retain=True)
