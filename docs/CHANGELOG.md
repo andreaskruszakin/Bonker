@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `png._flat` feeds `_pixels.pack_flat` row ranges into one compression stream, avoiding a 23.7 MiB RGB allocation on 4K captures. `tests/test_changes.py` covers partial strips and mixed detail. `bench/idle.py` records peak worker memory and PNG hashes.
 - `media.compare` compares strips so a one-pixel 4K change needs 85 MiB peak RAM instead of 176 MiB. `tests/test_movie.py` covers transparent pixels and distant changes. `bench/diff.py` verifies the CLI results and both halves of each saved pair.
 - `wait_all` in `page.js`, the Python client, CLI and MCP checks related facts in one page sample. The checkout verifies the receipt and amount together. `tests/test_browser.py` and `tests/test_agent.py` catch contradictory states and partial number matches. `bench/switches.py --together` applies the same checks to all four drivers.
 - `Browser.handle` updates one patch baseline after encoding, saving a full-frame copy on small changes. `tests/test_changes.py` covers retries. `bench/changes.py` and `bench/report.py` compare both capture modes across 960 reconstructed images.

@@ -191,6 +191,11 @@ The runtime SHALL report whether it can accelerate flat images. The fast path MU
 - **WHEN** a frame is packed with SSSE3 or the portable loop
 - **THEN** the packed RGB bytes match the reference at every row boundary, including incomplete groups of four
 
+#### Scenario: A detailed band interrupts a mostly flat screenshot
+
+- **WHEN** a screenshot contains rows of nonrepeating colours and a partial final strip
+- **THEN** all bands and the last pixel decode to the original RGB values, with no additional PNG bytes on the reference fixture
+
 ### Requirement: Agents can reconstruct changed pixels
 
 The changes operation MUST identify the base frame and supply a lossless changed rectangle, with a full frame on reset.

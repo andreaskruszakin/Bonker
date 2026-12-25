@@ -161,6 +161,31 @@ def idle_chart(*, settled=False):
     )
 
 
+def stream_chart():
+    samples = rows("stream-memory")
+    groups = [[s for s in samples if s["build"] == k] for k in ("baseline", "current")]
+    if any(len(group) != 10 for group in groups) or not all(s["settled"] for s in samples):
+        raise ValueError("Expected ten pairs of settled captures")
+    if len({(s["rgb_sha256"], s["png_sha256"]) for s in samples}) != 1:
+        raise ValueError("Streamed screenshots must match pixels and encoded bytes")
+    metrics = [
+        (title, unit, [median(s[key] for s in group) for group in groups])
+        for key, title, unit in [
+            ("worker_peak_rss_mib", "Worker peak", "MiB"),
+            ("active_pss_mib", "Active memory", "MiB"),
+            ("repeat_ms", "Repeat capture", "ms"),
+            ("cpu_ms", "Process CPU", "ms"),
+        ]
+    ]
+    return paired_chart(
+        "480 byte-identical 4K screenshots",
+        "streamed RGB",
+        metrics,
+        "Encoder worker peak RSS and active process-tree PSS",
+        baseline="full RGB buffer",
+    )
+
+
 def patch_chart():
     samples = rows("patch-rows")
     metrics = []
@@ -318,6 +343,7 @@ if __name__ == "__main__":
     Path("assets/encoder.svg").write_text(encoder_chart())
     Path("assets/idle.svg").write_text(idle_chart())
     Path("assets/settled-memory.svg").write_text(idle_chart(settled=True))
+    Path("assets/stream-memory.svg").write_text(stream_chart())
     Path("assets/patch-rows.svg").write_text(patch_chart())
     Path("assets/switches.svg").write_text(live_chart())
     Path("assets/joint-live.svg").write_text(live_chart(together=True))

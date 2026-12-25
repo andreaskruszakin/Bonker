@@ -24,7 +24,7 @@ The [five steps](examples/checkout.json) fill in Alex's name, click Place order 
 
 On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `CRUNCHER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
 
-`doctor` reports `libdeflate` or the Pillow fallback. With `flat_png` enabled, Cruncher uses zlib-ng for large screenshots with repeated colours. Small patches, crops and detailed images keep the original encoder. Both paths preserve every RGB pixel.
+`doctor` reports `libdeflate` or the Pillow fallback. With `flat_png` enabled, Cruncher uses zlib-ng for screenshots with repeated colours. At two million pixels or more, it packs up to 256 KiB of rows at a time. Small patches, crops and detailed images keep the original encoder. Both paths preserve every RGB pixel.
 
 ## Decide what the agent needs to see
 

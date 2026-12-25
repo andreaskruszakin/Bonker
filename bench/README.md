@@ -86,6 +86,20 @@ Across [ten pairs](settled-memory.jsonl) against `9061b72`, all 480 PNGs decoded
 
 ![Retained memory, repeat time, CPU time and first capture after parking for 480 settled screenshots](../assets/settled-memory.svg)
 
+### Packing large screenshots in strips
+
+A 3840 × 2160 screenshot used to need 23.7 MiB just for its uncompressed RGB rows. At two million pixels and above, the flat encoder now feeds one zlib-ng stream in batches of at most 256 KiB. The whole frame determines which encoder to use. A strip with photographic detail cannot change that decision.
+
+Run `python bench/encoder.py --stream out/source.png` on the still from the comparison test above. The [isolated runs](stream-encoder.jsonl) used that frame and four copies resized with Pillow. Each size ran 20 alternating pairs. All 200 PNGs decoded to the original RGB pixels. Both encoders produced identical files at each size. At 4K the encoder used 14.9 ms of CPU against 18.2 ms. Below two million pixels, both runs pack the image in one pass.
+
+For the [browser run](stream-memory.jsonl), set `CRUNCHER_BASELINE` to the installed CLI at `ade0d0b` and run `python bench/idle.py --settled`. Worker peak is the encoder process's highest resident memory through the timed captures. Active memory is proportional memory across the entire session at the end of the batch. These measures overlap. Do not add them.
+
+Both memory measures fell in all ten pairs. The active session median fell from 446.6 to 423.2 MiB. All 480 files shared one PNG hash and one decoded RGB hash, including the images after resuming. The median repeat took 243 ms against 240 ms. Six pairs finished sooner and four took longer. CPU split evenly between faster and slower runs. The isolated encoder result did not translate to a clear end-to-end speed win.
+
+![Peak worker memory and active session memory for 480 settled 4K screenshots](../assets/stream-memory.svg)
+
+The [live navigation run](stream-live.jsonl) used the same two builds with `bench/switches.py out/site.json --together --rounds 6`. All 96 screenshots passed. Only the theme indicator changed between visits. Active memory at 2560 × 1440 was about the same, 443.0 MiB before and 443.6 MiB after. The switch median fell from 366 to 348 ms and CPU for eight actions from 3.38 to 2.90 seconds. Startup and state-only times also fell, even though neither uses the PNG encoder. Shared host load affected those timings.
+
 ## Layout accuracy
 
 Run `python bench/layout.py` after the browser setup above. Set `DORMER_SCENE` to include Scene. The [14 CSS cases](layout_cases.json) come from [Daniel White's layout benchmark](https://github.com/danielwh2/native-kit/blob/9f6e52d673bb3bee769047de2f847af66205a40d/bench/layout.py) under [his MIT license](LICENSE.dashboard). The dashboard is case 15. The script uses local fixture data and needs no upstream Python or network access.

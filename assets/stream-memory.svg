@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="Encoder worker peak RSS and active process-tree PSS">
+<rect width="800" height="340" fill="#fafafa" rx="18"/>
+<g font-family="Inter,system-ui,sans-serif" font-size="17" fill="#222">
+<text x="26" y="38" font-size="21" font-weight="600">480 byte-identical 4K screenshots</text>
+<text x="26" y="89">Worker peak</text>
+<rect x="194" y="65" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="77" text-anchor="end">206.7 MiB</text>
+<rect x="194" y="88" width="336.95" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="100" text-anchor="end">183.3 MiB</text>
+<text x="770" y="89" text-anchor="end">-11.3%</text>
+<text x="26" y="153">Active memory</text>
+<rect x="194" y="129" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="141" text-anchor="end">446.6 MiB</text>
+<rect x="194" y="152" width="360.14" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="164" text-anchor="end">423.2 MiB</text>
+<text x="770" y="153" text-anchor="end">-5.2%</text>
+<text x="26" y="217">Repeat capture</text>
+<rect x="194" y="193" width="375.23" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="205" text-anchor="end">240.1 ms</text>
+<rect x="194" y="216" width="380.00" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="228" text-anchor="end">243.2 ms</text>
+<text x="770" y="217" text-anchor="end">+1.3%</text>
+<text x="26" y="281">Process CPU</text>
+<rect x="194" y="257" width="377.58" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="269" text-anchor="end">214.4 ms</text>
+<rect x="194" y="280" width="380.00" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="292" text-anchor="end">215.8 ms</text>
+<text x="770" y="281" text-anchor="end">+0.6%</text>
+<text x="26" y="320">Gray: full RGB buffer. Blue: streamed RGB. Shorter bars are better.</text>
+</g></svg>
