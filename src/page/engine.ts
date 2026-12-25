@@ -5,7 +5,7 @@ import {
 } from './dom.ts'
 import { query, refOf, toRegExp, type Step } from './select.ts'
 import { snapshot, type SnapshotOptions } from './snapshot.ts'
-import { film, track } from './motion.ts'
+import { filmControl, track } from './motion.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
 const own: Real = {
@@ -664,7 +664,34 @@ class Engine {
     }))
   }
   track = (steps: Step[], handles: Element[], options: any) => track(() => query(steps, document, handles), options)
-  film = film
+  film = filmControl
+  /** How a test would name this element: the shortest description that finds it and nothing else. */
+  naming(steps: Step[], handles: Element[]) {
+    const element = one(steps, handles, true)
+    if (!element) return null
+    const root = document
+    const only = (found: Step[]) => { const matches = cached(() => query(found, root, [])); return matches.length === 1 && matches[0] === element }
+    const code: [string, Step[]][] = []
+    const role = roleOf(element)
+    const name = nameOf(element)
+    const js = (value: string) => `'${value.replace(/[\\']/g, '\\$&').replace(/\n/g, '\\n')}'`
+    if (role && name && name.length < 80 && !['generic', 'none', 'presentation'].includes(role)) code.push([`getByRole(${js(role)}, { name: ${js(name)}, exact: true })`, [{ role, query: { name: { text: name, exact: true } } } as Step]])
+    const test = element.getAttribute('data-testid')
+    if (test) code.push([`getByTestId(${js(test)})`, [{ attribute: 'data-testid', value: { text: test, exact: true } }]])
+    const placeholder = element.getAttribute('placeholder')
+    if (placeholder) code.push([`getByPlaceholder(${js(placeholder)}, { exact: true })`, [{ attribute: 'placeholder', value: { text: placeholder, exact: true } }]])
+    if (element.id && !/\d{3,}|^:|«/.test(element.id)) { const css = `#${CSS.escape(element.id)}`; code.push([`locator(${js(css)})`, [{ css }]]) }
+    const text = squash(textOf(element).full)
+    if (text && text.length < 80) code.push([`getByText(${js(text)}, { exact: true })`, [{ text: { text, exact: true } }]])
+    for (const [line, found] of code) { try { if (only(found)) return line } catch {} }
+    let css = ''
+    for (let node: Element | null = element; node && node !== document.documentElement; node = node.parentElement) {
+      const part = node.id && !/\d{3,}|^:|«/.test(node.id) ? `#${CSS.escape(node.id)}` : `${node.localName}:nth-of-type(${[...(node.parentElement?.children ?? [])].filter((other) => other.localName === node!.localName).indexOf(node) + 1})`
+      css = css ? `${part} > ${css}` : part
+      if (only([{ css }])) break
+    }
+    return `locator(${js(css)})`
+  }
   /** Role and name of each match, for comparing against another tool. */
   audit(steps: Step[], handles: Element[]) { return cached(() => query(steps, document, handles).map((element) => [roleOf(element), nameOf(element), isAriaHidden(element), isVisible(element)])) }
 }

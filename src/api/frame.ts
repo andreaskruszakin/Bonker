@@ -109,6 +109,7 @@ export class Frame extends LocatorOwner {
     work.catch(() => {})
     return Promise.race([work, world.gone])
   }
+  /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
   /** Calls an engine method that takes (steps, handles, ...rest). Survives navigations by asking again.
    * @internal */
   async _ask<T>(method: string, steps: Step[], rest: (left: number) => any[], { handles = [], limit = deadline(0, 0) }: RunOptions = {}): Promise<T> {

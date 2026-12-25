@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { MouseButton, Rect } from '../engine/driver.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
-import type { TrackOptions } from '../page/motion.ts'
+import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
 import { deadline, isGone, isRegExp, packMatch, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
 import type { FilePayload } from './network.ts'
 import type { ElementHandle, JSHandle } from './handle.ts'
@@ -374,8 +374,11 @@ export class Locator extends LocatorOwner {
     return this.page()._shoot({ ...options, clip: { x: left, y: top, width: Math.ceil(box.x + scroll.x + box.width - 1e-3) - left, height: Math.ceil(box.y + scroll.y + box.height - 1e-3) - top } }, true)
   }
   async highlight() {}
-  /** Where this element is at exact times, in milliseconds from now. Bonker's own, see `page.track`. */
-  async _track(options: TrackOptions) { return (await this._ask<any[]>('track', () => [options], deadline(0, 0))).value }
+  /** Where this element is at exact times, in milliseconds from now. See `page.track`.
+   * @internal */
+  async _track(options: TrackRequest) { return (await this._ask<{ samples: MotionSample[]; declared: Declared[] }>('track', () => [options], deadline(0, 0))).value }
+  /** The code that finds this element in a test, such as `getByRole('button', { name: 'Save' })`. */
+  async toCode(options: { timeout?: number } = {}) { await this.waitFor({ state: 'attached', ...options }); return (await this._ask<string | null>('naming', () => [], deadline(0, 0))).value ?? '' }
 }
 
 /** Gives a file input its files. In-memory payloads are written to a scratch folder first. */

@@ -9,6 +9,7 @@ import { Keyboard, Mouse, Touchscreen } from './input.ts'
 import { Request, Response, Route, runRoutes, WebSocket, type FilePayload, type RouteEntry, type RouteHandler } from './network.ts'
 import type { BrowserContext } from './context.ts'
 import type { Clock } from './clock.ts'
+import { film, track, type FilmOptions, type Motion, type TrackOptions } from './motion.ts'
 import type { Step } from '../page/select.ts'
 
 export type ScreenshotOptions = {
@@ -556,11 +557,19 @@ export class Page extends LocatorOwner implements PageHost {
 
   // ---- Bonker's own
 
+  /** @internal */ _motionArmed = false
+  /** Measures how one or more elements move, frame by frame on a stopped clock, and names the curve. */
+  async track(target: Locator, options?: TrackOptions): Promise<Motion>
+  async track(target: Locator[], options?: TrackOptions): Promise<Motion[]>
+  async track(target: Locator | Locator[], options?: TrackOptions) { const all = await track(this, Array.isArray(target) ? target : [target], options); return Array.isArray(target) ? all : all[0]! }
+  /** Films the page with every frame drawn at its exact time. */
+  async film(options: FilmOptions) { return film(this, options) }
+  /** @internal */ async _frameShot(type: 'png' | 'jpeg') { const viewport = this.viewportSize()!; const webkit = this._context.browser()?.browserType().name() === 'webkit'; const { x, y } = webkit ? { x: 0, y: 0 } : await this.main.evaluate(() => ({ x: scrollX, y: scrollY })); return this.driver.screenshot({ rect: { x, y, ...viewport }, type, quality: 100, wholePage: false, transparent: false, cssScale: false }) }
+
   /** Waits until fonts, images, finite animations and layout have come to rest. */
   async settled({ timeout }: { timeout?: number } = {}) {
     const limit = deadline(timeout, this._timeout() || 10_000)
-    const value = await this.main._ask<any>('settled', [], () => [], { limit }).catch(() => undefined)
-    void value
+    await this.main._call('function(t) { return this.settled(t) }', [{ value: limit.left() }], true, limit)
   }
 }
 
