@@ -34,8 +34,9 @@ def trial(executable, folder):
         capture("before.png")
         start_cpu = usage(proc.pid)
         start = now()
-        for _ in range(6):
-            capture("repeat.png")
+        repeats = [f"repeat-{i}.png" for i in range(6)]
+        for name in repeats:
+            capture(name)
         elapsed = (now() - start) / 6
         cpu = (usage(proc.pid) - start_cpu) / 6
         active = usage(proc.pid, True)
@@ -48,10 +49,16 @@ def trial(executable, folder):
         resume = now() - start
     finally:
         proc.stdin.close()
-        if proc.wait(timeout=10):
+        try:
+            status = proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise
+        if status:
             raise RuntimeError("Browser failed to exit cleanly")
     hashes = []
-    for name in ("before.png", "repeat.png", "resumed.png"):
+    for name in ("before.png", *repeats, "resumed.png"):
         with Image.open(folder / name) as image:
             if image.size != (3840, 2160):
                 raise ValueError("Expected a 4K still")

@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `View.snapshot` passes an instant frame straight to the PNG encoder. `Browser.handle` reuses matching patch pixels and drops sent replies. `bench/idle.py` measures the memory cost of keeping a 4K page open. `tests/test_changes.py` covers pause, resume and invalid capture flags.
 - `bench/stills.py` compares three rendered pages against Playwright WebKit and Chromium. The Ubuntu job checks similarity and the optional Linux Scene run saves `assets/checkout-comparison.png`, where the missing input is visible.
 - `bench/fidelity.py` checks all 480 master timestamps and compares each decoded frame with WebKit in RGB and YUV. `bench/test_fidelity.py` checks the scorer on both Linux jobs, including a single poor frame that a high average would hide.
 - `cli.execute` and `mcp.serve` wait for a valid page action before starting WebKit. `release` discards a session without closing stdio and `reopen` restores the configured page. `Browser.handle` keeps IDs distinct across workers. `tests/test_agent.py` and `bench/agent.py` exercise the installed server over stdio.

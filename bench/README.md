@@ -32,6 +32,14 @@ Across [12 pairs](agent.jsonl) on the devbox, tool discovery fell from 74 to 25 
 
 `park` keeps the document and its memory. `release` discards it. Measure a working browser against another working browser, and a connection waiting for its first tool against another idle connection.
 
+## Memory while a 4K page stays open
+
+With the earlier executable in `CRUNCHER_BASELINE`, run `python bench/idle.py`. It compares six alternating pairs of fresh sessions on the first frame of the launch film. Each session writes an initial instant PNG, six timed repeats and one after `park`. All [96 decoded images](idle.jsonl) matched the same RGB reference at 3840 × 2160.
+
+Direct encoding lowered median active process-tree PSS from 478.5 to 447.0 MiB. It avoids a second full BGRA allocation by finishing PNG encoding before WebKit releases the buffer. Settled captures and patches still own the pixels needed for comparison.
+
+Repeat time went from 108.5 to 104.7 ms. Sampled CPU per capture went from 111.7 to 113.3 ms. The first resumed image took 101.1 ms against 104.3 ms. These are samples on a shared host. A separate trial returning free heap pages to Linux at each pause made the next capture slower, so `park` keeps those allocations available.
+
 ## Layout accuracy
 
 Run `python bench/layout.py` after the browser setup above. Set `DORMER_SCENE` to include Scene. The [14 CSS cases](layout_cases.json) come from [Daniel White's layout benchmark](https://github.com/danielwh2/native-kit/blob/9f6e52d673bb3bee769047de2f847af66205a40d/bench/layout.py) under [his MIT license](LICENSE.dashboard). The dashboard is case 15. The script uses local fixture data and needs no upstream Python or network access.
