@@ -12,6 +12,25 @@ from cruncher import Session, png
 
 
 class PatchTests(unittest.TestCase):
+    @unittest.skipUnless(png.compress_rows, "native packer unavailable")
+    def test_rgb_rows_end_exactly_at_each_width(self):
+        for width in range(256, 264):
+            with self.subTest(width=width):
+                # Keep most of each row flat but vary the last sixteen pixels.
+                # Every possible four-pixel tail sees distinct RGB values.
+                rows = [
+                    bytes([y % 256, 34, 97, 255]) * (width - 16) + bytes(range(64))
+                    for y in range(257)
+                ]
+                pixels = b"".join(rows)
+                packed = png.pack_flat(pixels, width, len(rows))
+                expected = Image.frombytes("RGB", (width, len(rows)), pixels, "raw", "BGRX")
+                self.assertEqual(len(packed), (width * 3 + 1) * len(rows))
+                for y in range(len(rows)):
+                    start = y * (width * 3 + 1)
+                    row = expected.crop((0, y, width, y + 1))
+                    self.assertEqual(packed[start : start + width * 3 + 1], b"\0" + row.tobytes())
+
     def test_flat_rows_match_full_rgb_even_at_odd_width(self):
         size = (513, 257)
         box = (0, 0, *size)

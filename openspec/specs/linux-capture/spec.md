@@ -133,6 +133,11 @@ The runtime SHALL report whether it can accelerate flat images. The fast path MU
 - **WHEN** the agent captures a 513 by 257 image with and without the flat encoder
 - **THEN** both decoded PNGs match the source RGB values, including the bottom right corner
 
+#### Scenario: The CPU supports a different pixel packing path
+
+- **WHEN** a frame is packed with SSSE3 or the portable loop
+- **THEN** the packed RGB bytes match the reference at every row boundary, including incomplete groups of four
+
 ### Requirement: Agents can reconstruct changed pixels
 
 The changes operation MUST identify the base frame and supply a lossless changed rectangle, with a full frame on reset.

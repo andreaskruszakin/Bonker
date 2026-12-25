@@ -46,3 +46,10 @@ it into Python, and retain the old bytes only on a full match. Check padded rows
 single-pixel changes. Profile the full app with normal motion, then repeat with the
 system reduced-motion preference set before loading. Pages must see the preference
 through both CSS and JavaScript. Keep the default unchanged.
+
+## Pixel packing
+
+The latest dashboard still spends time reordering BGRA bytes before PNG compression.
+Compare CPU dispatch with a forced scalar build, including odd row widths and native
+fallback. Require identical PNG bytes and matching decoded pixels across the whole
+ten-step sequence. Discard cached output when it costs extra resident memory.

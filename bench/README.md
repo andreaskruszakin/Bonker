@@ -40,6 +40,30 @@ On `perf/` and `test/` pull requests and manual runs, the Ubuntu job checks geom
 
 The adaptive encoder samples neighbouring pixels before picking a compression strategy. If at least two thirds of the sampled pairs match on a large full frame, it sends RGB rows without a predictor to zlib-ng. It keeps the original PNG Up predictor and libdeflate for small crops and detailed frames. The sample never determines whether two screenshots match. Both encoders still read every pixel.
 
+On x86-64 with SSSE3, Cruncher packs four BGRA pixels at a time. The remaining pixels use the portable loop. It never reuses a previous PNG. To compare both paths, build the same source in a fresh environment with the vector code disabled. Keep the normal build first on your `PATH`.
+
+```sh
+python3 -m venv out/scalar
+git archive --prefix=cruncher/ --format=tar.gz --output=out/packing-source.tar.gz HEAD
+CFLAGS=-DCRUNCHER_SCALAR out/scalar/bin/python -m pip install --no-cache-dir out/packing-source.tar.gz
+CRUNCHER_BASELINE="$PWD/out/scalar/bin/cruncher" python bench/compare.py 6 > out/packing.jsonl
+```
+
+The archive keeps old native build objects out of the reference wheel. `tests/test_changes.py` checks row boundaries at eight consecutive widths against Pillow, including the last four-pixel group. The [paired measurements](packing.jsonl) use the optional Scene library as well. Both builds include the hover and navigation checks.
+
+In six rounds the ten-click, ten-image job took 108 ms against 116 ms with scalar packing. The warm dashboard took 16.5 ms against 17.5 ms. The default settled capture took about 66 ms on both builds. All dashboard and counter pixels matched. A prototype that retained the last compressed frame needed more memory, so the shipped path has no image cache.
+
+| Engine | Warm instant PNG | First PNG memory | Ten clicks, ten PNGs | Ten clicks, one PNG |
+| --- | ---: | ---: | ---: | ---: |
+| Dormer Scene | 13.8 ms | 27.7 MiB | Synthetic input only | Synthetic input only |
+| Cruncher | 16.5 ms | 241.5 MiB | 108 ms | 31 ms |
+| Forced scalar build | 17.5 ms | 241.4 MiB | 116 ms | 32 ms |
+| Tuned Chromium | 67.1 ms | 257.8 MiB | 261 ms | 61 ms |
+| Playwright WebKit | 68.6 ms | 329.9 MiB | 498 ms | 75 ms |
+| Playwright Chromium | 100.0 ms | 262.2 MiB | 815 ms | 108 ms |
+
+PSS and timing vary with other processes. The two builds produced the same 213,011-byte dashboard. The final counter image was 16,287 bytes, slightly larger than default Chromium's 15,641 bytes. CPU time for the final-only run was 65 ms versus 60 ms on the scalar build. Capture CPU is sampled at process tick resolution, so use longer runs to investigate small differences.
+
 ![Original and adaptive encoder CPU and PNG size, with the percentage change](../assets/encoder.svg)
 
 `python bench/encoder.py out/*.png` measures process CPU on already captured images. The [five samples](encoder.jsonl) cover the dashboard, counter, checkout, Cheval Tokens page and launch film. Twenty alternating pairs per image gave 200 encodes. Every decoded image matched its source. Encoder CPU fell 33% to 70% and PNG sizes fell 1% to 26%. Those figures exclude WebKit, disk writes and image verification.
@@ -68,7 +92,7 @@ In one private app we alternated two documentation pages at 2560 × 1440, with n
 
 ## Settled capture results
 
-The [latest run](runtime.jsonl) rotated six configurations through six rounds. The dashboard and ten counter images matched the original alpha at every pixel. For a quiet page Cruncher now compares two actual exports across two animation ticks. WebKit's display buffer can draw edges differently, so its presentation count only determines whether we also need an intermediate export.
+The [settled capture run](runtime.jsonl) rotated six configurations through six rounds. The dashboard and ten counter images matched the original alpha at every pixel. For a quiet page Cruncher compares two actual exports across two animation ticks. WebKit's display buffer can draw edges differently, so its presentation count only determines whether we also need an intermediate export.
 
 | Engine | Cold PNG | Warm instant PNG | Memory after first PNG | Ten clicks and one instant PNG |
 | --- | ---: | ---: | ---: | ---: |

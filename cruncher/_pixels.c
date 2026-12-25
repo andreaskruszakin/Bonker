@@ -1,6 +1,10 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 #include <stdint.h>
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CRUNCHER_SCALAR)
+#include <tmmintrin.h>
+#define CRUNCHER_SSSE3 1
+#endif
 
 // Only the stable libdeflate.so.0 ABI is needed. The extension is optional.
 struct libdeflate_compressor;
@@ -8,6 +12,32 @@ extern struct libdeflate_compressor *libdeflate_alloc_compressor(int);
 extern void libdeflate_free_compressor(struct libdeflate_compressor *);
 extern size_t libdeflate_zlib_compress_bound(struct libdeflate_compressor *, size_t);
 extern size_t libdeflate_zlib_compress(struct libdeflate_compressor *, const void *, size_t, void *, size_t);
+
+static void pack_rgb(uint8_t *dst, const uint8_t *src, int width) {
+    for (int x = 0; x < width; ++x, src += 4, dst += 3) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+    }
+}
+
+#ifdef CRUNCHER_SSSE3
+// One shuffle drops alpha and reorders four BGRA pixels. The next write
+// replaces the four spare bytes. Leave at least two pixels for the scalar
+// tail so even the final store stays inside this row.
+__attribute__((target("ssse3")))
+static void pack_rgb_ssse3(uint8_t *dst, const uint8_t *src, int width) {
+    const __m128i order = _mm_setr_epi8(2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, -1, -1, -1, -1);
+    while (width >= 6) {
+        __m128i bgra = _mm_loadu_si128((const __m128i *)src);
+        _mm_storeu_si128((__m128i *)dst, _mm_shuffle_epi8(bgra, order));
+        width -= 4;
+        src += 16;
+        dst += 12;
+    }
+    pack_rgb(dst, src, width);
+}
+#endif
 
 // Flat UI is cheap to encode as RGB with filter None. Photos and noise
 // still benefit from the Up predictor and libdeflate's bounded work.
@@ -35,14 +65,16 @@ static PyObject *pack_flat(PyObject *self, PyObject *args) {
     PyObject *raw = PyBytes_FromStringAndSize(NULL, (3*w+1)*h);
     if (!raw) return NULL;
     uint8_t *dst = (uint8_t *)PyBytes_AS_STRING(raw);
+    void (*pack)(uint8_t *, const uint8_t *, int) = pack_rgb;
+#ifdef CRUNCHER_SSSE3
+    if (__builtin_cpu_supports("ssse3")) pack = pack_rgb_ssse3;
+#endif
     Py_BEGIN_ALLOW_THREADS
     for (int j = 0; j < h; ++j) {
         *dst++ = 0;
-        for (int i = 0; i < w; ++i, pixels += 4) {
-            *dst++ = pixels[2];
-            *dst++ = pixels[1];
-            *dst++ = pixels[0];
-        }
+        pack(dst, pixels, w);
+        pixels += w*4;
+        dst += w*3;
     }
     Py_END_ALLOW_THREADS
     return raw;
