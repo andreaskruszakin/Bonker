@@ -2,8 +2,8 @@
 import { Hub, ProtocolError, type Json } from './pipe.ts'
 import type { Wire } from './attach.ts'
 import type {
-  BrowserDriver, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
-  PageDriver, PageHost, Paused, RouteRules, RawSession, Remote, RemoteArg, ShotOptions, Size,
+  BrowserDriver, ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
+  PageDriver, PageHost, Paused, RouteRules, RawSession, Remote, RemoteArg, ShotOptions, Size, WorkerDriver,
 } from './driver.ts'
 
 class Session extends Hub {
@@ -83,8 +83,15 @@ export class ChromiumBrowser implements BrowserDriver {
     const session = new Session(this.pipe, sessionId)
     this.sessions.set(sessionId, session)
     const context = this.contexts.get(targetInfo.browserContextId) ?? (this.own && (this.ownId ?? targetInfo.browserContextId) === targetInfo.browserContextId ? this.own : undefined)
+    if (targetInfo.type === 'service_worker' && context && !context.borrowed) {
+      const worker: ChromiumWorker = new ChromiumWorker(session, targetInfo.url, waitingForDebugger, (message) => context.host.serviceWorkerSaid(message))
+      session.onclose = () => context.host.serviceWorkerEnded(worker)
+      context.host.serviceWorkerStarted(worker)
+      worker.start()
+      return
+    }
     if (targetInfo.type !== 'page' || !context || targetInfo.url.startsWith('devtools://')) {
-      // Workers and browser tabs we didn't open: let them run, and stay out of the way.
+      // Browser tabs we didn't open, and whatever else there is: let them run, and stay out of the way.
       if (waitingForDebugger) session.post('Runtime.runIfWaitingForDebugger')
       this.root.post('Target.detachFromTarget', { sessionId })
       return
@@ -96,7 +103,7 @@ export class ChromiumBrowser implements BrowserDriver {
     page.start()
   }
 
-  private detached(sessionId: string) {
+  detached(sessionId: string) {
     const session = this.sessions.get(sessionId)
     this.sessions.delete(sessionId)
     if (session) { session.detached = true; this.pipe.abandon(sessionId); session.onclose() }
@@ -206,9 +213,36 @@ const abortReasons: Record<string, string> = {
   connectionreset: 'ConnectionReset', internetdisconnected: 'InternetDisconnected', namenotresolved: 'NameNotResolved', timedout: 'TimedOut', failed: 'Failed',
 }
 
+const conditions = (offline: boolean) => ({ offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 })
 const requestBody = (request: Json): Buffer | undefined => {
   if (request.postDataEntries?.length) return Buffer.concat(request.postDataEntries.map((entry: Json) => Buffer.from(entry.bytes ?? '', 'base64')))
   return request.postData === undefined ? undefined : Buffer.from(request.postData)
+}
+
+async function run(client: Session, method: 'Runtime.evaluate' | 'Runtime.callFunctionOn', params: Json): Promise<Remote> {
+  const { result, exceptionDetails } = await client.send(method, params)
+  if (exceptionDetails) throw asThrown(exceptionDetails)
+  return result
+}
+const said = (event: Json): ConsoleInfo => {
+  const frame = event.stackTrace?.callFrames[0]
+  return {
+    type: event.type, args: event.args, contextId: event.executionContextId, text: event.args.map(preview).join(' '),
+    location: { url: frame?.url ?? '', lineNumber: frame?.lineNumber ?? 0, columnNumber: frame?.columnNumber ?? 0 },
+  }
+}
+
+class ChromiumWorker implements WorkerDriver {
+  readonly ready: Promise<void>
+  constructor(readonly client: Session, readonly url: string, private readonly held: boolean, heard: (message: ConsoleInfo) => void) {
+    // A worker that was already running when we came has run its script. Older browsers never say so.
+    this.ready = held ? new Promise((resolve) => { client.on('Inspector.workerScriptLoaded', () => resolve()); setTimeout(resolve, 5000).unref() }) : Promise.resolve()
+    client.on('Runtime.consoleAPICalled', (event) => heard({ ...said(event), worker: this }))
+  }
+  start() { this.client.post('Runtime.enable'); if (this.held) this.client.post('Runtime.runIfWaitingForDebugger') }
+  evaluate(expression: string) { return run(this.client, 'Runtime.evaluate', { expression }) }
+  call(objectId: string, functionDeclaration: string, args: RemoteArg[], returnByValue: boolean) { return run(this.client, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, awaitPromise: true }) }
+  release(objectId: string) { this.client.post('Runtime.releaseObject', { objectId }) }
 }
 
 class ChromiumPage implements PageDriver {
@@ -251,6 +285,7 @@ class ChromiumPage implements PageDriver {
       ...(this.context.borrowed ? [] : [client.send('Emulation.setFocusEmulationEnabled', { enabled: true })]), this.emulate(this.emulation),
       ...this.scriptIds,
       ...(routing || this.logins ? [this.setRouting(routing)] : []),
+      this.watchWorkers(client),
       client.send('Runtime.runIfWaitingForDebugger'),
     ]
     this.ready = Promise.all(steps).then(() => {})
@@ -284,13 +319,7 @@ class ChromiumPage implements PageDriver {
     on('Runtime.executionContextCreated', ({ context }) => { if (context.auxData?.isDefault) this.host.contextCreated(context.auxData.frameId, context.id, client) })
     on('Runtime.executionContextDestroyed', ({ executionContextId }) => this.host.contextDestroyed(executionContextId, client))
     on('Runtime.executionContextsCleared', () => this.host.contextsCleared(client))
-    on('Runtime.consoleAPICalled', (event) => {
-      const frame = event.stackTrace?.callFrames[0]
-      this.host.consoleMessage({
-        type: event.type, args: event.args, contextId: event.executionContextId, text: event.args.map(preview).join(' '),
-        location: { url: frame?.url ?? '', lineNumber: frame?.lineNumber ?? 0, columnNumber: frame?.columnNumber ?? 0 },
-      })
-    })
+    on('Runtime.consoleAPICalled', (event) => this.host.consoleMessage(said(event)))
     on('Log.entryAdded', ({ entry }) => {
       if (entry.args) for (const arg of entry.args) if (arg.objectId) this.release(arg.objectId)
       if (entry.source !== 'worker') this.host.consoleMessage({ type: entry.level === 'verbose' ? 'debug' : entry.level, text: entry.text, args: [], location: { url: entry.url ?? '', lineNumber: entry.lineNumber ?? 0, columnNumber: 0 } })
@@ -307,12 +336,48 @@ class ChromiumPage implements PageDriver {
       client.post('Page.screencastFrameAck', { sessionId })
       this.host.screencastFrame(Buffer.from(data, 'base64'), metadata.timestamp ?? Date.now() / 1000)
     })
+    this.listenToNetwork(client)
+  }
+
+  /** Workers have a line of their own, and what they ask the network for is only told there. */
+  private readonly crew = new Map<Session, string>()
+  private watchWorkers(client: Session, frameId?: string) {
+    client.on('Target.attachedToTarget', ({ sessionId, targetInfo, waitingForDebugger }) => {
+      const session = this.browser.addSession(sessionId)
+      if (targetInfo.type !== 'worker') {
+        if (waitingForDebugger) session.post('Runtime.runIfWaitingForDebugger')
+        client.post('Target.detachFromTarget', { sessionId })
+        return
+      }
+      const worker = new ChromiumWorker(session, targetInfo.url, waitingForDebugger, (message) => this.host.consoleMessage(message))
+      const owner = targetInfo.parentFrameId ?? frameId ?? this.targetId
+      this.crew.set(session, owner)
+      session.onclose = () => { this.crew.delete(session); this.host.workerEnded(worker) }
+      session.on('Runtime.exceptionThrown', ({ exceptionDetails }) => this.host.pageError(toError(exceptionDetails)))
+      this.listenToNetwork(session, owner)
+      this.host.workerStarted(worker)
+      session.post('Network.enable')
+      const { headers, offline } = this.emulation
+      if (headers) session.post('Network.setExtraHTTPHeaders', { headers })
+      if (offline) session.post('Network.emulateNetworkConditions', conditions(offline))
+      if (this.routing || this.logins) this.intercept(session).catch(() => {})
+      this.watchWorkers(session, owner).catch(() => {})
+      worker.start()
+    })
+    client.on('Target.detachedFromTarget', ({ sessionId }) => this.browser.detached(sessionId))
+    // In somebody's own browser nothing is held up on our account.
+    return client.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: !this.context.borrowed, flatten: true })
+  }
+
+  private listenToNetwork(client: Session, owner?: string) {
+    const on = (name: string, handler: (event: Json) => void) => client.on(name, handler)
     on('Network.requestWillBeSent', (event) => {
       if (event.request.url.startsWith('data:')) return
+      if (owner) this.askedBy.set(event.requestId, client)
       if (event.redirectResponse) this.response(event.requestId, event.redirectResponse, Boolean(event.redirectHasExtraInfo))
       const { request } = event
       this.host.requestSent({
-        id: event.requestId, frameId: event.frameId, documentId: event.requestId === event.loaderId && event.type === 'Document' ? event.loaderId : undefined,
+        id: event.requestId, frameId: event.frameId ?? owner, documentId: event.requestId === event.loaderId && event.type === 'Document' ? event.loaderId : undefined,
         url: request.url + (request.urlFragment ?? ''), method: request.method, headers: lower(request.headers), postData: requestBody(request),
         resourceType: (event.type ?? 'other').toLowerCase(), redirectedFrom: event.redirectResponse ? event.requestId : undefined, time: event.wallTime * 1000,
       })
@@ -331,10 +396,10 @@ class ChromiumPage implements PageDriver {
     on('Network.webSocketFrameReceived', ({ requestId, response }) => this.host.socketFrame(requestId, 'received', socketPayload(response)))
     on('Network.webSocketClosed', ({ requestId }) => this.host.socketClosed(requestId))
     on('Fetch.requestPaused', (event) => {
-      if (event.responseStatusCode !== undefined || event.responseErrorReason) return this.answered(event)
-      if (event.request.method === 'OPTIONS' && this.routing) return void this.answerPreflight(event)
+      if (event.responseStatusCode !== undefined || event.responseErrorReason) return this.answered(client, event)
+      if (event.request.method === 'OPTIONS' && this.routing) return void this.answerPreflight(client, event)
       this.host.requestPaused({
-        id: event.requestId, requestId: event.networkId, frameId: event.frameId, url: event.request.url + (event.request.urlFragment ?? ''), method: event.request.method,
+        from: client, id: event.requestId, requestId: event.networkId, frameId: event.frameId ?? owner, url: event.request.url + (event.request.urlFragment ?? ''), method: event.request.method,
         headers: lower(event.request.headers), postData: requestBody(event.request), resourceType: (event.resourceType ?? 'other').toLowerCase(),
       })
     })
@@ -342,16 +407,17 @@ class ChromiumPage implements PageDriver {
       const { login: proxy } = this.context.options
       const found = authChallenge.source === 'Proxy' ? (proxy?.username ? { username: proxy.username, password: proxy.password ?? '' } : undefined) : this.emulation.credentials?.find(({ origin }) => !origin || new URL(origin).origin === new URL(authChallenge.origin).origin)
       // A login that was refused once is refused again, so the page gets to see the refusal.
-      const again = this.asked.has(requestId)
-      this.asked.add(requestId)
+      const known = `${client.id} ${requestId}`
+      const again = this.asked.has(known)
+      this.asked.add(known)
       client.post('Fetch.continueWithAuth', { requestId, authChallengeResponse: again ? { response: 'CancelAuth' } : found ? { response: 'ProvideCredentials', username: found.username, password: found.password } : { response: 'Default' } })
     })
   }
 
   /** A mocked cross-origin call still has to pass the browser's own preflight. */
-  private answerPreflight(event: Json) {
+  private answerPreflight(client: Session, event: Json) {
     const headers = lower(event.request.headers)
-    this.client.post('Fetch.fulfillRequest', {
+    client.post('Fetch.fulfillRequest', {
       requestId: event.requestId, responseCode: 204, responsePhrase: 'No Content',
       responseHeaders: [
         { name: 'Access-Control-Allow-Origin', value: headers.origin ?? '*' },
@@ -377,14 +443,10 @@ class ChromiumPage implements PageDriver {
   }
 
   async evaluate(contextId: number, expression: string): Promise<Remote> {
-    const { result, exceptionDetails } = await this.client.send('Runtime.evaluate', { expression, contextId, returnByValue: false, awaitPromise: false, userGesture: true })
-    if (exceptionDetails) throw asThrown(exceptionDetails)
-    return result
+    return run(this.client, 'Runtime.evaluate', { expression, contextId, returnByValue: false, awaitPromise: false, userGesture: true })
   }
   async call(objectId: string, functionDeclaration: string, args: RemoteArg[], returnByValue: boolean): Promise<Remote> {
-    const { result, exceptionDetails } = await this.client.send('Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, awaitPromise: true, userGesture: true })
-    if (exceptionDetails) throw asThrown(exceptionDetails)
-    return result
+    return run(this.client, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, awaitPromise: true, userGesture: true })
   }
   release(objectId: string) { this.client.post('Runtime.releaseObject', { objectId }) }
 
@@ -425,8 +487,8 @@ class ChromiumPage implements PageDriver {
     if (touches('javaScriptEnabled') && next.javaScriptEnabled === false) jobs.push(client.send('Emulation.setScriptExecutionDisabled', { value: true }))
     if (touches('bypassCSP') && next.bypassCSP) jobs.push(client.send('Page.setBypassCSP', { enabled: true }))
     if (touches('ignoreHTTPSErrors') && next.ignoreHTTPSErrors) jobs.push(client.send('Security.setIgnoreCertificateErrors', { ignore: true }))
-    if (touches('headers') && next.headers) jobs.push(client.send('Network.setExtraHTTPHeaders', { headers: next.headers }))
-    if (touches('offline') && next.offline !== undefined) jobs.push(client.send('Network.emulateNetworkConditions', { offline: next.offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }))
+    if (touches('headers') && next.headers) jobs.push(...this.everyone.map((session) => session.send('Network.setExtraHTTPHeaders', { headers: next.headers })))
+    if (touches('offline') && next.offline !== undefined) { const { offline } = next; jobs.push(...this.everyone.map((session) => session.send('Network.emulateNetworkConditions', conditions(offline)))) }
     if (changed?.includes('credentials')) jobs.push(this.setRouting(this.routing))
     // Before anything asks for it, a borrowed tab keeps the look its owner chose.
     if (changed || !this.context.borrowed ? touches('media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast') : false) {
@@ -511,13 +573,17 @@ class ChromiumPage implements PageDriver {
     this.rules = rules
     if (!this.started) return
     await Promise.all([
-      on || this.logins
-        ? this.client.send('Fetch.enable', { handleAuthRequests: this.logins, patterns: (this.logins ? ['*'] : rules.patterns).map((urlPattern) => ({ urlPattern, requestStage: 'Request' })) })
-        : this.client.send('Fetch.disable'),
+      this.intercept(this.client),
+      // A worker may end while it is being told.
+      ...[...this.crew.keys()].map((session) => this.intercept(session).catch(() => {})),
       // Turning the cache off for a moment also empties the memory of what came before the route.
       ...(on ? [this.client.send('Network.setCacheDisabled', { cacheDisabled: true })] : []),
       ...(!on || this.forgets ? [this.client.send('Network.setCacheDisabled', { cacheDisabled: false })] : []),
     ])
+  }
+  private intercept(client: Session) {
+    if (!this.routing && !this.logins) return client.send('Fetch.disable')
+    return client.send('Fetch.enable', { handleAuthRequests: this.logins, patterns: (this.logins ? ['*'] : this.rules.patterns).map((urlPattern) => ({ urlPattern, requestStage: 'Request' })) })
   }
   /** What the server really said about caching, for answers we changed on the way to the page. */
   private readonly said = new Map<string, string | undefined>()
@@ -526,23 +592,23 @@ class ChromiumPage implements PageDriver {
     return [...headers.filter(({ name }) => !/^cache-control$/i.test(name)), { name: 'cache-control', value: 'no-store' }]
   }
   /** The answer to a request a route let through. */
-  private answered({ requestId, networkId, responseStatusCode: status, responseStatusText, responseHeaders = [] }: Json) {
+  private answered(client: Session, { requestId, networkId, responseStatusCode: status, responseStatusText, responseHeaders = [] }: Json) {
     if (status === undefined || (status >= 300 && status < 400 && status !== 304)) {
       if (status !== undefined && !this.moved) { this.moved = true; this.client.post('Network.setCacheDisabled', { cacheDisabled: true }) }
-      return this.client.post('Fetch.continueRequest', { requestId })
+      return client.post('Fetch.continueRequest', { requestId })
     }
-    this.client.post('Fetch.continueResponse', { requestId, responseCode: status, ...(responseStatusText && { responsePhrase: responseStatusText }), responseHeaders: this.keepOut(networkId, responseHeaders) })
+    client.post('Fetch.continueResponse', { requestId, responseCode: status, ...(responseStatusText && { responsePhrase: responseStatusText }), responseHeaders: this.keepOut(networkId, responseHeaders) })
   }
-  async fulfill({ id, requestId, resourceType }: Paused, { status, headers, body }: FulfillInfo) {
+  async fulfill({ id, requestId, resourceType, from }: Paused, { status, headers, body }: FulfillInfo) {
     if (this.forgets && remembered.has(resourceType)) headers = this.keepOut(requestId, headers)
-    await this.client.send('Fetch.fulfillRequest', { requestId: id, responseCode: status, responseHeaders: headers, body: body.toString('base64') }).catch(released)
+    await (from as Session).send('Fetch.fulfillRequest', { requestId: id, responseCode: status, responseHeaders: headers, body: body.toString('base64') }).catch(released)
   }
-  async proceed({ id, resourceType }: Paused, { url, method, headers, postData }: ContinueInfo) {
-    await this.client.send('Fetch.continueRequest', { requestId: id, ...(this.forgets && remembered.has(resourceType) && { interceptResponse: true }), url, method, headers: headers && Object.entries(headers).map(([name, value]) => ({ name, value: String(value) })), postData: postData?.toString('base64') }).catch(released)
+  async proceed({ id, resourceType, from }: Paused, { url, method, headers, postData }: ContinueInfo) {
+    await (from as Session).send('Fetch.continueRequest', { requestId: id, ...(this.forgets && remembered.has(resourceType) && { interceptResponse: true }), url, method, headers: headers && Object.entries(headers).map(([name, value]) => ({ name, value: String(value) })), postData: postData?.toString('base64') }).catch(released)
   }
-  async abort({ id }: Paused, reason: string) { await this.client.send('Fetch.failRequest', { requestId: id, errorReason: abortReasons[reason] ?? 'Failed' }).catch(released) }
+  async abort({ id, from }: Paused, reason: string) { await (from as Session).send('Fetch.failRequest', { requestId: id, errorReason: abortReasons[reason] ?? 'Failed' }).catch(released) }
   async body(requestId: string) {
-    const { body, base64Encoded } = await this.client.send('Network.getResponseBody', { requestId })
+    const { body, base64Encoded } = await (this.askedBy.get(requestId) ?? this.client).send('Network.getResponseBody', { requestId })
     return Buffer.from(body, base64Encoded ? 'base64' : 'utf8')
   }
 
@@ -561,6 +627,10 @@ class ChromiumPage implements PageDriver {
   }
   /** The browser takes a binding once it reports contexts, so an earlier one waits for that. */
   private readonly bindings: string[] = []
+  /** The page and its workers. */
+  private get everyone() { return [this.client, ...this.crew.keys()] }
+  /** Requests that came from a worker, whose answers are read there. */
+  private readonly askedBy = new Map<string, Session>()
   async addBinding(name: string) { if (this.started) await this.client.send('Runtime.addBinding', { name }); else this.bindings.push(name) }
   async setFileChooser(on: boolean) { await this.client.send('Page.setInterceptFileChooserDialog', { enabled: on }) }
   async contentFrameId(objectId: string) {

@@ -906,13 +906,6 @@
    }
   }
  },
- "ConsoleMessage": {
-  "members": [
-   "worker"
-  ],
-  "properties": [],
-  "options": {}
- },
  "FileChooser": {
   "members": [],
   "properties": [],
@@ -925,21 +918,15 @@
   }
  },
  "Worker": {
-  "whole": true,
-  "members": [
-   "addListener",
-   "evaluate",
-   "evaluateHandle",
-   "off",
-   "on",
-   "once",
-   "prependListener",
-   "removeListener",
-   "url",
-   "waitForEvent"
-  ],
+  "members": [],
   "properties": [],
-  "options": {}
+  "options": {
+   "waitForEvent": {
+    "1": [
+     "signal"
+    ]
+   }
+  }
  },
  "Tracing": {
   "members": [

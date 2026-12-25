@@ -53,9 +53,22 @@ export type ResponseEnd = Pick<ResponseInfo, 'remoteAddress' | 'protocol' | 'cer
 export type Paused = {
   /** Protocol id for answering, which differs from the network id on Chromium. */
   id: string; requestId?: string; frameId?: string; url: string; method: string; headers: Record<string, string>; postData?: Buffer; resourceType: string
+  /** The engine's own note of who asked, for sending the answer back there. */
+  from?: unknown
 }
 export type FulfillInfo = { status: number; headers: Header[]; body: Buffer; /** What the body is when no header says so. */ fallbackType: string }
 export type ContinueInfo = { url?: string; method?: string; headers?: Record<string, string>; postData?: Buffer }
+
+/** A script that runs beside the page. */
+export interface WorkerDriver {
+  readonly url: string
+  /** Settles when its script has run once. */
+  readonly ready: Promise<void>
+  evaluate(expression: string): Promise<Remote>
+  call(objectId: string, declaration: string, args: RemoteArg[], byValue: boolean): Promise<Remote>
+  release(objectId: string): void
+}
+export type ConsoleInfo = { type: string; text: string; args: Remote[]; contextId?: any; location: { url: string; lineNumber: number; columnNumber: number }; worker?: WorkerDriver }
 
 /** What an engine tells the page above it. Implemented once, by `Page`. */
 export interface PageHost {
@@ -70,7 +83,7 @@ export interface PageHost {
   contextDestroyed(contextId: any, key: object): void
   /** All contexts of one session, or only those of one frame in it. */
   contextsCleared(key: object, frameId?: string): void
-  consoleMessage(message: { type: string; text: string; args: Remote[]; contextId?: any; location: { url: string; lineNumber: number; columnNumber: number } }): void
+  consoleMessage(message: ConsoleInfo): void
   pageError(error: { name: string; message: string; stack: string }): void
   dialogOpened(dialog: { type: string; message: string; defaultValue: string; answer: (accept: boolean, text?: string) => Promise<void> }): void
   bindingCalled(name: string, payload: string, contextId: any): void
@@ -82,6 +95,8 @@ export interface PageHost {
   requestFinished(id: string, end?: ResponseEnd): void
   requestFailed(id: string, error: string): void
   requestPaused(paused: Paused): void
+  workerStarted(worker: WorkerDriver): void
+  workerEnded(worker: WorkerDriver): void
   socketOpened(id: string, url: string): void
   socketFrame(id: string, direction: 'sent' | 'received', payload: string | Buffer): void
   socketClosed(id: string): void
@@ -143,6 +158,9 @@ export interface PageDriver {
 
 export interface ContextHost {
   pageCreated(driver: PageDriver): PageHost
+  serviceWorkerStarted(worker: WorkerDriver): void
+  serviceWorkerEnded(worker: WorkerDriver): void
+  serviceWorkerSaid(message: ConsoleInfo): void
   downloadStarted(info: { pageDriver?: PageDriver; id: string; url: string; name?: string }): void
   downloadNamed(id: string, name: string): void
   /** `path` is where the file went, when that isn't the folder we asked for. */

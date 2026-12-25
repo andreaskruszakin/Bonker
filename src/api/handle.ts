@@ -3,16 +3,19 @@ import type { Frame } from './frame.ts'
 import { Locator, type ActionOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions } from './locator.ts'
 import { functionText } from './util.ts'
 
+/** Where the values of a handle live: a document, or a worker. */
+export interface Realm { _evaluate(fn: Function | string, arg: unknown, asHandle: boolean): Promise<any>; _release(objectId: string): void }
+
 /** A value that stays in the page. */
 export class JSHandle<T = any> {
   /** @internal */ readonly _objectId?: string
   private readonly inline?: any
-  /** @internal */ constructor(readonly _frame: Frame, readonly _remote: Remote) { this._objectId = _remote.objectId; this.inline = _remote.value }
+  /** @internal */ constructor(private readonly realm: Realm, readonly _remote: Remote) { this._objectId = _remote.objectId; this.inline = _remote.value }
   async evaluate<R>(fn: string | ((value: T, arg: any) => R), arg?: unknown): Promise<Awaited<R>> {
-    if (typeof fn === 'string') return this._frame._evaluate(fn, this, false)
-    return this._frame._evaluate(wrap(fn), [this, arg], false)
+    if (typeof fn === 'string') return this.realm._evaluate(fn, this, false)
+    return this.realm._evaluate(wrap(fn), [this, arg], false)
   }
-  async evaluateHandle(fn: string | ((value: T, arg: any) => any), arg?: unknown): Promise<JSHandle> { return this._frame._evaluate(typeof fn === 'string' ? fn : wrap(fn), typeof fn === 'string' ? this : [this, arg], true) }
+  async evaluateHandle(fn: string | ((value: T, arg: any) => any), arg?: unknown): Promise<JSHandle> { return this.realm._evaluate(typeof fn === 'string' ? fn : wrap(fn), typeof fn === 'string' ? this : [this, arg], true) }
   async jsonValue(): Promise<T> { return this._objectId ? this.evaluate((value: any) => value) as Promise<T> : this.inline }
   async getProperty(name: string): Promise<JSHandle> { return this.evaluateHandle((value: any, key: string) => value[key], name) }
   async getProperties(): Promise<Map<string, JSHandle>> {
@@ -21,7 +24,7 @@ export class JSHandle<T = any> {
     return out
   }
   asElement(): ElementHandle | null { return null }
-  async dispose() { if (this._objectId) this._frame._page.driver.release(this._objectId) }
+  async dispose() { if (this._objectId) this.realm._release(this._objectId) }
   async [Symbol.asyncDispose]() { await this.dispose() }
   toString() { return this._remote.description ?? String(this.inline) }
 }
@@ -29,6 +32,7 @@ export class JSHandle<T = any> {
 const wrap = (fn: Function) => `((f) => ([value, arg]) => f(value, arg))(${functionText(fn)})` as unknown as string
 
 export class ElementHandle<T extends Node = any> extends JSHandle<T> {
+  /** @internal */ constructor(readonly _frame: Frame, remote: Remote) { super(_frame, remote) }
   /** The same actions as a locator, aimed at exactly this element. */
   private get self() { return new Locator(this._frame, [], [{ handle: 0 }], 'elementHandle', [this]) }
   asElement() { return this }

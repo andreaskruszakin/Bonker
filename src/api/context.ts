@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promi
 import { createReadStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { ContextDriver, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size } from '../engine/driver.ts'
+import type { ConsoleInfo, ContextDriver, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size, WorkerDriver } from '../engine/driver.ts'
 import type { LaunchOptions } from '../engine/launch.ts'
 import { Emitter, deadline, resolveUrl, type EventOptions, type UrlMatch } from './util.ts'
 import { APIRequestContext, logins, routeEntry, stopRoutes, type RouteEntry, type RouteHandler, type StopBehavior } from './network.ts'
@@ -10,7 +10,8 @@ import { CDPSession } from './cdp.ts'
 import { HarPlayer, HarRecorder, type RecordHar, type RouteFromHar } from './har.ts'
 import { gapsOf, refuse } from './refuse.ts'
 import { Clock } from './clock.ts'
-import { initScript, Page } from './page.ts'
+import { ConsoleMessage, initScript, Page } from './page.ts'
+import { Worker } from './worker.ts'
 import type { Frame } from './frame.ts'
 import type { Browser } from './browser.ts'
 import { socketScript, type SocketEntry } from './sockets.ts'
@@ -97,6 +98,7 @@ export class BrowserContext implements ContextHost {
     const context = new BrowserContext(browser, driver, options)
     context._emulation = { viewport: null, colorScheme: null }
     context.downloadsPath = downloadsPath
+    context.theirs = true
     await context._join()
     return context
   }
@@ -203,7 +205,32 @@ export class BrowserContext implements ContextHost {
 
   browser(): Browser | null { return this._browser }
   pages() { return [...this.open] }
-  serviceWorkers() { return [] }
+  /** Only Chromium shows them, so the list is empty in WebKit. */
+  serviceWorkers(): Worker[] {
+    if (this.theirs) throw new Error("browserContext.serviceWorkers: not in a browser you joined, because watching the person's service workers would keep them from going to sleep")
+    return [...this.crew.values()]
+  }
+  /** The person's own context, in a browser we joined. */
+  private theirs = false
+  private readonly crew = new Map<WorkerDriver, Worker>()
+  serviceWorkerStarted(driver: WorkerDriver) {
+    const worker = new Worker(driver, () => this._timeout())
+    this.crew.set(driver, worker)
+    this.events.emit('serviceworker', worker)
+  }
+  serviceWorkerEnded(driver: WorkerDriver) {
+    const worker = this.crew.get(driver)
+    this.crew.delete(driver)
+    worker?._closed()
+  }
+  serviceWorkerSaid({ type, text, args, location, worker: driver }: ConsoleInfo) {
+    const worker = this.crew.get(driver!)
+    if (!worker) return
+    if (!this._listenerCount('console') && !worker._heard('console')) { for (const arg of args) if (arg.objectId) driver!.release(arg.objectId); return }
+    const message = new ConsoleMessage(null, type, text, args, location, worker)
+    worker._emit('console', message)
+    this.events.emit('console', message)
+  }
   backgroundPages() { return [] }
   async newPage(): Promise<Page> {
     if (this.closed) throw new Error('browserContext.newPage: Target page, context or browser has been closed')

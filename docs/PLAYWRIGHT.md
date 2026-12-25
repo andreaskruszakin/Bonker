@@ -2,7 +2,7 @@
 
 Written by `node scripts/compare-playwright.mjs`, which reads the type files of Playwright 1.63.0. Don't edit it by hand: a test fails when it stops being true.
 
-Bonker has 761 of 838 methods and properties, and 1047 of the 1311 options those methods take. Everything below is missing. Using it throws an error that names it.
+Bonker has 772 of 838 methods and properties, and 1049 of the 1314 options those methods take. Everything below is missing. Using it throws an error that names it.
 
 ## Page
 
@@ -200,17 +200,13 @@ Missing: `tracing`.
 - `put` without `signal`
 - `storageState` without `indexedDB`, `opfs`
 
-## ConsoleMessage
-
-Missing: `worker`.
-
 ## FileChooser
 
 - `setFiles` without `signal`
 
 ## Worker
 
-None of it.
+- `waitForEvent` without `signal`
 
 ## Tracing
 

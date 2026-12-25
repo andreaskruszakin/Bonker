@@ -79,8 +79,7 @@ So Bonker does three things:
 
 The cache still goes off in two cases where a file could slip past: a page with its own routes in a
 context that has had more than one page, since those can share memory, and after a routed file answered
-with a redirect. WebKit keeps the cache off while a route exists, because its protocol has no way to
-change an answer on the way in.
+with a redirect. In WebKit the cache is still off while a route exists.
 
 ## A browser somebody else started stays theirs
 

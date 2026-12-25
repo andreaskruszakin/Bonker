@@ -2,7 +2,7 @@ import ENGINE from 'injected:index'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import type { Step } from '../page/select.ts'
 import { deadline, functionText, isGone, WorldGone, pack, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
-import { ElementHandle, JSHandle } from './handle.ts'
+import { ElementHandle, JSHandle, type Realm } from './handle.ts'
 import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
 import type { Response } from './network.ts'
@@ -12,7 +12,7 @@ export type NavigateOptions = { timeout?: number; waitUntil?: WaitUntil; referer
 
 /** Wraps the caller's function `f` for a call in the page. It is made outside the wrapper, so a name
  *  it uses is the page's own and never one of ours. */
-const around = (fn: string, params: string, call: string) => `((f) => function(${params}) { return ${call} })(${fn})`
+export const around = (fn: string, params: string, call: string) => `((f) => function(${params}) { return ${call} })(${fn})`
 
 /** One document's JavaScript world, with our in-page engine attached on first use. */
 export class World {
@@ -34,7 +34,7 @@ export class World {
 
 type RunOptions = { handles?: JSHandle[]; limit?: Deadline }
 
-export class Frame extends LocatorOwner {
+export class Frame extends LocatorOwner implements Realm {
   /** @internal */ _url = ''
   /** @internal */ _name = ''
   /** @internal */ _loaderId?: string
@@ -156,6 +156,7 @@ export class Frame extends LocatorOwner {
     const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'this.evaluate(f, a, h)'), [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)
     return unwrap(value)
   }
+  /** @internal */ _release(objectId: string) { this._page.driver.release(objectId) }
   /** @internal */ _handle(remote: Remote): JSHandle { return remote.subtype === 'node' ? new ElementHandle(this, remote) : new JSHandle(this, remote) }
 
   async evaluate<R, A = void>(fn: string | ((arg: A) => R | Promise<R>), arg?: A): Promise<Awaited<R>> { return this._evaluate(fn as any, arg, false) }

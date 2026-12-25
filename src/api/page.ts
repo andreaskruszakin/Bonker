@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { RouteRules, Emulation, PageDriver, PageHost, Paused, Rect, Remote, RequestInfo, ResponseEnd, ResponseInfo, Header, Size } from '../engine/driver.ts'
+import type { ConsoleInfo, RouteRules, Emulation, PageDriver, PageHost, Paused, Rect, Remote, RequestInfo, ResponseEnd, ResponseInfo, Header, Size, WorkerDriver } from '../engine/driver.ts'
 import { broadPattern, deadline, Emitter, functionText, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type EventOptions, type UrlMatch } from './util.ts'
 import { Frame, World, type NavigateOptions, type WaitUntil } from './frame.ts'
 import { ElementHandle, JSHandle } from './handle.ts'
@@ -10,6 +10,7 @@ import { Request, Response, Route, runRoutes, WebSocket, routeEntry, stopRoutes,
 import type { RouteFromHar } from './har.ts'
 import { SocketDesk, socketScript, type SocketEntry } from './sockets.ts'
 import { WebStorage } from './storage.ts'
+import { Worker } from './worker.ts'
 import type { BrowserContext } from './context.ts'
 import type { Clock } from './clock.ts'
 import { film, track, type FilmOptions, type Motion, type TrackOptions } from './motion.ts'
@@ -23,17 +24,19 @@ export type ScreenshotOptions = {
 export type MediaOptions = Pick<Emulation, 'media' | 'colorScheme' | 'reducedMotion' | 'forcedColors' | 'contrast'>
 
 export class ConsoleMessage {
-  /** @internal */ constructor(private readonly _page: Page, private readonly _type: string, private readonly _text: string, private readonly _args: Remote[] | undefined, private readonly _location: { url: string; lineNumber: number; columnNumber: number }) {}
+  /** @internal */ constructor(private readonly _page: Page | null, private readonly _type: string, private readonly _text: string, private readonly _args: Remote[] | undefined, private readonly _location: { url: string; lineNumber: number; columnNumber: number }, private readonly _worker: Worker | null = null) {}
   private readonly at = Date.now()
   type() { return this._type }
   text() { return this._text }
   args(): JSHandle[] {
     if (!this._args) throw new Error("consoleMessage.args: the values are kept only while something listens to 'console', so add the listener before the message is written")
-    return this._args.map((remote) => this._page.mainFrame()._handle(remote))
+    return this._args.map((remote) => (this._worker ? new JSHandle(this._worker, remote) : this._page!.mainFrame()._handle(remote)))
   }
   timestamp() { return this.at }
   location() { return this._location }
   page() { return this._page }
+  /** The worker that wrote it, or null for the page itself. */
+  worker() { return this._worker }
   toString() { return this._text }
 }
 export class Dialog {
@@ -179,15 +182,27 @@ export class Page extends LocatorOwner implements PageHost {
   }
   contextDestroyed(contextId: any, key: object) { for (const frame of this.frameMap.values()) frame._dropWorld((world) => world.id === contextId && world.key === key) }
   contextsCleared(key: object, frameId?: string) { for (const frame of this.frameMap.values()) if (!frameId || frame._id === frameId) frame._dropWorld((world) => world.key === key) }
-  consoleMessage({ type, text, args, location }: { type: string; text: string; args: Remote[]; location: { url: string; lineNumber: number; columnNumber: number } }) {
+  consoleMessage({ type, text, args, location, worker: driver }: ConsoleInfo) {
+    const worker = driver ? this.crew.get(driver) ?? null : null
     if (type === 'error') this.note('console', text)
-    const heard = this.events.listenerCount('console') || this._context._listenerCount('console')
-    const message = new ConsoleMessage(this, type, text, heard || !args.some((arg) => arg.objectId) ? args : undefined, location)
+    const heard = this.events.listenerCount('console') || this._context._listenerCount('console') || worker?._heard('console')
+    const message = new ConsoleMessage(this, type, text, heard || !args.some((arg) => arg.objectId) ? args : undefined, location, worker)
     this.said.push({ message, visit: this.visit })
     if (this.said.length > 200) this.said.shift()
-    if (heard) this.emit('console', message)
+    if (heard) { worker?._emit('console', message); this.emit('console', message) }
     // Arguments nobody reads would pin page memory for the life of the page.
-    else for (const arg of args) if (arg.objectId) this.driver.release(arg.objectId)
+    else for (const arg of args) if (arg.objectId) (driver ?? this.driver).release(arg.objectId)
+  }
+  private readonly crew = new Map<WorkerDriver, Worker>()
+  workerStarted(driver: WorkerDriver) {
+    const worker = new Worker(driver, () => this._timeout())
+    this.crew.set(driver, worker)
+    this.emit('worker', worker)
+  }
+  workerEnded(driver: WorkerDriver) {
+    const worker = this.crew.get(driver)
+    this.crew.delete(driver)
+    worker?._closed()
   }
   pageError({ name, message, stack }: { name: string; message: string; stack: string }) {
     this.note('error', `${name}: ${message}`)
@@ -353,6 +368,7 @@ export class Page extends LocatorOwner implements PageHost {
     this._gone.end(new Error('Target page, context or browser has been closed'))
     for (const frame of this.frameMap.values()) frame._detach()
     this.desk.left()
+    for (const driver of [...this.crew.keys()]) this.workerEnded(driver)
     this._context._pageClosed(this)
     this.emit('close', this)
   }
@@ -604,7 +620,7 @@ export class Page extends LocatorOwner implements PageHost {
   /** The last hundred requests the page made. */
   async requests(): Promise<Request[]> { return [...this.network.values()].slice(-100) }
   opener(): Promise<Page | null> { return Promise.resolve(this.driver.openerId ? this._context.pages().find((page) => (page.driver as any).targetId === this.driver.openerId || (page.driver as any).id === this.driver.openerId) ?? null : null) }
-  workers() { return [] }
+  workers(): Worker[] { return [...this.crew.values()] }
   video() { return this._context._videos.get(this) ?? null }
   async requestGC() { await this.driver.collectGarbage() }
   async hideHighlight() { await Promise.all(this.frames().map((frame) => frame.evaluate(() => { for (const box of document.querySelectorAll('bonker-highlight')) box.remove() }).catch(() => {}))) }
