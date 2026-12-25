@@ -368,14 +368,18 @@ class ChromiumPage implements PageDriver {
   /** An HTML drag leaves the page in Chromium: the browser takes the pointer over and hands the
    *  data back as an event. From then on moves and the release are drag events. */
   private dragging?: unknown
+  private dragEntered = false
   private dragWatch = false
   async mouse(type: 'move' | 'down' | 'up', x: number, y: number, button: MouseButton | 'none', buttons: number, modifiers: number, clickCount: number) {
     if (this.dragging && type !== 'down') {
       const send = (type: string) => this.client.send('Input.dispatchDragEvent', { type, x, y, data: this.dragging, modifiers })
+      // The drag may have been announced after the move that began it was answered.
+      if (!this.dragEntered) { this.dragEntered = true; await send('dragEnter') }
       if (type === 'move') { await send('dragOver'); return }
       await send('dragOver')
       await send('drop')
       this.dragging = undefined
+      this.dragEntered = false
       await this.client.send('Input.setInterceptDrags', { enabled: false })
       this.dragWatch = false
       return
@@ -386,7 +390,7 @@ class ChromiumPage implements PageDriver {
     const sent = this.client.send('Input.dispatchMouseEvent', { type: type === 'move' ? 'mouseMoved' : type === 'down' ? 'mousePressed' : 'mouseReleased', x, y, button, buttons, modifiers, clickCount, force: type === 'move' ? (buttons ? 0.5 : 0) : 0.5 })
     // Chromium never answers a move that began a drag, so the drag itself is the answer.
     await (taken ? Promise.race([sent, taken]) : sent)
-    if (this.dragging) await this.client.send('Input.dispatchDragEvent', { type: 'dragEnter', x, y, data: this.dragging, modifiers })
+    if (this.dragging && !this.dragEntered) { this.dragEntered = true; await this.client.send('Input.dispatchDragEvent', { type: 'dragEnter', x, y, data: this.dragging, modifiers }) }
   }
   private dragStarted?: (data: unknown) => void
   async wheel(x: number, y: number, deltaX: number, deltaY: number, modifiers: number) {
@@ -427,12 +431,12 @@ class ChromiumPage implements PageDriver {
     ])
   }
   async fulfill({ id }: Paused, { status, headers, body }: FulfillInfo) {
-    await this.client.send('Fetch.fulfillRequest', { requestId: id, responseCode: status, responseHeaders: headers, body: body.toString('base64') })
+    await this.client.send('Fetch.fulfillRequest', { requestId: id, responseCode: status, responseHeaders: headers, body: body.toString('base64') }).catch(released)
   }
   async proceed({ id }: Paused, { url, method, headers, postData }: ContinueInfo) {
-    await this.client.send('Fetch.continueRequest', { requestId: id, url, method, headers: headers && Object.entries(headers).map(([name, value]) => ({ name, value: String(value) })), postData: postData?.toString('base64') })
+    await this.client.send('Fetch.continueRequest', { requestId: id, url, method, headers: headers && Object.entries(headers).map(([name, value]) => ({ name, value: String(value) })), postData: postData?.toString('base64') }).catch(released)
   }
-  async abort({ id }: Paused, reason: string) { await this.client.send('Fetch.failRequest', { requestId: id, errorReason: abortReasons[reason] ?? 'Failed' }) }
+  async abort({ id }: Paused, reason: string) { await this.client.send('Fetch.failRequest', { requestId: id, errorReason: abortReasons[reason] ?? 'Failed' }).catch(released) }
   async body(requestId: string) {
     const { body, base64Encoded } = await this.client.send('Network.getResponseBody', { requestId })
     return Buffer.from(body, base64Encoded ? 'base64' : 'utf8')
@@ -529,3 +533,5 @@ function metadata(userAgent: string, mobile?: boolean) {
   const brands = [{ brand: 'Not=A?Brand', version: '99' }, { brand: 'Chromium', version }]
   return { brands, fullVersionList: brands, fullVersion: version, platform, platformVersion: android?.[1] ?? '', architecture: android ? '' : 'x86', model: android?.[2] ?? '', mobile: Boolean(mobile) }
 }
+/** Turning interception off lets every held request go, so an answer that arrives later has nothing to do. */
+const released = (error: Error) => { if (!/Fetch domain is not enabled|Invalid InterceptionId/.test(error.message)) throw error }

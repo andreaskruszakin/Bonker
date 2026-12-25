@@ -187,14 +187,23 @@ export async function runTests(options: Options, entry: string): Promise<number>
     worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: group.jobs.some(needsBrowser) })
     return worker
   }
+  // The longest work goes first, or one big file ends up running alone at the end. Times come from
+  // the last run, and a test nobody has timed counts as an average one.
+  const times = readTimes(config)
+  const known = Object.values(times)
+  const usual = known.length ? known.reduce((sum, ms) => sum + ms, 0) / known.length : 1000
+  const weigh = (group: Group) => group.jobs.reduce((sum, job) => sum + (times[`${job.project.name}:${job.test.id}`] ?? usual), 0)
   async function runSome(some: Group[]) {
-    const queue = [...some]
+    const weights = new Map(some.map((group) => [group, weigh(group)]))
+    const queue = slots.length > 1 ? [...some].sort((a, b) => weights.get(b)! - weights.get(a)!) : [...some]
     const perProject = new Map<number, number>()
     await Promise.all(slots.map(async (slot) => {
       let worker: Worker | undefined
       while (queue.length && !stopped) {
         // Stay with the project the worker already has open, when it has more to do.
         let at = worker ? queue.findIndex((group) => group.project === worker!.project && hashOf(group) === worker!.hash) : -1
+        // Unless something far longer is waiting: a new browser costs less than a late start.
+        if (at > 0 && slots.length > 1 && (weights.get(queue[0]!) ?? 0) > (weights.get(queue[at]!) ?? 0) * 2 && (weights.get(queue[0]!) ?? 0) > 5000) at = -1
         if (at < 0) at = queue.findIndex((group) => { const cap = config.projects[group.project]!.workers; return !cap || (perProject.get(group.project) ?? 0) < cap })
         if (at < 0) { await new Promise((done) => setTimeout(done, 30)); continue }
         const group = queue.splice(at, 1)[0]!
@@ -299,7 +308,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   run.duration = performance.now() - clock
   if (!jobs.length && !errors.length && !options.passWithNoTests) errors.push({ message: 'Error: No tests found' + (options.files.length ? `.\nMake sure that arguments are regular expressions matching test files.` : '') })
   const bad = jobs.filter((job) => outcome(job) === 'unexpected')
-  saveLast(config, bad, stopped !== undefined)
+  saveLast(config, bad, stopped !== undefined, jobs)
   await tell('end', run)
   return stopped === 'signal' ? 130 : errors.length || bad.length ? 1 : 0
 }
@@ -337,9 +346,12 @@ function order(projects: FullProject[], config: FullConfig): FullProject[][] {
   return waves
 }
 const lastFile = (config: FullConfig) => join(config.projects[0]?.outputDir ?? 'test-results', '.last-run.json')
+function readTimes(config: FullConfig): Record<string, number> { try { return JSON.parse(readFileSync(lastFile(config), 'utf8')).times ?? {} } catch { return {} } }
 function readLast(config: FullConfig): Set<string> | undefined { try { return new Set(JSON.parse(readFileSync(lastFile(config), 'utf8')).failedTests) } catch { return undefined } }
-function saveLast(config: FullConfig, bad: Job[], interrupted: boolean) {
-  try { const path = lastFile(config); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify({ status: bad.length ? 'failed' : interrupted ? 'interrupted' : 'passed', failedTests: bad.map((job) => `${job.project.name}:${job.test.id}`) }, null, 2)) } catch { /* the next run just can't repeat the failures */ }
+function saveLast(config: FullConfig, bad: Job[], interrupted: boolean, jobs: Job[]) {
+  const times = readTimes(config)
+  for (const job of jobs) { const last = job.results.at(-1); if (last && last.status !== 'interrupted') times[`${job.project.name}:${job.test.id}`] = Math.round(last.duration) }
+  try { const path = lastFile(config); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify({ status: bad.length ? 'failed' : interrupted ? 'interrupted' : 'passed', failedTests: bad.map((job) => `${job.project.name}:${job.test.id}`), times }, null, 1)) } catch { /* the next run just can't repeat the failures */ }
 }
 
 class Worker {

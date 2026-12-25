@@ -442,8 +442,8 @@ class Engine {
     port1.close()
     return true
   }
-  /** Resolves once the page has drawn a frame. A page that isn't drawing gets 50 ms. */
-  drawn() { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), 50) }) }
+  /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
+  drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
   landed() {
     const { guard } = this
     guard?.end()

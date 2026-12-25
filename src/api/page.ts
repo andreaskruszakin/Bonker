@@ -313,6 +313,7 @@ export class Page extends LocatorOwner implements PageHost {
   /** Runs handlers added with addLocatorHandler when their overlay is in the way.
    * @internal */
   async _beforeAction() {
+    await this.beforeInput()
     for (const entry of this.overlays) {
       if (entry.busy || !(await entry.locator.isVisible().catch(() => false))) continue
       entry.busy = true
@@ -331,15 +332,31 @@ export class Page extends LocatorOwner implements PageHost {
     const patience = deadline(limit.end === Infinity ? 30_000 : limit.left(), 30_000)
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
-  /** Input is done once the page has drawn its answer to it. Without this a check can read the page
-   * in the gap between the key and the frame, which no person could.
-   * @internal */
+  /** @internal */ async beforeInput() { await this.main._ready() }
+  /** A page answers input on its next drawn frame, and reading it sooner reads the state before the
+   *  answer. So input marks the page as stale, and the next look at it waits for that frame. Thirty
+   *  key presses in a row wait once, at the end.
+   *  @internal */
   async afterInput() {
+    this._stale = true
     if (this._slowMo) await sleep(this._slowMo)
-    if (this._dialogs || this.isGone || this.main._leaving) return
+  }
+  /** @internal */ _stale = false
+  private refreshing?: Promise<void>
+  /** @internal */ _fresh(): Promise<void> {
+    if (!this._stale) return this.refreshing ?? Promise.resolve()
+    this._stale = false
+    return (this.refreshing = this.nextFrame().finally(() => { this.refreshing = undefined }))
+  }
+  /** @internal */ async nextFrame() {
+    const elsewhere = () => this._dialogs || this.isGone || this.main._leaving
+    if (elsewhere()) return
+    // A busy page can take several frames' time to draw one, so the limit is generous. A dialog or a
+    // navigation that the input opened stops the page from answering, and ends the wait at once.
     let timer: NodeJS.Timeout
-    await Promise.race([this.main._call('function() { return this.drawn() }', [], true, deadline(60, 60)).catch(() => {}), new Promise((resolve) => { timer = setTimeout(resolve, 80) })])
-    clearTimeout(timer!)
+    const left = new Promise<void>((resolve) => { timer = setInterval(() => { if (elsewhere()) resolve() }, 10) })
+    await Promise.race([this.main._drawn(500), left])
+    clearInterval(timer!)
   }
   /** @internal */ async _start() {
     this._slowMo = this._context.browser()?._slowMo ?? 0

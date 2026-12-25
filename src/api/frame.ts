@@ -104,6 +104,11 @@ export class Frame extends LocatorOwner {
   /** Calls the in-page engine once, in whatever document is there now.
    * @internal */
   async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+    await this._page._fresh()
+    return this._send(declaration, args, byValue, limit)
+  }
+  /** @internal */ async _drawn(most: number) { await this._send('function(t) { return this.drawn(t) }', [{ value: most }], true, deadline(most * 2, most * 2)).catch(() => {}) }
+  private async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
     const world = await this._world(limit)
     const work = world.helper().then((helper) => this._page.driver.call(helper, declaration, args, byValue))
     work.catch(() => {})
@@ -197,17 +202,34 @@ export class Frame extends LocatorOwner {
     return loaderId ? page._documents.get(loaderId)?.request._response ?? null : null
   }
   /** `load` fires before lazy code has arrived and drawn. This waits for that code and one painted
-   * frame, 500 ms at most, so what follows sees the page a person would.
+   * frame, 150 ms at most, so what follows sees the page a person would.
    * @internal */
-  async _calm(most = 500) {
+  async _calm(most = 150) {
     const limit = deadline(most, most)
     try {
-      for (let turn = 0; turn < 10 && !limit.over(); turn++) {
+      for (let turn = 0; turn < most / 50 && !limit.over(); turn++) {
+        await this._until(() => !this._code.size, limit, () => '')
+        await this._call('function() { return this.drawn() }', [], true, limit)
+        if (!this._code.size) return
+      }
+    } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
+  }
+  private _touched?: World
+  /** Before the first input in a new document, the page has to have finished building itself, 500 ms
+   * at most. A person never clicks sooner, and an app is allowed to rely on that.
+   * @internal */
+  async _ready() {
+    const world = this.world
+    if (!world || world === this._touched) return
+    this._touched = world
+    const limit = deadline(500, 500)
+    try {
+      while (!limit.over()) {
         await this._until(() => !this._code.size, limit, () => '')
         await this._call('function(t) { return this.calm(t) }', [{ value: limit.left() }], true, limit)
         if (!this._code.size) return
       }
-    } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
+    } catch { /* as above */ }
   }
   async waitForLoadState(state: WaitUntil = 'load', options: { timeout?: number } = {}) {
     const limit = deadline(options.timeout, this._page._navigationTimeout())

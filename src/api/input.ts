@@ -59,7 +59,7 @@ export class Keyboard {
     this.pressed.delete(entry.code)
     await this.page.driver.key({ type: 'up', ...entry, modifiers: this.modifiers(), repeat: false })
   }
-  async press(combo: string, options: { delay?: number } = {}) { await this.strike(combo, options); await this.page.afterInput() }
+  async press(combo: string, options: { delay?: number } = {}) { await this.page.beforeInput(); await this.strike(combo, options); await this.page.afterInput() }
   private async strike(combo: string, options: { delay?: number }) {
     const parts: string[] = []
     let part = ''
@@ -73,6 +73,7 @@ export class Keyboard {
     for (const name of parts.reverse()) await this.up(name)
   }
   async type(text: string, options: { delay?: number } = {}) {
+    await this.page.beforeInput()
     for (const char of text) {
       if (keys.has(char)) await this.strike(char, options)
       else {
@@ -109,10 +110,11 @@ export class Mouse {
       await this.page.driver.mouse('move', from.x + (x - from.x) * (i / steps), from.y + (y - from.y) * (i / steps), this.last, this.mask(), this.page.keyboard.modifiers(), 0)
       // With a button held, the first move is what starts a drag and the last is where it lands.
       // The page gets a frame to take each one in.
-      if (this.buttons.size && (i === 1 || i === steps)) await this.page.afterInput()
+      if (this.buttons.size && (i === 1 || i === steps)) await this.page.nextFrame()
     }
   }
   async down({ button = 'left', clickCount = 1 }: ClickOptions = {}) {
+    await this.page.beforeInput()
     this.buttons.add(button)
     this.last = button
     await this.page.driver.mouse('down', this.x, this.y, button, this.mask(), this.page.keyboard.modifiers(), clickCount)
@@ -126,6 +128,7 @@ export class Mouse {
   }
   /** Move, press and release leave in one burst: the browser keeps their order. */
   async click(x: number, y: number, { button = 'left', clickCount = 1, delay }: ClickOptions = {}) {
+    await this.page.beforeInput()
     if (delay) {
       await this.move(x, y)
       for (let count = 1; count <= clickCount; count++) { await this.down({ button, clickCount: count }); await new Promise((resolve) => setTimeout(resolve, delay)); await this.up({ button, clickCount: count }); if (count < clickCount) await new Promise((resolve) => setTimeout(resolve, delay)) }
