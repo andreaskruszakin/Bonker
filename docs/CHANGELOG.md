@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `cli.execute` and `mcp.serve` wait for a valid page action before starting WebKit. `release` discards a session without closing stdio and `reopen` restores the configured page. `Browser.handle` keeps IDs distinct across workers. `tests/test_agent.py` and `bench/agent.py` exercise the installed server over stdio.
 - `_pixels.pack_flat` uses an SSSE3 shuffle on supported x86-64 CPUs to pack four pixels at once. `test_changes.py` checks the ends of rows against Pillow, and `bench/packing.jsonl` compares the native and scalar builds.
 - `View.wait_for_document` handles a delayed load notification. `View._request` releases the old script handler when navigation starts so a discarded page cannot block the next check. `tests/test_navigation.py` covers both event orders.
 - `page.js` and `View.move` recheck the original target and link destination after hover. `Browser.handle` waits for a document load and drops the previous image on navigation. The new browser tests catch redirected clicks and assertions running in the previous page.

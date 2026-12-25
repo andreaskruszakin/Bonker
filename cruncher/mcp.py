@@ -2,8 +2,9 @@
 
 import json
 import sys
+from contextlib import ExitStack
 
-from . import CrunchError, __version__
+from . import CrunchError, Session, __version__
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTANT = "Skip asset and motion checks for a known static viewport. Cannot use with region."
@@ -36,6 +37,16 @@ TOOLS = {
         [],
     ),
     "park": ("Pause presentation while idle. The next tool resumes it.", {}, []),
+    "release": (
+        "Close the browser and discard its storage. The next page action starts a fresh session.",
+        {},
+        [],
+    ),
+    "reopen": (
+        "Return to the configured starting page after navigation. Discards page edits.",
+        {},
+        [],
+    ),
 }
 
 
@@ -58,7 +69,7 @@ def catalog():
     ]
 
 
-def call(session, name, args):
+def validate(name, args):
     _, props, required = TOOLS[name]
     if (
         not isinstance(args, dict)
@@ -67,6 +78,11 @@ def call(session, name, args):
         or not all(isinstance(v, bool if k in FLAGS else str) for k, v in args.items())
     ):
         raise ValueError(f"Invalid arguments for {name}. Check tools/list.")
+    if name == "capture" and args.get("instant") and args.get("region"):
+        raise ValueError("Instant capture requires the full viewport.")
+
+
+def call(session, name, args):
     if name == "changes":
         result = session.changes(**args)
         image = result.pop("png", None)
@@ -80,8 +96,42 @@ def call(session, name, args):
     return [{"type": "text", "text": json.dumps(result, ensure_ascii=False)}]
 
 
-def serve(session, source):
-    initialized = loaded = False
+def serve(source, **settings):
+    """Tool discovery and invalid calls must not start WebKit or visit the app."""
+    with ExitStack() as resources:
+        session = None
+        loaded = False
+        generation = 0
+
+        def invoke(name, args):
+            nonlocal session, loaded, generation
+            validate(name, args)
+            if name == "release":
+                resources.close()
+                session = None
+                loaded = False
+                return [{"type": "text", "text": '{"released":true}'}]
+            if name == "park" and not loaded:
+                return [{"type": "text", "text": '{"parked":true}'}]
+            if session is None:
+                session = resources.enter_context(Session(**settings))
+            if not loaded or name == "reopen":
+                loaded = False
+                page = session.open(source)
+                loaded = True
+                if name == "reopen":
+                    return [{"type": "text", "text": json.dumps(page, ensure_ascii=False)}]
+            if name == "inspect":
+                # A new worker must never reuse the previous worker's IDs.
+                generation += 1
+                args = {"generation": generation}
+            return call(session, name, args)
+
+        _serve(invoke)
+
+
+def _serve(invoke):
+    initialized = False
     for line in sys.stdin:
         reply = {"jsonrpc": "2.0", "id": None}
         try:
@@ -118,10 +168,7 @@ def serve(session, source):
                 if not isinstance(name, str) or name not in TOOLS:
                     raise ValueError("Unknown tool")
                 try:
-                    if not loaded:
-                        session.open(source)
-                        loaded = True
-                    reply["result"] = {"content": call(session, name, params.get("arguments", {}))}
+                    reply["result"] = {"content": invoke(name, params.get("arguments", {}))}
                 except (CrunchError, OSError) as exc:
                     reply["result"] = {
                         "isError": True,

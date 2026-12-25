@@ -24,6 +24,14 @@ export DORMER_SCENE="$PWD/engine/target/release/libdormer_scene.so"
 
 Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` draws the charts from the checked-in measurements under `bench/`.
 
+## Agent startup and release
+
+Run `python bench/agent.py --rounds 12`. Set `CRUNCHER_BASELINE` to the absolute path of the older executable for paired runs. The driver starts a new MCP process each time, initializes it, lists tools, inspects the counter and clicks ten times. It checks the expected count after every click. When the server offers `release`, the driver releases the view, pings the connection and checks that no worker remains.
+
+Across [12 pairs](agent.jsonl) on the devbox, tool discovery fell from 74 to 25 ms and from 42.9 to 7.5 MiB of proportional memory. The first inspection still needs WebKit. Launch through all ten checked actions took 206 ms against 207 ms, with about 241 MiB in use while active. `release` returned the open connection to 7.5 MiB. The earlier build was `260d0fd`. CPU and PSS sampling time is excluded from elapsed results.
+
+`park` keeps the document and its memory. `release` discards it. Measure a working browser against another working browser, and a connection waiting for its first tool against another idle connection.
+
 ## Layout accuracy
 
 Run `python bench/layout.py` after the browser setup above. Set `DORMER_SCENE` to include Scene. The [14 CSS cases](layout_cases.json) come from [Daniel White's layout benchmark](https://github.com/danielwh2/native-kit/blob/9f6e52d673bb3bee769047de2f847af66205a40d/bench/layout.py) under [his MIT license](LICENSE.dashboard). The dashboard is case 15. The script uses local fixture data and needs no upstream Python or network access.
