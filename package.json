@@ -1,0 +1,32 @@
+{
+  "name": "bonker-browser",
+  "version": "0.2.0",
+  "description": "Drives Chromium and WebKit for tests, screenshots and films. Runs Playwright test files as they are.",
+  "license": "MIT",
+  "author": "Andreas Kruszakin",
+  "repository": { "type": "git", "url": "git+https://github.com/andreaskruszakin/Bonker.git" },
+  "homepage": "https://github.com/andreaskruszakin/Bonker",
+  "type": "module",
+  "engines": { "node": ">=22.15" },
+  "bin": { "bonker": "dist/cli.js" },
+  "main": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/types/index.d.ts", "default": "./dist/index.js" },
+    "./test": { "types": "./dist/types/index.d.ts", "default": "./dist/index.js" },
+    "./register": "./dist/register.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node dist/cli.js test",
+    "prepack": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "esbuild": "^0.27.0",
+    "typescript": "^5.9.3"
+  }
+}

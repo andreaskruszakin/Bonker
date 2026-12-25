@@ -1,0 +1,107 @@
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Pipe } from './pipe.ts'
+
+export type EngineName = 'chromium' | 'webkit'
+export type LaunchOptions = {
+  headless?: boolean
+  args?: string[]
+  ignoreDefaultArgs?: boolean | string[]
+  executablePath?: string
+  channel?: string
+  env?: Record<string, string | undefined>
+  slowMo?: number
+  timeout?: number
+  proxy?: { server: string; bypass?: string; username?: string; password?: string }
+  downloadsPath?: string
+  tracesDir?: string
+  devtools?: boolean
+  chromiumSandbox?: boolean
+  handleSIGINT?: boolean
+  handleSIGTERM?: boolean
+  handleSIGHUP?: boolean
+}
+
+const cacheDir = () => {
+  const set = process.env.PLAYWRIGHT_BROWSERS_PATH
+  if (set && set !== '0') return set
+  return process.platform === 'darwin' ? join(homedir(), 'Library/Caches/ms-playwright') : join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'ms-playwright')
+}
+
+/** The newest installed build of one browser, newest first by build number. */
+function newest(prefix: string, files: string[]): string | undefined {
+  const root = cacheDir()
+  if (!existsSync(root)) return
+  const builds = readdirSync(root)
+    .filter((name) => name.startsWith(`${prefix}-`) && /-\d+$/.test(name))
+    .sort((a, b) => Number(b.slice(prefix.length + 1)) - Number(a.slice(prefix.length + 1)))
+  for (const build of builds) {
+    if (!existsSync(join(root, build, 'INSTALLATION_COMPLETE'))) continue
+    for (const file of files) if (existsSync(join(root, build, file))) return join(root, build, file)
+  }
+}
+
+const systemChrome = () => [
+  '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
+].find((path) => existsSync(path))
+
+const shell = ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/headless_shell', 'chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell', 'chrome-mac/headless_shell']
+const full = ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']
+
+/** Finds a browser that is already on the machine. Bonker never downloads one by itself. */
+export function findBrowser(engine: EngineName, options: LaunchOptions = {}): string {
+  if (options.executablePath) return options.executablePath
+  const fromEnv = process.env[engine === 'chromium' ? 'BONKER_CHROMIUM' : 'BONKER_WEBKIT']
+  if (fromEnv) return fromEnv
+  let found: string | undefined
+  if (engine === 'webkit') found = newest('webkit', ['pw_run.sh'])
+  else if (options.channel?.startsWith('chrome')) found = systemChrome()
+  else {
+    const wantsFull = options.headless === false || options.channel === 'chromium'
+    found = wantsFull ? newest('chromium', full) : newest('chromium_headless_shell', shell) ?? newest('chromium', full)
+    found ??= systemChrome()
+  }
+  if (!found) throw new Error(`No ${engine === 'webkit' ? 'WebKit' : 'Chromium'} build found on this machine.\nInstall one with: npx playwright install ${engine}`)
+  return found
+}
+
+const chromiumArgs = (options: LaunchOptions) => [
+  '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--no-startup-window', '--no-service-autorun',
+  '--disable-field-trial-config', '--disable-background-networking', '--disable-background-timer-throttling',
+  '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-back-forward-cache', '--disable-breakpad',
+  '--disable-client-side-phishing-detection', '--disable-component-extensions-with-background-pages', '--disable-component-update',
+  '--disable-default-apps', '--disable-dev-shm-usage', '--disable-extensions', '--disable-hang-monitor', '--disable-ipc-flooding-protection',
+  '--disable-popup-blocking', '--disable-prompt-on-repost', '--disable-search-engine-choice-screen', '--disable-infobars', '--allow-pre-commit-input',
+  // One process per tab: every frame answers on the page's own session.
+  '--disable-site-isolation-trials',
+  '--disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,IsolateOrigins,site-per-process,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,OptimizationHints,RenderDocument',
+  '--enable-features=CDPScreenshotNewSurface', '--force-color-profile=srgb', '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
+  '--export-tagged-pdf', '--edge-skip-compat-layer-relaunch', '--enable-automation', '--unsafely-disable-devtools-self-xss-warnings',
+  ...(options.headless === false ? [] : ['--headless', '--hide-scrollbars', '--mute-audio', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']),
+  ...(options.chromiumSandbox ? [] : ['--no-sandbox']),
+]
+
+/** Starts a browser and hands back the pipe to it, plus the cleanup for its scratch profile. */
+export function start(engine: EngineName, options: LaunchOptions = {}) {
+  const command = findBrowser(engine, options)
+  const env = { ...process.env, ...options.env } as NodeJS.ProcessEnv
+  const scratch = mkdtempSync(join(tmpdir(), 'bonker-'))
+  let args: string[]
+  if (engine === 'chromium') {
+    args = [...chromiumArgs(options), `--user-data-dir=${scratch}`]
+    if (options.proxy) args.push(`--proxy-server=${options.proxy.server}`, `--proxy-bypass-list=${['<-loopback>', options.proxy.bypass].filter(Boolean).join(';')}`)
+  } else {
+    env.CURL_COOKIE_JAR_PATH ??= join(scratch, 'cookiejar.db')
+    args = ['--inspector-pipe', '--no-startup-window', ...(options.headless === false ? [] : ['--headless']), ...(process.platform === 'darwin' ? [`--user-data-dir=${scratch}`] : [])]
+  }
+  const drop = options.ignoreDefaultArgs
+  if (drop === true) args = args.filter((arg) => /pipe|user-data-dir/.test(arg))
+  else if (drop) args = args.filter((arg) => !drop.includes(arg))
+  args.push(...(options.args ?? []))
+  const pipe = command.endsWith('.sh') ? new Pipe('/bin/bash', [command, ...args], env) : new Pipe(command, args, env)
+  const cleanup = () => { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }) } catch { /* the OS clears its temp folder */ } }
+  void pipe.exited.then(cleanup)
+  return { pipe, cleanup }
+}
