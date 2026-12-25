@@ -31,3 +31,12 @@ test('a picture shows the change made on the line before it', async ({ page }) =
     expect(await read.evaluate(async (data) => { const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode(); const pen = document.createElement('canvas').getContext('2d')!; pen.drawImage(image, 0, 0); return `rgb(${[...pen.getImageData(5, 5, 1, 1).data].slice(0, 3).join(', ')})` }, picture)).toBe(color)
   }
 })
+test('a key press reaches a button that the page redraws while it starts', async ({ page }) => {
+  await page.route('http://redraws.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<main></main><output></output><script>
+    const draw = () => { document.querySelector('main').innerHTML = '<button onclick="document.querySelector(\\'output\\').textContent = \\'opened\\'">Open</button>' }
+    draw(); let left = 8; const again = () => { if (left--) { setTimeout(again, 30); draw() } }; setTimeout(again, 30)
+  </script>` }))
+  await page.goto('http://redraws.test/')
+  await page.getByRole('button', { name: 'Open' }).press('Enter')
+  await expect(page.locator('output')).toHaveText('opened')
+})

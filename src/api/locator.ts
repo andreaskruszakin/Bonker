@@ -305,15 +305,18 @@ export class Locator extends LocatorOwner {
   }
   async fill(value: string, options: ActionOptions = {}) {
     if (typeof value !== 'string') throw new Error('locator.fill: value: expected string, got ' + typeof value)
+    await this.page()._beforeAction()
     const { done } = await this.must<'type' | 'set'>('locator.fill', 'fill', (left) => [value, { strict: true, timeout: left, force: options.force }], this.limit(options.timeout))
     if (done === 'type') { if (value) await this.page().keyboard.insertText(value); else await this.page().keyboard.press('Delete') }
     await this.page().afterInput()
   }
   async clear(options: ActionOptions = {}) { await this.fill('', options) }
-  async focus(options: ActionOptions = {}) { await this.must('locator.focus', 'focus', (left) => [left], this.limit(options.timeout)) }
+  /** The page settles first: one that is still building may replace the element, and the focus is lost with it. */
+  async focus(options: ActionOptions = {}) { await this.page()._beforeAction(); await this.must('locator.focus', 'focus', (left) => [left], this.limit(options.timeout)) }
   async blur(options: ActionOptions = {}) { await this.must('locator.blur', 'blur', (left) => [left], this.limit(options.timeout)) }
   async press(key: string, options: ActionOptions & { delay?: number } = {}) {
     const limit = this.limit(options.timeout)
+    await this.page()._beforeAction()
     await this.must('locator.press', 'focus', (left) => [left], limit)
     await this.page().keyboard.press(key, options)
     await this.page()._afterAction(limit)
@@ -330,9 +333,10 @@ export class Locator extends LocatorOwner {
   async uncheck(options: PointOptions = {}) { await this.setChecked(false, options) }
   async selectOption(values: string | string[] | { value?: string; label?: string; index?: number } | { value?: string; label?: string; index?: number }[] | null, options: ActionOptions = {}): Promise<string[]> {
     const wanted = (values === null ? [] : Array.isArray(values) ? values : [values]).map((value) => (typeof value === 'string' ? { valueOrLabel: value } : value))
+    await this.page()._beforeAction()
     return (await this.must<string[]>('locator.selectOption', 'selectOption', (left) => [wanted, { strict: true, timeout: left, force: options.force }], this.limit(options.timeout))).done
   }
-  async selectText(options: ActionOptions = {}) { await this.must('locator.selectText', 'selectTextOf', (left) => [{ strict: true, timeout: left, force: options.force }], this.limit(options.timeout)) }
+  async selectText(options: ActionOptions = {}) { await this.page()._beforeAction(); await this.must('locator.selectText', 'selectTextOf', (left) => [{ strict: true, timeout: left, force: options.force }], this.limit(options.timeout)) }
   async scrollIntoViewIfNeeded(options: { timeout?: number } = {}) { await this.must('locator.scrollIntoViewIfNeeded', 'scroll', (left) => [left], this.limit(options.timeout)) }
   async dispatchEvent(type: string, init: Record<string, unknown> = {}, options: { timeout?: number } = {}) {
     if (Object.values(init).some((value) => value && typeof value === 'object' && '_objectId' in value)) {
@@ -343,6 +347,7 @@ export class Locator extends LocatorOwner {
     await this.must('locator.dispatchEvent', 'dispatch', (left) => [type, init, left], this.limit(options.timeout))
   }
   async setInputFiles(files: string | string[] | FilePayload | FilePayload[], options: ActionOptions = {}) {
+    await this.page()._beforeAction()
     const handle = await this.elementHandle(options)
     const target = (await handle.evaluateHandle((node: any) => (node.nodeName === 'LABEL' ? node.control : node))) as ElementHandle
     await setFiles(target, files)
