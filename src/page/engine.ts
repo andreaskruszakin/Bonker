@@ -424,17 +424,20 @@ class Engine {
   }
   /** Resolves once the page has stopped building itself: two frames in a row in which nothing was
    *  added and the main thread answered at once. A framework that renders in slices keeps it busy
-   *  between frames without touching the page, which is what the second check is for. */
-  async calm(most: number) {
+   *  between frames without touching the page, which is what the second check is for. A page that
+   *  never stops gets `most` milliseconds, or 30 frames where the machine is too busy to draw them in
+   *  that time, up to `limit`. */
+  async calm(most: number, limit = most) {
     const clock = real()
-    const end = clock.now() + most
+    const start = clock.now()
+    const end = start + limit
     let grew = false
     const watch = new MutationObserver(() => { grew = true })
     watch.observe(document, { subtree: true, childList: true })
     const { port1, port2 } = new MessageChannel()
     const answer = () => new Promise<number>((resolve) => { const at = clock.now(); port1.onmessage = () => resolve(clock.now() - at); port2.postMessage(0) })
     const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
-    for (let quiet = 0; quiet < 2 && clock.now() < end;) {
+    for (let quiet = 0, frames = 0; quiet < 2 && clock.now() < (frames < 30 ? end : start + most); frames++) {
       const from = clock.now()
       await next()
       const gap = clock.now() - from

@@ -187,7 +187,7 @@ export class Locator extends LocatorOwner {
       throw error
     }
   }
-  private read<T>(action: string, what: string, arg: any, timeout: number | undefined) { const limit = this.limit(timeout); return this.must<T>(`locator.${action}`, 'read', (left) => [what, arg, left], limit).then(({ done }) => done) }
+  private async read<T>(action: string, what: string, arg: any, timeout: number | undefined) { await this.page().beforeRead(); const limit = this.limit(timeout); return this.must<T>(`locator.${action}`, 'read', (left) => [what, arg, left], limit).then(({ done }) => done) }
 
   // ---- reading
 
@@ -212,6 +212,7 @@ export class Locator extends LocatorOwner {
   async allTextContents(): Promise<string[]> { return (await this._ask<string[]>('allTexts', () => [false], deadline(0, 0))).value }
   async allInnerTexts(): Promise<string[]> { return (await this._ask<string[]>('allTexts', () => [true], deadline(0, 0))).value }
   async boundingBox(options: { timeout?: number } = {}): Promise<Rect | null> {
+    await this.page().beforeRead()
     const limit = this.limit(options.timeout)
     const { done, frame } = await this.must<Rect | null>('locator.boundingBox', 'read', (left) => ['box', undefined, left], limit)
     if (!done || !frame._parent) return done
@@ -235,10 +236,11 @@ export class Locator extends LocatorOwner {
       }
     }
   }
-  async evaluate<R, E extends SVGElement | HTMLElement = SVGElement | HTMLElement, A = any>(fn: string | ((element: E, arg: A) => R), arg?: A, options: { timeout?: number } = {}): Promise<Awaited<R>> { return this.evaluateSteps(fn, arg, false, this.limit(options.timeout)) }
+  async evaluate<R, E extends SVGElement | HTMLElement = SVGElement | HTMLElement, A = any>(fn: string | ((element: E, arg: A) => R), arg?: A, options: { timeout?: number } = {}): Promise<Awaited<R>> { await this.page().beforeRead(); return this.evaluateSteps(fn, arg, false, this.limit(options.timeout)) }
   async evaluateAll<R, E extends SVGElement | HTMLElement = SVGElement | HTMLElement, A = any>(fn: string | ((elements: E[], arg: A) => R), arg?: A): Promise<Awaited<R>> { return this.evaluateSteps(fn, arg, true, deadline(0, 0)) }
   async evaluateHandle(fn: string | ((element: any, arg: any) => any), arg?: unknown, options: { timeout?: number } = {}): Promise<JSHandle> { return (await this.elementHandle(options)).evaluateHandle(fn, arg) }
   async elementHandle(options: { timeout?: number } = {}): Promise<ElementHandle> {
+    await this.page().beforeRead()
     const limit = this.limit(options.timeout)
     const frame = await this._enter(limit)
     const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._steps }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch((error) => {

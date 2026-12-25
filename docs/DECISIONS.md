@@ -26,8 +26,12 @@ and answers once it is there, still and uncovered. Polling from outside would ad
 Waiting less than Playwright broke real tests, so these rules hold:
 
 - `goto` waits for the scripts and requests that are running when the page loads, for at most 150 ms.
-- The first click or key on a new page waits until the page has stopped building itself: two frames
-  in a row without a new element, and a main thread that answers. At most 500 ms.
+- The first click, key or read of one element on a new page waits until the page has stopped building
+  itself: two frames in a row without a new element, and a main thread that answers. At most 500 ms,
+  or 30 frames within a second on a machine too busy to draw. Playwright asks again every so often and
+  arrives late by itself. Bonker is told the moment an element appears, which can be before the app has
+  filled it in. `goto` doesn't wait for this, because pages that load others ahead of time would each
+  lose 100 to 250 ms. `count`, `isVisible` and `page.evaluate` still answer at once.
 - After a click or a key, the next look at the page waits for one drawn frame. Ten key presses in a
   row wait once.
 - An assertion that had to wait answers after a drawn frame, so the next line sees what a person would.

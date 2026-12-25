@@ -219,18 +219,19 @@ export class Frame extends LocatorOwner {
     } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
   }
   private _touched?: World
-  /** Before the first input in a new document, the page has to have finished building itself, 500 ms
-   * at most. A person never clicks sooner, and an app is allowed to rely on that.
+  /** Before the first input in a new document, and before the first read of an element, the page has to
+   * have finished building itself: 500 ms at most, or twice that on a machine too busy to draw. A
+   * person never clicks or reads sooner, and an app is allowed to rely on that.
    * @internal */
   async _ready() {
     const world = this.world
     if (!world || world === this._touched) return
     this._touched = world
-    const limit = deadline(500, 500)
+    const limit = deadline(1000, 1000)
     try {
       while (!limit.over()) {
         await this._until(() => !this._code.size, limit, () => '')
-        await this._call('function(t) { return this.calm(t) }', [{ value: limit.left() }], true, limit)
+        await this._call('function(t, l) { return this.calm(t, l) }', [{ value: Math.min(500, limit.left()) }, { value: limit.left() }], true, limit)
         if (!this._code.size) return
       }
     } catch { /* as above */ }

@@ -80,3 +80,10 @@ test('focusing something off screen is over once the page has scrolled to it', a
     expect(await top()).toBe(0)
   }
 })
+test('the first read of an element waits until the page has finished building', async ({ page }) => {
+  await page.route('http://slow.test/**', (route) => route.fulfill(route.request().url().endsWith('.js')
+    ? { contentType: 'text/javascript', body: `let left = 15; const main = document.querySelector('main'); const grow = () => { main.append(document.createElement('p')); if (--left) requestAnimationFrame(grow); else main.insertAdjacentHTML('beforeend', '<h2>Last</h2>') }; requestAnimationFrame(grow)` }
+    : { contentType: 'text/html', body: `<main></main><script type="module">import('/lazy.js')</script>` }))
+  await page.goto('http://slow.test/')
+  expect(await page.locator('main').evaluate((main) => main.querySelector('h2')?.textContent)).toBe('Last')
+})

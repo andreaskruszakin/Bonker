@@ -333,6 +333,10 @@ export class Page extends LocatorOwner implements PageHost {
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
   /** @internal */ async beforeInput() { await this.main._ready() }
+  /** One element read once, such as its box or its text, has no second chance. Bonker hears of an
+   *  element the moment it appears, often before the page has drawn what belongs beside it.
+   *  @internal */
+  async beforeRead() { await this.main._ready() }
   /** A page answers input on its next drawn frame, and reading it sooner reads the state before the
    *  answer. So input marks the page as stale, and the next look at it waits for that frame. Thirty
    *  key presses in a row wait once, at the end.
