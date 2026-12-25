@@ -60,9 +60,10 @@ export class ChromiumBrowser implements BrowserDriver {
     this.sessions.set(sessionId, session)
     const context = this.contexts.get(targetInfo.browserContextId)
     if (targetInfo.type !== 'page' || !context) {
-      // Workers and browser tabs we didn't open: let them run, and stay out of the way.
-      if (waitingForDebugger) session.post('Runtime.runIfWaitingForDebugger')
-      this.root.post('Target.detachFromTarget', { sessionId })
+      // Workers and browser tabs we didn't open: let them run, and stay out of the way. Leave only once the
+      // target has answered: a service worker whose session goes first can stay paused for good.
+      const running = waitingForDebugger ? session.send('Runtime.runIfWaitingForDebugger').catch(() => {}) : Promise.resolve()
+      void running.then(() => this.root.post('Target.detachFromTarget', { sessionId }))
       return
     }
     const page = new ChromiumPage(this, context, session, targetInfo.targetId, targetInfo.openerId)

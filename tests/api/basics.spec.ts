@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { test, expect } from '@playwright/test'
 
 test('fills a field and clicks a button', async ({ page }) => {
@@ -78,5 +80,28 @@ test('focusing something off screen is over once the page has scrolled to it', a
     expect(await top()).toBeGreaterThan(2000)
     await page.getByRole('button', { name: 'Top' }).focus()
     expect(await top()).toBe(0)
+  }
+})
+
+test('a service worker starts in every one of many new contexts', async ({ browser }) => {
+  test.skip(browser.browserType().name() !== 'chromium', 'only Chromium holds a new worker until we let it go')
+  const server = createServer((request, response) => {
+    const script = request.url === '/worker.js'
+    response.setHeader('content-type', script ? 'text/javascript' : 'text/html')
+    response.end(script ? 'self.onactivate = (event) => event.waitUntil(self.clients.claim())' : `<p>waiting</p><script>
+      navigator.serviceWorker.oncontrollerchange = () => { document.querySelector('p').textContent = 'ready' }
+      navigator.serviceWorker.register('/worker.js')</script>`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const contexts = await Promise.all(Array.from({ length: 8 }, () => browser.newContext()))
+  try {
+    await Promise.all(contexts.map(async (context) => {
+      const page = await context.newPage()
+      await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+      await expect(page.locator('p')).toHaveText('ready', { timeout: 15_000 })
+    }))
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()))
+    server.closeAllConnections(); server.close()
   }
 })
