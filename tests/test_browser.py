@@ -86,6 +86,62 @@ class BrowserTests(unittest.TestCase):
         self.page.request("park")
         self.assertEqual(self.page.inspect()["title"], "Checkout")
 
+    def test_focus_cannot_redirect_or_disable_a_fill(self):
+        for change in (
+            "this.replaceWith(this.cloneNode())",
+            "queueMicrotask(()=>this.replaceWith(this.cloneNode()))",
+            "this.disabled = true",
+            "this.readOnly = true",
+            "this.hidden = true",
+            "this.type = 'checkbox'",
+            "this.nextElementSibling.focus()",
+        ):
+            with self.subTest(change=change):
+                self.html(f"""<title>No edits</title>
+                <input id=name onfocus="{change}" oninput="document.title='changed'">
+                <input id=other oninput="document.title='different field'">""")
+                with self.assertRaisesRegex(CrunchError, "focus"):
+                    self.page.fill("#name", "Alex")
+                self.assertEqual(self.page.inspect()["title"], "No edits")
+
+    def test_rejected_or_rewritten_edit_never_reports_success(self):
+        for handler in (
+            'onbeforeinput="event.preventDefault()"',
+            "oninput=\"this.value=''\"",
+            'oninput="this.replaceWith(this.cloneNode())"',
+            'onchange="this.value=this.value.toUpperCase()"',
+            "oninput=\"queueMicrotask(()=>this.value='')\"",
+        ):
+            with self.subTest(handler=handler):
+                self.html(f"<input id=field {handler}>")
+                target = self.page.inspect()["controls"][0]["id"]
+                with self.assertRaises(CrunchError) as failure:
+                    self.page.fill(target, "private sample")
+                self.assertNotIn("private sample", str(failure.exception))
+
+    def test_beforeinput_changes_must_prevent_the_write(self):
+        self.html("""<title>Not written</title>
+        <input onbeforeinput="queueMicrotask(()=>this.readOnly=true)"
+               oninput="document.title='written'">""")
+        with self.assertRaisesRegex(CrunchError, "rejected"):
+            self.page.fill("input", "Alex")
+        self.assertEqual(self.page.inspect()["title"], "Not written")
+
+    def test_edit_events_and_multiline_values(self):
+        self.html("""<textarea id=notes maxlength=12></textarea><output></output>
+        <script>for(const type of ['beforeinput','input','change']) {
+          document.querySelector('#notes').addEventListener(type,event=>{
+            document.title += type + ':'
+            document.querySelector('output').textContent = event.target.value === 'Zoë\\n王' ? 'ok' : 'bad'
+          })
+        }</script>""")
+        with self.assertRaises(CrunchError):
+            self.page.fill("#notes", "longer than twelve")
+        self.assertEqual(self.page.inspect()["title"], "")
+        self.page.fill("#notes", "Zoë\r\n王")
+        self.page.wait("output", "ok")
+        self.assertEqual(self.page.inspect()["title"], "beforeinput:input:change:")
+
     def test_hover_cannot_redirect_a_press(self):
         for index, change in enumerate(
             [
