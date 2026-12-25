@@ -6,6 +6,19 @@ Each job starts a fresh WebKit network session and keeps the view until the clie
 This costs memory per concurrent job. A shared background service would need another
 protocol for ownership, cancellation and idle cleanup.
 
+## Leave the display policy up to each job
+
+WPE normally forces compositing, which keeps display buffers alive even while
+an agent only reads page state. `--low-memory` clears `ForceCompositingMode` on
+the session's own view before loading a page. WebKit can still composite layers
+when needed. Canvas, WebGL, resolution and motion settings stay available.
+
+Without forced compositing, WebKit can paint without a `buffer-rendered` signal.
+The first experiment missed a background alternating between two colours because
+the first and third exports matched. Low-memory sessions check the middle export
+on every settled capture and restart after any change. This costs time on pages that
+already look still, so the existing display policy stays the default.
+
 ## Keep the renderer separate from the encoder
 
 WPE WebKit supplies browser input and pixels. FFmpeg handles colour conversion and H.264.

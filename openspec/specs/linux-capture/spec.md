@@ -15,6 +15,20 @@ The browser MUST run without a desktop and keep storage private to the session.
 - **WHEN** one job saves a value in session storage
 - **THEN** the other job starts without that value
 
+### Requirement: Agents can choose a lower-memory browser session
+
+The CLI, Python and MCP server MUST offer a per-session low-memory option without changing the default. It MUST keep the requested resolution, motion preference, browser input and state checks. If the engine cannot apply the option, startup MUST report that failure.
+
+#### Scenario: An uncomposited page alternates every frame
+
+- **WHEN** an element switches between two colours without a display notification
+- **THEN** a settled low-memory capture checks the middle export and times out while the colours alternate
+
+#### Scenario: The agent pauses and starts another job
+
+- **WHEN** an MCP client parks the view, captures an element, releases the browser and repeats the job
+- **THEN** the new browser applies the same startup preferences with fresh storage and produces the same pixels on a deterministic page
+
 ### Requirement: A session can request reduced motion
 
 The browser MUST expose the optional reduced-motion preference to CSS and JavaScript before the first page script, without changing the preference of other sessions.

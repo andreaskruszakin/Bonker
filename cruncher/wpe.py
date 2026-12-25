@@ -132,15 +132,28 @@ _SIGNATURES = {
 }
 
 
+_FEATURE_SIGNATURES = {
+    "webkit_settings_get_all_features": (_ptr,),
+    "webkit_feature_list_find": (_ptr, _ptr, _str),
+    "webkit_feature_list_unref": (None, _ptr),
+    "webkit_settings_set_feature_enabled": (None, _ptr, _ptr, _int),
+    "webkit_settings_get_feature_enabled": (_int, _ptr, _ptr),
+    "webkit_web_view_get_settings": (_ptr, _ptr),
+}
+
+
 @cache
-def _library() -> c.CDLL:
-    """Load WebKit on first use, so importing this module needs no browser."""
+def _library(low_memory=False) -> c.CDLL:
+    """Load the optional feature API only for sessions that request it."""
     try:
         library = c.CDLL(LIBRARY)
-        for name, (result, *arguments) in _SIGNATURES.items():
+        signatures = _SIGNATURES | _FEATURE_SIGNATURES if low_memory else _SIGNATURES
+        for name, (result, *arguments) in signatures.items():
             function = getattr(library, name)
             function.restype, function.argtypes = result, arguments
     except (OSError, AttributeError) as error:
+        if isinstance(error, AttributeError) and error.name in _FEATURE_SIGNATURES:
+            raise WebKitError("This WebKit runtime lacks low-memory mode.") from error
         raise WebKitError(f"cannot use {LIBRARY}, check LD_LIBRARY_PATH: {error}") from error
     return library
 
@@ -158,7 +171,14 @@ class View:
     """
 
     def __init__(
-        self, width: int, height: int, scale: int, timeout: float, *, reduced_motion=False
+        self,
+        width: int,
+        height: int,
+        scale: int,
+        timeout: float,
+        *,
+        reduced_motion=False,
+        low_memory=False,
     ) -> None:
         self._timeout = timeout
         self._deadline = 0.0
@@ -172,7 +192,7 @@ class View:
         self._outstanding = 0
         self._next_request = 1
         self._closed = False
-        self._lib = lib = _library()
+        self._lib = lib = _library(low_memory)
 
         display = lib.wpe_display_get_default()
         if not display:
@@ -194,6 +214,23 @@ class View:
             lib.webkit_web_view_get_type(), b"display", display, b"network-session", session, None
         )
         lib.g_object_unref(session)
+        if low_memory:
+            # Leave acceleration and WebGL available. Only stop forcing a
+            # compositor for pages where WebKit would not create one.
+            features = lib.webkit_settings_get_all_features()
+            try:
+                forced = lib.webkit_feature_list_find(features, b"ForceCompositingMode")
+                if not forced:
+                    raise WebKitError("This WebKit runtime lacks low-memory mode.")
+                settings = lib.webkit_web_view_get_settings(self._view)
+                lib.webkit_settings_set_feature_enabled(settings, forced, 0)
+                if lib.webkit_settings_get_feature_enabled(settings, forced):
+                    raise WebKitError("WebKit did not accept low-memory mode.")
+            except WebKitError:
+                lib.g_object_unref(self._view)
+                raise
+            finally:
+                lib.webkit_feature_list_unref(features)
         self._surface = lib.webkit_web_view_get_wpe_view(self._view)
         toplevel = lib.wpe_view_get_toplevel(self._surface)
         lib.wpe_toplevel_resize(toplevel, width, height)

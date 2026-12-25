@@ -2,6 +2,18 @@
 
 25 December 2026. Use Cruncher for a coding agent checking a trusted web app, especially when most steps need a control name or a state assertion. Keep target-browser tests for the final compatibility check.
 
+## Low-memory sessions
+
+Use `--low-memory` for a job that checks page state and rarely needs a picture. Keep the default when the agent takes a settled screenshot after most clicks.
+
+![Time, CPU and RAM for 400 state checks and 200 switches with screenshots](../assets/memory.svg)
+
+The [state-only run](../bench/memory-state.jsonl) checked the page content, heading and selected link together after every click. Low-memory Cruncher used 356 MiB against the default's 452 MiB and finished startup plus eight actions in 533 ms against 612 ms. Standard Chromium used 362 MiB and finished in 605 ms. Once open, Chromium took 15 ms per switch against 19 ms in low-memory Cruncher. A longer job can favour Chromium.
+
+The [second run](../bench/memory-verified.jsonl) added a full settled PNG after every action. Low-memory Cruncher still used less RAM, 349 MiB against 435 MiB, but the job took 35% longer. WebKit can now draw without sending a display notification. To catch a page alternating between two images, Cruncher checks the export on both animation ticks. The default can skip the middle export on a quiet page. All 200 screenshots matched each driver's reference outside the moving theme indicator described below. Both Cruncher modes shared one reference.
+
+These measurements use the same 1280 × 720 CSS viewport, 2× scale and normal motion. RAM is process-tree proportional memory immediately after eight switches. Action CPU excludes startup. Each time total adds readiness and the eight timed actions before taking the median across runs. [Reproduce the two runs](../bench/README.md#compare-session-memory).
+
 ## What changed on a real app
 
 A private documentation site has two pages that an agent can switch between. One has a grid of drawings, the other a colour reference. Each step locates the next control, clicks it, waits for the selected link, heading and page content, then saves a verified 2560 × 1440 PNG. Normal motion stays on.

@@ -13,9 +13,9 @@ from PIL import Image
 
 
 class AgentTests(unittest.TestCase):
-    def start(self, source, **env):
+    def start(self, source, *options, **env):
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "cruncher", "mcp", source, "--timeout", "1"],
+            [sys.executable, "-m", "cruncher", "mcp", source, "--timeout", "1", *options],
             env=os.environ | env,
             text=True,
             stdin=subprocess.PIPE,
@@ -77,6 +77,20 @@ class AgentTests(unittest.TestCase):
         checks[0]["text"] = "10"
         result = self.tool("wait_all", checks=checks)["result"]
         self.assertEqual(len(json.loads(result["content"][0]["text"])["bounds"]), 2)
+
+    def test_low_memory_survives_release_and_resume(self):
+        self.start("examples/counter.html", "--low-memory", "--reduced-motion")
+        frames = []
+        for _ in range(2):
+            self.assertNotIn("isError", self.tool("click", target="#next")["result"])
+            self.tool("park")
+            check = self.tool(
+                "wait_all", checks=[{"selector": "#value", "text": "1", "exact": True}]
+            )
+            self.assertNotIn("isError", check["result"])
+            frames.append(self.tool("capture", region="#value")["result"]["content"][0]["data"])
+            self.tool("release")
+        self.assertEqual(frames[0], frames[1])
 
     def test_release_drops_worker_and_control_ids_but_keeps_connection(self):
         self.start("examples/counter.html")

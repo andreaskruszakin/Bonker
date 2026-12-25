@@ -46,6 +46,11 @@ def parser():
             action="store_true",
             help="request reduced motion in CSS and JavaScript before loading the page",
         )
+        sub.add_argument(
+            "--low-memory",
+            action="store_true",
+            help="let WebKit allocate display layers on demand; settled captures can take longer",
+        )
         sub.add_argument("--timeout", type=float, default=10, help="seconds per browser operation")
         if op in ("capture", "record"):
             sub.add_argument("-o", "--output", required=True)
@@ -133,6 +138,7 @@ def execute(args):
         "scale": args.scale,
         "timeout": args.timeout,
         "reduced_motion": args.reduced_motion,
+        "low_memory": args.low_memory,
     }
     if op == "mcp":
         from .mcp import serve

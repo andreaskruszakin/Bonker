@@ -48,6 +48,8 @@ After moving the pointer, Cruncher checks the original control again before pres
 
 For a reduced-motion check, add `--reduced-motion` to a browser command or use `Session(reduced_motion=True)`. WebKit sets the preference before the first script runs. CSS and `matchMedia` both see it. The page decides which effects to stop. Leave the flag off to check normal motion.
 
+For agents that mainly click and check page state, use `cruncher mcp examples/checkout.html --low-memory` or `Session(low_memory=True)`. Browser commands accept the same flag. It lets WebKit allocate display layers on demand at the requested resolution. Keep the default for frequent screenshots. Low-memory mode checks an extra frame on quiet pages, so a settled capture can take longer. [Compare both workloads](docs/LINUX.md#low-memory-sessions).
+
 - **One picture.** `capture` waits for fonts, visible images and finite animations. It compares export pixels over two animation ticks and returns the image it checked. `--region` checks the visible part of one element. Use `--instant` only for a static viewport whose state you have checked.
 - **Every step.** Call `page.changes()` after each action. The first response carries a full base64 PNG. Paste each later PNG at the top left of `bounds` in device pixels. Advance `frame` even when there is no image. If `base` differs from your last frame, call `page.changes(reset=True)`. A change spanning the screen can cost as much as a full PNG.
 - **Two versions.** `cruncher compare before.png after.png -o pair.png --check` saves a side-by-side pair and reports the count and bounds of changed pixels. Exit codes are 0 for equal, 1 for different with `--check`, and 2 for errors.

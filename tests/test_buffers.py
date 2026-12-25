@@ -1,7 +1,7 @@
 import ctypes as c
 import gc
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from cruncher.wpe import _SIGNATURES, View, WebKitError
 
@@ -28,6 +28,22 @@ class FrameBufferTests(unittest.TestCase):
             return self.view._copy(data, stride, previous, retain=retain)
         finally:
             lib.g_bytes_unref(data)
+
+    def test_missing_or_ignored_memory_setting_releases_the_view(self):
+        for feature in (None, 1):
+            lib = Mock()
+            lib.webkit_feature_list_find.return_value = feature
+            lib.webkit_settings_get_feature_enabled.return_value = True
+            with (
+                self.subTest(feature=feature),
+                patch("cruncher.wpe._library", return_value=lib),
+                self.assertRaisesRegex(WebKitError, "low-memory"),
+            ):
+                View(320, 180, 1, 3, low_memory=True)
+            lib.webkit_feature_list_unref.assert_called_once_with(
+                lib.webkit_settings_get_all_features.return_value
+            )
+            lib.g_object_unref.assert_any_call(lib.g_object_new.return_value)
 
     def test_equal_frames_reuse_storage_but_check_past_embedded_zeroes(self):
         prior = bytes(16)

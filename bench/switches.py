@@ -12,7 +12,19 @@ from compare import now, usage, worker_peak
 from PIL import Image, ImageChops
 
 
-def run(exe, config, root, cycles, reference, browser=None, *, together=False, region=None):
+def run(
+    exe,
+    config,
+    root,
+    cycles,
+    reference,
+    browser=None,
+    *,
+    together=False,
+    region=None,
+    low_memory=False,
+    state_only=False,
+):
     width, height, scale = config["viewport"]
     if browser:
         options = {
@@ -40,6 +52,8 @@ def run(exe, config, root, cycles, reference, browser=None, *, together=False, r
         ]
         if config.get("reduced_motion"):
             command.append("--reduced-motion")
+        if low_memory:
+            command.append("--low-memory")
     launched = now()
     proc = subprocess.Popen(
         command, cwd=root, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
@@ -80,6 +94,9 @@ def run(exe, config, root, cycles, reference, browser=None, *, together=False, r
                     for condition in step["wait"]:
                         ask("wait", **condition)
                 semantic.append(round(now() - start, 2))
+                if state_only:
+                    times.append(semantic[-1])
+                    continue
                 shot = ask("capture", path=str(path), **capture_options)
                 times.append(round(now() - start, 2))
                 size = (
@@ -120,6 +137,7 @@ def run(exe, config, root, cycles, reference, browser=None, *, together=False, r
             raise ValueError(f"Unexpected change in step {i} at {diff.getbbox()}")
     return {
         "together": together,
+        "state_only": state_only,
         "ready_ms": round(ready_ms, 2),
         "state_ms": semantic,
         "switch_ms": times,
@@ -139,6 +157,12 @@ if __name__ == "__main__":
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--together", action="store_true", help="require one consistent page state")
     parser.add_argument(
+        "--compare-memory", action="store_true", help="also run Cruncher with --low-memory"
+    )
+    parser.add_argument(
+        "--state-only", action="store_true", help="verify page state without screenshots"
+    )
+    parser.add_argument(
         "--region", help="compare the visible part of a selector in two Cruncher builds"
     )
     parser.add_argument(
@@ -149,10 +173,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.region and args.browsers:
         parser.error("Region checks support Cruncher only. Omit --browsers.")
+    if args.region and args.state_only:
+        parser.error("State-only runs cannot capture a region.")
     config = json.loads(args.config.read_text())
     if args.rounds < 1 or args.cycles < 2 or len(config["steps"]) < 2:
         parser.error("Set at least one round, two cycles and two steps")
     builds = {"current": "cruncher"}
+    if args.compare_memory:
+        builds["low-memory"] = "cruncher"
     if "CRUNCHER_BASELINE" in os.environ:
         builds["baseline"] = os.environ["CRUNCHER_BASELINE"]
     browsers = ["chromium-fast", "webkit", "chromium"] if args.browsers else []
@@ -179,6 +207,8 @@ if __name__ == "__main__":
                     label if label in browsers else None,
                     together=args.together,
                     region=args.region,
+                    low_memory=label == "low-memory",
+                    state_only=args.state_only,
                 )
                 latencies[label].extend(result["switch_ms"])
                 print(json.dumps({"build": label, "round": index, **result}), flush=True)

@@ -79,9 +79,13 @@ def address(source):
 class Session:
     """Use as a context manager. One request at a time, one ephemeral view."""
 
-    def __init__(self, width=1280, height=720, scale=1, timeout=10, *, reduced_motion=False):
+    def __init__(
+        self, width=1280, height=720, scale=1, timeout=10, *, reduced_motion=False, low_memory=False
+    ):
         if not isinstance(reduced_motion, bool):
             raise TypeError("reduced_motion must be a boolean.")
+        if not isinstance(low_memory, bool):
+            raise TypeError("low_memory must be a boolean.")
         if any(type(n) is not int or n < 1 for n in (width, height, scale)):
             raise ValueError("Viewport dimensions and scale must be positive integers.")
         if scale > 3 or max(width, height) * scale > 8192 or width * height * scale**2 > 16777216:
@@ -105,6 +109,7 @@ class Session:
                     str(scale),
                     str(timeout),
                     "reduce" if reduced_motion else "default",
+                    "low" if low_memory else "default",
                 ],
                 # Resolve -m against the same package as the client. A source
                 # checkout in the caller's cwd can lack the installed native module.

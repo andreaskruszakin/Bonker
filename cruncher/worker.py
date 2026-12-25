@@ -17,11 +17,14 @@ TICK = "await new Promise(r=>requestAnimationFrame(r));return 'ok'"
 
 
 class Browser:
-    def __init__(self, width, height, scale, timeout, *, reduced_motion=False):
+    def __init__(self, width, height, scale, timeout, *, reduced_motion=False, low_memory=False):
         self.size = width * scale, height * scale
         self.scale = scale
         self.timeout = timeout
-        self.view = View(width, height, scale, timeout, reduced_motion=reduced_motion)
+        self.low_memory = low_memory
+        self.view = View(
+            width, height, scale, timeout, reduced_motion=reduced_motion, low_memory=low_memory
+        )
         self.generation = 0
         self.previous = None
         self.sequence = 0
@@ -101,17 +104,18 @@ class Browser:
                     continue
             else:
                 view.evaluate(TICK)
-            # An isolated update starts a new interval. Skip its middle
-            # export only if no presentation has arrived. A late paint still
-            # needs consecutive matches to rule out two-frame cycles.
-            if ticks == 1 and initial == view.presentations:
+            # A non-composited paint sends no presentation signal. In that
+            # mode we must sample the middle frame to detect a two-frame cycle.
+            if not self.low_memory and ticks == 1 and initial == view.presentations:
                 continue
             current = self.sample(box, last)
             same = current == last
             last = current
             if same:
                 stable += 1
-                if stable >= 2 or (ticks >= 2 and initial == view.presentations):
+                if stable >= 2 or (
+                    not self.low_memory and ticks >= 2 and initial == view.presentations
+                ):
                     return current, box
             else:
                 stable = ticks = 0
@@ -217,7 +221,7 @@ class Browser:
 
 
 def main():
-    fd, w, h, scale, timeout, motion = sys.argv[1:]
+    fd, w, h, scale, timeout, motion, memory = sys.argv[1:]
     with socket.socket(fileno=int(fd)) as sock:
         sock.set_inheritable(False)
 
@@ -226,7 +230,12 @@ def main():
 
         try:
             browser = Browser(
-                int(w), int(h), int(scale), float(timeout), reduced_motion=motion == "reduce"
+                int(w),
+                int(h),
+                int(scale),
+                float(timeout),
+                reduced_motion=motion == "reduce",
+                low_memory=memory == "low",
             )
         except (RuntimeError, OSError, ValueError) as exc:
             send(error=str(exc))

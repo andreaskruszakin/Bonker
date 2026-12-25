@@ -184,6 +184,17 @@ Add `--together` to check the heading, page content and selected link in one pag
 
 In one private app we alternated two documentation pages at 2560 × 1440, with normal motion. A 14 × 14 theme indicator changes colour twice a second. It was the only rectangle excluded from the cross-run comparison. Each capture still had to settle across the whole screen. All remaining pixels matched. Across six paired runs, 48 switches per build, the pooled median barely changed, from 349 to 347 ms. The 95th percentile fell from 509 to 421 ms. The script uses inclusive percentiles. This effect depends on when a late change lands during the capture.
 
+### Compare session memory
+
+Use the same trusted page configuration as above. Both commands rotate five drivers through the same eight actions. The first checks state without writing images. The second also captures every result and checks all pixels outside the configured moving indicator. One reference per step covers both Cruncher modes.
+
+```sh
+env -u CRUNCHER_BASELINE python bench/switches.py out/site.json --browsers --compare-memory --together --state-only --rounds 10 > out/memory-state.jsonl
+env -u CRUNCHER_BASELINE python bench/switches.py out/site.json --browsers --compare-memory --together --rounds 5 > out/memory-verified.jsonl
+```
+
+The [session comparison](../docs/LINUX.md#low-memory-sessions) uses the same installed wheel for both modes. Compare elapsed time within a workload. The state-only run can start the next action while the previous transition is still playing.
+
 ### Memory while checking one element
 
 Run `python bench/switches.py out/site.json --together --region h2 --rounds 8` with a previous `CRUNCHER_BASELINE` and a heading on both pages. The [recorded run](region-live.jsonl) used the two documentation pages above. Both builds captured the same 1872 × 71 heading after checking the content, heading and active link. Region comparisons ignore no pixels, including when the full-screen test has a mask. All 128 crops matched the corresponding reference and each eight-image set contained 50,252 PNG bytes.
