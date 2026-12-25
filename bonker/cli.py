@@ -78,6 +78,7 @@ def action(session, step):
         "changes": session.changes,
         "inspect": session.inspect,
         "click": session.click,
+        "scroll": session.scroll,
         "fill": session.fill,
         "wait": session.wait,
         "wait_all": session.wait_all,

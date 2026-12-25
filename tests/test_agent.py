@@ -3,6 +3,7 @@ import io
 import json
 import os
 import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,14 @@ class AgentTests(unittest.TestCase):
             frames.append(self.tool("capture", region="#value")["result"]["content"][0]["data"])
             self.tool("release")
         self.assertEqual(frames[0], frames[1])
+
+    def test_next_action_recovers_after_the_worker_dies(self):
+        self.start("examples/counter.html")
+        self.tool("inspect")
+        children = Path(f"/proc/{self.proc.pid}/task/{self.proc.pid}/children").read_text()
+        os.kill(int(children.split()[0]), signal.SIGKILL)
+        self.assertTrue(self.tool("inspect")["result"]["isError"])
+        self.assertNotIn("isError", self.tool("inspect")["result"])
 
     def test_release_drops_worker_and_control_ids_but_keeps_connection(self):
         self.start("examples/counter.html")

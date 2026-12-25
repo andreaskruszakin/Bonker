@@ -86,6 +86,17 @@ An inspection SHALL return up to 500 visible controls with IDs, names and CSS bo
 - **WHEN** the agent sends CRLF text within the field's length limit
 - **THEN** the textarea stores LF line endings and the page receives beforeinput, input and change in order
 
+#### Scenario: The field is a dropdown
+
+- **WHEN** the agent fills a select with the label of one enabled option
+- **THEN** the page receives input and change with that option selected
+- **AND** a disabled or missing option fails without changing the selection
+
+#### Scenario: The field takes a date or a number
+
+- **WHEN** the browser refuses the text as a value for that field type
+- **THEN** the agent receives an error instead of a successful fill
+
 ### Requirement: Clicks reach an unambiguous target
 
 A click MUST use native pointer events and reject ambiguous, disabled or covered targets.
@@ -105,9 +116,29 @@ A click MUST use native pointer events and reject ambiguous, disabled or covered
 - **WHEN** the href changes between inspection and clicking the ID
 - **THEN** the agent must inspect the link again
 
+#### Scenario: A row is clipped by its own list
+
+- **WHEN** the control sits inside the window but outside the visible part of a scrolling list
+- **THEN** the click scrolls it into view first and reaches that control
+
 ### Requirement: A document load must finish before the next assertion
 
-The driver SHALL wait for a document navigation that WebKit starts during a click. It MUST discard the patch baseline on a new document and report failed loads.
+The driver SHALL wait for a document navigation that WebKit starts during a click. It MUST discard the patch baseline on a new document and report failed loads. When a page navigates by itself between commands, reads, waits and captures MUST run on the page that opened, within the same time budget. Clicks and fills MUST fail and ask for a new inspection.
+
+#### Scenario: A login redirects after its request returns
+
+- **WHEN** a script or a form post opens the dashboard after the click has returned
+- **THEN** the next wait, joint check, capture and inspection use the dashboard
+
+#### Scenario: The server rejects a form
+
+- **WHEN** a clicked form returns an HTTP error with a page
+- **THEN** the click reports the status and the agent can read that page
+
+#### Scenario: A page guards unsaved edits
+
+- **WHEN** a clicked link triggers a request to confirm leaving
+- **THEN** the page is left, the destination loads and the reply says so
 
 #### Scenario: A link opens another document
 
@@ -123,6 +154,20 @@ The driver SHALL wait for a document navigation that WebKit starts during a clic
 
 - **WHEN** the target document cannot load
 - **THEN** the agent sees an error and must open a page before inspecting again
+
+### Requirement: The agent hears about what a headless page cannot show
+
+A reply MUST carry a notice when the page opens a script dialog, asks for a new window or starts a download. Alerts are closed, confirms and prompts get Cancel, new windows stay closed and downloads are not saved. The current page MUST stay usable, and each notice SHALL appear once.
+
+#### Scenario: A delete button asks for confirmation
+
+- **WHEN** the agent clicks Delete and the page calls confirm
+- **THEN** the page sees Cancel and the reply quotes the question with the answer given
+
+#### Scenario: An export link starts a download
+
+- **WHEN** the agent clicks a link that returns a file or an empty response
+- **THEN** the reply names the address and the agent can keep using the same page
 
 ### Requirement: Related assertions describe one page state
 
@@ -145,12 +190,22 @@ The driver SHALL wait for a document navigation that WebKit starts during a clic
 
 ### Requirement: A checked screenshot must still describe the expected state
 
-`capture` with `checks` MUST wait for the same joint conditions as `wait_all`, then recheck them after readiness, on each verification tick and immediately after the final export. A failed recheck MUST reject the image without retrying the assertion against a later state. Instant mode MUST reject checks.
+`capture` with `checks` MUST wait for the same joint conditions as `wait_all` and for the checked text to be on screen, uncovered and unclipped, then recheck them after readiness, on each verification tick and immediately after the final export. A failed recheck MUST reject the image without retrying the assertion against a later state. Instant mode MUST reject checks.
 
 #### Scenario: The payment changes during motion
 
 - **WHEN** a receipt says Paid at the initial check and Cancelled by the end of the transition
 - **THEN** the flow stops and the previous receipt file stays intact
+
+#### Scenario: Something covers the receipt
+
+- **WHEN** the receipt says Paid under an opaque error panel, below the fold or in text only a screen reader gets
+- **THEN** the capture fails, says the text is covered or off screen and writes no image
+
+#### Scenario: Something transparent lies over the receipt
+
+- **WHEN** a clear link or a dimming layer covers text that a person can still read
+- **THEN** the capture succeeds
 
 #### Scenario: A check outside the crop no longer holds
 
@@ -169,6 +224,11 @@ A test SHALL identify the first failed step and stop before later actions.
 ### Requirement: Capture follows the requested region
 
 Settled capture MUST sample the visible crop in device pixels after finite motion, including movement by a parent.
+
+#### Scenario: The region starts below the fold
+
+- **WHEN** the agent captures an element that is off screen
+- **THEN** it scrolls into view and the PNG shows it
 
 #### Scenario: The export changes after the display stops painting
 
@@ -282,6 +342,11 @@ The MCP server SHALL handle discovery, ping, an idle park and invalid arguments 
 
 - **WHEN** the client calls `reopen` without arguments
 - **THEN** the server reloads the starting page and resets the screenshot baseline
+
+#### Scenario: The browser dies between two actions
+
+- **WHEN** the worker stops and the client calls a page tool
+- **THEN** that call reports it, and the next one starts a new browser on the starting page
 
 ### Requirement: MCP can release the browser separately from the connection
 

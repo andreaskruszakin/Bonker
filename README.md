@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/version-0.1.0%20alpha-18191b?style=flat-square&labelColor=26282d" alt="Version 0.1.0 alpha">
   <img src="https://img.shields.io/badge/Linux-x86--64-18191b?style=flat-square&labelColor=26282d" alt="Linux x86-64">
   <img src="https://img.shields.io/badge/python-3.10%2B-18191b?style=flat-square&labelColor=26282d" alt="Python 3.10 or newer">
-  <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
+  <img src="https://img.shields.io/badge/MCP-11%20tools-18191b?style=flat-square&labelColor=26282d" alt="11 MCP tools">
   <img src="https://img.shields.io/badge/driver-57%20KB-18191b?style=flat-square&labelColor=26282d" alt="57 KB driver, WebKit not included">
   <img src="https://img.shields.io/badge/engine-WPE%20WebKit-18191b?style=flat-square&labelColor=26282d" alt="WPE WebKit engine">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18191b?style=flat-square&labelColor=26282d" alt="MIT license"></a>
@@ -50,7 +50,7 @@ The MCP server, the CLI and the Python client all use the same `Session`. Each s
 ```mermaid
 flowchart LR
   subgraph In["Your agent, script or CI"]
-    MCP["MCP server<br/>10 tools over stdio"]
+    MCP["MCP server<br/>11 tools over stdio"]
     CLI["CLI<br/>test, capture, record"]
     PY["Python<br/>bonker.Session"]
   end
@@ -67,7 +67,7 @@ flowchart LR
 
   subgraph Out["What you get back"]
     TXT["Pass or fail<br/>controls and text as JSON"]
-    PNG["PNG<br/>whole page or one area"]
+    PNG["PNG<br/>the viewport or one element"]
     MP4["MP4<br/>frames sent to FFmpeg"]
   end
 
@@ -78,7 +78,7 @@ flowchart LR
 
 ## Try a checkout
 
-Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ and Node 20+. Install Git LFS before cloning if you want the [Bonker announcement](exports/bonker-15s.mp4).
+Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ with `python3-venv`, and Node 20+. Install Git LFS before cloning if you want the [Bonker announcement](exports/bonker-15s.mp4).
 
 ```sh
 python3 -m venv .venv
@@ -92,11 +92,25 @@ bonker test examples/checkout.html examples/checkout.json
 
 Upgrading from Cruncher? Install `bonker-linux` from this checkout in a fresh virtual environment. Existing `cruncher` commands and `from cruncher import Session, CrunchError` still work. Use `bonker`, `from bonker import Session, BonkError` and `BONKER_WPE` for new jobs. The old runtime variable `CRUNCHER_WPE` still works when the new one is unset.
 
-The [checkout flow](examples/checkout.json) fills in Alex's name, clicks Place order and checks that "Paid by Alex" and "$12" appear together as the receipt settles. A failed check leaves the previous `out/receipt.png` intact. The demo rejects synthetic clicks. `fill` sends synthetic `beforeinput`, `input` and `change` events. It checks the focused field before writing and reports an error if a handler rejects or rewrites the text. It does not undo edits. Check the expected app response separately for delayed validation.
+The [checkout flow](examples/checkout.json) fills in Alex's name, clicks Place order and checks that "Paid by Alex" and "$12" appear together as the receipt settles. A failed check leaves the previous `out/receipt.png` intact. The demo rejects synthetic clicks.
 
 On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `BONKER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
 
 `doctor` reports `libdeflate` or the Pillow fallback. With `flat_png` enabled, Bonker uses zlib-ng for screenshots with repeated colours. At two million pixels or more, it packs up to 256 KiB of rows at a time. Small patches, crops and detailed images keep the original encoder. Both paths preserve every RGB pixel.
+
+## What it can do on a page
+
+- **Click** links, buttons and other controls with real pointer events. A control that is off screen or clipped inside a list scrolls into view first. A covered one fails.
+- **Fill** text, number, date and time fields, and pick a dropdown option by its label. `fill` sends synthetic `beforeinput`, `input` and `change` events, and reports an error if the page rejects or rewrites the value.
+- **Follow** redirects, form posts and `location.href` changes. The next check runs on the page that opened. A 4xx or 5xx answer fails the click and leaves the error page open to read.
+- **Report** what a headless page cannot show. A reply carries `notices` when the page opened a dialog, a new window or a download.
+
+It does not do these yet, so keep Playwright for them:
+
+- `confirm` always gets Cancel, new windows stay closed and downloads are not saved.
+- It cannot press keys, hover on its own, upload files, or work inside iframes, shadow DOM and rich text editors.
+- It has no option to accept a self-signed HTTPS certificate. Use `http://localhost`.
+- A checked screenshot tests whether text is covered, clipped or off screen. It does not judge contrast, so white text on white still passes.
 
 ## Decide what the agent needs to see
 
@@ -112,13 +126,13 @@ with Session(800, 450, scale=2) as page:
     page.capture("out/ten.png", checks=[{"selector": "#value", "text": "10", "exact": True}])
 ```
 
-`inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. An ID expires on the next inspection. Bonker rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
+`inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. It is the only view of the page an agent gets as text, so use `wait` or a picture for everything that is not a control. An ID expires on the next inspection. Bonker rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
 
 Use `wait_all` when several facts must hold together. A heading can change while the agent waits for the receipt. Bonker checks all 1 to 32 conditions in the same page sample and returns their CSS bounds in order. Each selector must match exactly one element and that element must be visible. `exact` compares the whole rendered text, so `1` cannot pass for `10`. The page can still change after the check.
 
-When the screenshot is the evidence, pass the same `checks` list to `capture` in Python, a JSON flow or MCP. Bonker waits for those conditions, checks again after motion, on each sampled tick and immediately after the final export. A failed recheck returns an error without an image. Checks cover the page even when the PNG shows a crop. They sample the page at those points, so brief changes between samples can escape detection. Omit `instant` when using checks.
+When the screenshot is the evidence, pass the same `checks` list to `capture` in Python, a JSON flow or MCP. Bonker waits for those conditions, checks again after motion, on each sampled tick and immediately after the final export. A failed recheck returns an error without an image. The text you check must be on screen and uncovered, or the capture fails and says so. Use `scroll` to bring it into view. Checks cover the viewport even when the PNG shows a crop. They sample the page at those points, so brief changes between samples can escape detection. Omit `instant` when using checks.
 
-After moving the pointer, Bonker checks the original control again before pressing. If a hover replaces the button or changes its destination, inspect again. A click waits for a document load that WebKit starts during that action. App-managed navigation and delayed work still need a `wait` for the expected result. A failed document load requires a new `open`.
+After moving the pointer, Bonker checks the original control again before pressing. If a hover replaces the button or changes its destination, inspect again. A click waits for a document load that WebKit starts during that action. App-managed navigation and delayed work still need a `wait` for the expected result.
 
 For a reduced-motion check, add `--reduced-motion` to a browser command or use `Session(reduced_motion=True)`. WebKit sets the preference before the first script runs. CSS and `matchMedia` both see it. The page decides which effects to stop. Leave the flag off to check normal motion.
 
@@ -143,7 +157,7 @@ Add Bonker to your agent's MCP settings with the full path to the installed comm
 }
 ```
 
-To try it on the sample checkout, run `bonker mcp examples/checkout.html` from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
+To try it on the sample checkout, run `bonker mcp examples/checkout.html` from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `scroll`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
 
 - `park` pauses presentation and keeps the page. Use it between actions.
 - `reopen` returns to the configured source in the same session, for example after a failed link. It takes no URL.
@@ -160,7 +174,7 @@ bonker session examples/counter.html <<'JSON'
 JSON
 ```
 
-Only run trusted flows. Pages can follow links, run scripts and reach services available to the runner. A fresh profile does not isolate the host. Use a disposable runner without private data. Keep Playwright for browser coverage, keyboard tests, frames and complex input.
+Only run trusted flows. Pages can follow links, run scripts and reach services available to the runner. A fresh profile does not isolate the host. Use a disposable runner without private data.
 
 ## Render a film
 
