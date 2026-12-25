@@ -2,6 +2,8 @@
 
 ## 25-12-2026
 
+- `View._copy` compares matching full frames before allocating a second Python buffer. `tests/test_buffers.py` covers the last byte, padded rows and short frames.
+- `Session` and the CLI now support `--reduced-motion`. WPE sets the preference before navigation so inline scripts and CSS agree. `test_browser.py` checks two isolated sessions.
 - `bench/layout.py`, `layout_cases.json` and the two browser drivers compare 110 boxes with Chromium and WebKit. The Ubuntu comparison job now catches layout drift, failed scrolling and clicks accepted through a blocking overlay.
 - `media.film_view` pauses presentation only when the scene declares `window.render.canRunHidden`. The launch film opts in. `tests/test_movie.py` covers visibility on success and failure and scenes that need animation callbacks.
 - `media.encoder_input` streams frames to FFmpeg over a local socket with a per-write deadline from `Browser`. The tests cover stalled, early and empty encoder exits so failed renders leave existing movies intact.

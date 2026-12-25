@@ -38,3 +38,11 @@ CPU, sampled memory and movie size. Bound blocked writes and check that a failed
 encoder is reaped before the worker reports the error.
 Compare parked and visible rendering only for scenes that explicitly support
 running hidden. Verify visibility is restored on success and failure.
+
+## Real app verification
+
+Keep two matching exports. Compare the second WebKit buffer in place before copying
+it into Python, and retain the old bytes only on a full match. Check padded rows and
+single-pixel changes. Profile the full app with normal motion, then repeat with the
+system reduced-motion preference set before loading. Pages must see the preference
+through both CSS and JavaScript. Keep the default unchanged.

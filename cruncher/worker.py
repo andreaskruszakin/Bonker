@@ -16,11 +16,11 @@ TICK = "await new Promise(r=>requestAnimationFrame(r));return 'ok'"
 
 
 class Browser:
-    def __init__(self, width, height, scale, timeout):
+    def __init__(self, width, height, scale, timeout, *, reduced_motion=False):
         self.size = width * scale, height * scale
         self.scale = scale
         self.timeout = timeout
-        self.view = View(width, height, scale, timeout)
+        self.view = View(width, height, scale, timeout, reduced_motion=reduced_motion)
         self.generation = 0
         self.previous = None
         self.sequence = 0
@@ -82,7 +82,7 @@ class Browser:
                 first_tick = False
                 if initial == view.presentations:
                     continue
-            current = view.snapshot()
+            current = view.snapshot(previous=last)
             same = current == last
             if selector and not same:
                 stride = self.size[0] * 4
@@ -165,7 +165,7 @@ class Browser:
 
 
 def main():
-    fd, w, h, scale, timeout = sys.argv[1:]
+    fd, w, h, scale, timeout, motion = sys.argv[1:]
     with socket.socket(fileno=int(fd)) as sock:
         sock.set_inheritable(False)
 
@@ -173,7 +173,9 @@ def main():
             sock.sendall(json.dumps(fields, allow_nan=False).encode() + b"\n")
 
         try:
-            browser = Browser(int(w), int(h), int(scale), float(timeout))
+            browser = Browser(
+                int(w), int(h), int(scale), float(timeout), reduced_motion=motion == "reduce"
+            )
         except (RuntimeError, OSError, ValueError) as exc:
             send(error=str(exc))
             return

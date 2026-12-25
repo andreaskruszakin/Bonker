@@ -27,6 +27,27 @@ class BrowserTests(unittest.TestCase):
         source.write_text("<!doctype html><meta charset=utf-8><style>body{margin:0}</style>" + body)
         self.page.open(source)
 
+    def test_motion_preference_precedes_scripts_and_is_session_local(self):
+        source = self.root / "motion.html"
+        source.write_text("""<!doctype html>
+        <script>document.title = matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 'reduced' : 'normal'</script>
+        <style>html {background:blue}
+        @media (prefers-reduced-motion: reduce) {html {background:red}}</style>""")
+        with Session(320, 180, reduced_motion=True) as reduced:
+            for page, title, color in [
+                (reduced, "reduced", (255, 0, 0)),
+                (self.page, "normal", (0, 0, 255)),
+                (reduced, "reduced", (255, 0, 0)),
+            ]:
+                self.assertEqual(page.open(source)["title"], title)
+                shot = self.root / f"{title}.png"
+                page.capture(shot)
+                with Image.open(shot) as image:
+                    self.assertEqual(image.getpixel((0, 0)), color)
+        with self.assertRaises(TypeError):
+            Session(reduced_motion="false")
+
     def test_local_module_cannot_shadow_worker(self):
         project = self.root / "sample"
         project.mkdir()

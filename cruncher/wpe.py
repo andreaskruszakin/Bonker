@@ -46,6 +46,7 @@ _Tick = c.CFUNCTYPE(_int, _ptr)
 # Return type, then argument types. GLib resolves through WebKit's own handle,
 # so both sides share one copy of it.
 _SIGNATURES = {
+    "memcmp": (_int, _ptr, _str, c.c_size_t),
     "g_object_new": (_ptr, c.c_size_t, _str, _ptr, _str, _ptr, _ptr),
     "g_object_unref": (None, _ptr),
     "g_signal_connect_data": (c.c_ulong, _ptr, _str, _ptr, _ptr, _ptr, _int),
@@ -89,6 +90,8 @@ _SIGNATURES = {
     "webkit_image_get_height": (_int, _ptr),
     "webkit_image_get_stride": (_uint, _ptr),
     "wpe_display_get_default": (_ptr,),
+    "wpe_display_get_settings": (_ptr, _ptr),
+    "wpe_settings_set_boolean": (_int, _ptr, _str, _int, _int, c.POINTER(_error)),
     "wpe_view_get_toplevel": (_ptr, _ptr),
     "wpe_toplevel_resize": (_int, _ptr, _int, _int),
     "wpe_toplevel_scale_changed": (None, _ptr, _double),
@@ -148,7 +151,9 @@ class View:
     A failure reported by WebKit raises WebKitError.
     """
 
-    def __init__(self, width: int, height: int, scale: int, timeout: float) -> None:
+    def __init__(
+        self, width: int, height: int, scale: int, timeout: float, *, reduced_motion=False
+    ) -> None:
         self._timeout = timeout
         self._deadline = 0.0
         self._pixels = (width * scale, height * scale)
@@ -164,6 +169,18 @@ class View:
         display = lib.wpe_display_get_default()
         if not display:
             raise WebKitError("no WPE display, set WPE_PLATFORM=headless")
+        if reduced_motion:
+            # Each worker owns its WPE display. Set the preference before
+            # WebKit creates the document so inline scripts and CSS agree.
+            settings = lib.wpe_display_get_settings(display)
+            error = _error()
+            if not lib.wpe_settings_set_boolean(
+                settings, b"/wpe-platform/reduced-motion", 1, 1, c.byref(error)
+            ):
+                message = _message(error)
+                if error:
+                    lib.g_error_free(error)
+                raise WebKitError(f"Could not set reduced motion: {message}")
         session = lib.webkit_network_session_new_ephemeral()
         self._view = lib.g_object_new(
             lib.webkit_web_view_get_type(), b"display", display, b"network-session", session, None
@@ -248,7 +265,7 @@ class View:
                 if self._crash:
                     raise
 
-    def snapshot(self, write=None) -> bytes:
+    def snapshot(self, write=None, *, previous: bytes | None = None) -> bytes:
         """Paint now. A synchronous writer can consume the borrowed buffer before release."""
 
         def start(request: int) -> None:
@@ -268,7 +285,7 @@ class View:
                 data = self._lib.webkit_image_as_bytes(image)
                 stride = self._lib.webkit_image_get_stride(image)
                 if write is None:
-                    return self._copy(data, stride)
+                    return self._copy(data, stride, previous)
                 width, height = size
                 if stride != width * 4:
                     write(self._copy(data, stride))
@@ -398,7 +415,7 @@ class View:
             if not self._lib.g_main_context_iteration(None, 0):
                 return
 
-    def _copy(self, data: int, stride: int) -> bytes:
+    def _copy(self, data: int, stride: int, previous: bytes | None = None) -> bytes:
         """Copy a GBytes image into tightly packed rows."""
         width, height = self._pixels
         row, size = width * 4, c.c_size_t()
@@ -408,7 +425,16 @@ class View:
                 f"image has {size.value} bytes at stride {stride}, expected {width}x{height}"
             )
         if stride == row:
-            return c.string_at(start, row * height)
+            # Compare the live buffer while WebKit owns it. A matching 4K
+            # export needs no second 32 MiB Python allocation.
+            length = row * height
+            if (
+                previous is not None
+                and len(previous) == length
+                and self._lib.memcmp(start, previous, length) == 0
+            ):
+                return previous
+            return c.string_at(start, length)
         return b"".join(c.string_at(start + y * stride, row) for y in range(height))
 
     def _on_ready(self, _source: int, result: int, request: int) -> None:
