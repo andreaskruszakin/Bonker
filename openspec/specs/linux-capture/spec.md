@@ -33,6 +33,25 @@ An inspection SHALL return up to 500 visible controls with IDs, names and CSS bo
 - **WHEN** an agent clicks an ID whose element has been replaced
 - **THEN** the operation reports a stale target
 
+### Requirement: A field must accept the requested text
+
+`fill` MUST check that the field remains focused and editable after focus and beforeinput, respect maxlength and cancellation, and verify the text after the input and change handlers run. Failure messages MUST omit the text.
+
+#### Scenario: A focus handler replaces or locks the field
+
+- **WHEN** a page replaces the field, transfers focus or makes it read-only before the edit
+- **THEN** the action fails without writing to the old or new field
+
+#### Scenario: A handler rewrites the submitted value
+
+- **WHEN** the field rejects the edit or keeps a different value
+- **THEN** the agent receives an error instead of a successful fill
+
+#### Scenario: A textarea accepts multiple lines
+
+- **WHEN** the agent sends CRLF text within the field's length limit
+- **THEN** the textarea stores LF line endings and the page receives beforeinput, input and change in order
+
 ### Requirement: Clicks reach an unambiguous target
 
 A click MUST use native pointer events and reject ambiguous, disabled or covered targets.

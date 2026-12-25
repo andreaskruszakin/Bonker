@@ -20,7 +20,7 @@ cruncher inspect examples/checkout.html
 cruncher test examples/checkout.html examples/checkout.json
 ```
 
-The [five steps](examples/checkout.json) fill in Alex's name, click Place order and wait for "Paid by Alex" before writing `out/receipt.png`. The demo rejects synthetic clicks. Field entry sets the value and dispatches input and change events.
+The [five steps](examples/checkout.json) fill in Alex's name, click Place order and wait for "Paid by Alex" before writing `out/receipt.png`. The demo rejects synthetic clicks. `fill` sends synthetic `beforeinput`, `input` and `change` events. It checks the focused field before writing and reports an error if a handler rejects or rewrites the text. It does not undo edits. Check the expected app response separately for delayed validation.
 
 On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `CRUNCHER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
 

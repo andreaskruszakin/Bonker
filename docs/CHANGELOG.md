@@ -2,6 +2,7 @@
 
 ## 25-12-2026
 
+- `page.js` checks the focused field before writing and verifies its value after edit handlers. `tests/test_browser.py` covers replaced, locked and rewritten inputs, length limits and multiline values. The MCP tool description and README explain how `fill` reports a rejected edit.
 - `View.snapshot` retains WebKit's immutable bytes during full-screen comparisons. `Browser.image` keeps ordinary copies for patches and regions. `tests/test_buffers.py` verifies lifetime, final release and row layout. `bench/idle.py --settled` measures the memory difference.
 - `bench/switches.py --browsers` and `bench/driver.cjs` run the same trusted navigation loop in Cruncher and three reference configurations. `docs/LINUX.md` records timing, CPU, memory, image size and the limits of the 128-step comparison. `docs/SPEC.md` now reflects both tested Linux distributions.
 - `bench/idle.py` reads Linux process clocks and rejects a changing process tree. `bench/report.py` charts the longer 480-image comparison so a single CPU accounting tick no longer decides the result.

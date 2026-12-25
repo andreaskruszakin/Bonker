@@ -17,7 +17,7 @@ TOOLS = {
         ["target"],
     ),
     "fill": (
-        "Set a text field and dispatch input and change events.",
+        "Fill a text field and check that its edit handlers kept the requested text.",
         {"target": "ID or selector", "value": "New text"},
         ["target", "value"],
     ),
