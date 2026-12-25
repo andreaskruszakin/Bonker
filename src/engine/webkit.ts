@@ -422,7 +422,10 @@ class WebKitPage implements PageDriver {
     if (transparent) await this.target.send('Page.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
     const { dataURL } = await this.target.send('Page.snapshotRect', { ...rect, coordinateSystem: wholePage ? 'Page' : 'Viewport', omitDeviceScaleFactor: cssScale, ...(type !== 'png' && { format: type, quality: quality ?? 80 }) })
     if (transparent) await this.target.send('Page.setDefaultBackgroundColorOverride', {})
-    return Buffer.from(dataURL.slice(dataURL.indexOf(',') + 1), 'base64')
+    const picture = Buffer.from(dataURL.slice(dataURL.indexOf(',') + 1), 'base64')
+    // macOS has no WebP writer, and WebKit answers with nothing at all there.
+    if (!picture.length) throw new Error(`WebKit can't write a ${type} picture on this system. Take a png or a jpeg, or use Chromium.`)
+    return picture
   }
   private generation = 0
   async startScreencast(size: Size, quality: number) { this.generation = (await this.proxy('Screencast.startScreencast', { ...size, toolbarHeight: 0, quality })).generation }

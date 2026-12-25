@@ -31,6 +31,14 @@ test('a picture shows the change made on the line before it', async ({ page }) =
     expect(await read.evaluate(async (data) => { const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode(); const pen = document.createElement('canvas').getContext('2d')!; pen.drawImage(image, 0, 0); return `rgb(${[...pen.getImageData(5, 5, 1, 1).data].slice(0, 3).join(', ')})` }, picture)).toBe(color)
   }
 })
+test('a picture comes in the format it was asked for, or says that it can\'t', async ({ page, browserName }) => {
+  await page.setContent('<h1>Hello</h1>')
+  expect([...(await page.screenshot({ type: 'png' })).subarray(1, 4)]).toEqual([...Buffer.from('PNG')])
+  expect([...(await page.screenshot({ type: 'jpeg' })).subarray(0, 2)]).toEqual([0xff, 0xd8])
+  const webp = page.screenshot({ type: 'webp' as 'png' })
+  if (browserName === 'webkit' && process.platform === 'darwin') await expect(webp).rejects.toThrow('Take a png or a jpeg')
+  else expect((await webp).subarray(8, 12).toString()).toBe('WEBP')
+})
 test('a key press reaches a button that the page redraws while it starts', async ({ page }) => {
   await page.route('http://redraws.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<main></main><output></output><script>
     const draw = () => { document.querySelector('main').innerHTML = '<button onclick="document.querySelector(\\'output\\').textContent = \\'opened\\'">Open</button>' }
