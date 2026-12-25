@@ -10,7 +10,10 @@ requires-python = ">=3.10"
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [{name = "Andreas Kruszakin"}]
-dependencies = ["Pillow>=10"]
+dependencies = [
+    "Pillow>=10",
+    "zlib-ng>=1.1,<2; platform_system == 'Linux' and platform_machine == 'x86_64' and implementation_name == 'cpython'",
+]
 classifiers = ["Operating System :: POSIX :: Linux", "Development Status :: 3 - Alpha"]
 
 [project.scripts]

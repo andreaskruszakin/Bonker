@@ -84,6 +84,9 @@ class Session:
                     str(scale),
                     str(timeout),
                 ],
+                # Resolve -m against the same package as the client. A source
+                # checkout in the caller's cwd can lack the installed native module.
+                cwd=Path(__file__).resolve().parent.parent,
                 env=env,
                 pass_fds=(child.fileno(),),
                 stdin=subprocess.DEVNULL,

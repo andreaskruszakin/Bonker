@@ -4,7 +4,7 @@
 
 ## Repeat the runs
 
-Use the [installation steps](../README.md) first. Activate the virtual environment and run these from the project root. Inter is the film font. The published runs used the native libdeflate encoder.
+Use the [installation steps](../README.md) first. Activate the virtual environment and run these from the project root. Inter is the film font. The original logs below used the native libdeflate encoder before the adaptive path landed.
 
 ```sh
 npm ci --prefix bench
@@ -23,6 +23,18 @@ export DORMER_SCENE="$PWD/engine/target/release/libdormer_scene.so"
 ```
 
 Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` reads the three checked-in logs under `bench/`, including Scene.
+
+## Compare two installations
+
+Set `CRUNCHER_BASELINE` to the absolute path of the earlier `cruncher` executable. `compare.py` rotates it through the same measurements as the current executable on `PATH`. Both start from a temporary directory so each worker imports its own package. For each installation the driver checks four extra settled screenshots against the first instant capture. This catches pixel changes that a fast-path-only test would miss.
+
+The adaptive encoder samples neighbouring pixels before picking a compression strategy. If at least two thirds of the sampled pairs match on a large full frame, it sends RGB rows without a predictor to zlib-ng. It keeps the original PNG Up predictor and libdeflate for small crops and detailed frames. The sample never determines whether two screenshots match. Both encoders still read every pixel.
+
+![Original and adaptive encoder CPU and PNG size, with the percentage change](../assets/encoder.svg)
+
+`python bench/encoder.py out/*.png` measures process CPU on already captured images. The [five samples](encoder.jsonl) cover the dashboard, counter, checkout, Cheval Tokens page and launch film. Twenty alternating pairs per image gave 200 encodes. Every decoded image matched its source. Encoder CPU fell 33% to 70% and PNG sizes fell 1% to 26%. Those figures exclude WebKit, disk writes and image verification.
+
+In six rotating rounds on a busy host, the warm dashboard median fell from 42.6 to 32.4 ms and the settled median from 171 to 156 ms. The ten-click run with ten screenshots fell from 608 to 384 ms. Cold startup went the other way, from 640 to 729 ms, and memory rose from 211 to 213 MiB. Load exceeded 40 on 12 logical CPUs during the run. Repeat on an idle machine before attributing the cold-start difference to the encoder. Scene still used less memory and rendered its dashboard faster.
 
 ## Browser work
 

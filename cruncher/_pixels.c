@@ -9,8 +9,46 @@ extern void libdeflate_free_compressor(struct libdeflate_compressor *);
 extern size_t libdeflate_zlib_compress_bound(struct libdeflate_compressor *, size_t);
 extern size_t libdeflate_zlib_compress(struct libdeflate_compressor *, const void *, size_t, void *, size_t);
 
-// WebKit supplies an opaque BGRA image. Fuse the crop, RGB conversion and
-// PNG Up filter in one pass so there's no second full-size image to stage.
+// Flat UI is cheap to encode as RGB with filter None. Photos and noise
+// still benefit from the Up predictor and libdeflate's bounded work.
+static PyObject *pack_flat(PyObject *self, PyObject *args) {
+    const uint8_t *pixels;
+    Py_ssize_t length;
+    int w, h;
+    if (!PyArg_ParseTuple(args, "y#ii", &pixels, &length, &w, &h))
+        return NULL;
+    if (w < 1 || h < 1 || w > 8192 || h > 8192 || w*h*4 != length) {
+        PyErr_SetString(PyExc_ValueError, "Invalid BGRA frame.");
+        return NULL;
+    }
+    if (w < 64 || w*h < 65536) Py_RETURN_NONE;
+    int samples = 0, repeated = 0;
+    for (int y = 0; y < h; y += 11) {
+        const uint8_t *line = pixels + y*w*4;
+        for (int x = 1; x < w; x += 17) {
+            samples++;
+            repeated += memcmp(line + x*4, line + x*4 - 4, 4) == 0;
+        }
+    }
+    if (repeated * 3 < samples * 2) Py_RETURN_NONE;
+
+    PyObject *raw = PyBytes_FromStringAndSize(NULL, (3*w+1)*h);
+    if (!raw) return NULL;
+    uint8_t *dst = (uint8_t *)PyBytes_AS_STRING(raw);
+    Py_BEGIN_ALLOW_THREADS
+    for (int j = 0; j < h; ++j) {
+        *dst++ = 0;
+        for (int i = 0; i < w; ++i, pixels += 4) {
+            *dst++ = pixels[2];
+            *dst++ = pixels[1];
+            *dst++ = pixels[0];
+        }
+    }
+    Py_END_ALLOW_THREADS
+    return raw;
+}
+
+// Fuse the crop, RGB conversion and PNG Up filter in one pass.
 static PyObject *compress_rows(PyObject *self, PyObject *args) {
     const uint8_t *pixels;
     Py_ssize_t length;
@@ -97,6 +135,7 @@ static PyObject *bounds(PyObject *self, PyObject *args) {
 }
 
 static PyMethodDef methods[] = {
+    {"pack_flat", pack_flat, METH_VARARGS, "Pack flat UI as RGB scanlines or return None."},
     {"bounds", bounds, METH_VARARGS, "Return the rectangle covering all differences."},
     {"compress_rows", compress_rows, METH_VARARGS, "Return the compressed RGB rows of a BGRA crop."},
     {NULL, NULL, 0, NULL}

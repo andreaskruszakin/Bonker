@@ -19,6 +19,8 @@ ENGINES = ["cruncher", "chromium", "chromium-fast", "webkit"]
 
 if os.environ.get("DORMER_SCENE"):
     ENGINES.append("scene")
+if os.environ.get("CRUNCHER_BASELINE"):
+    ENGINES.append("baseline")
 
 
 def processes(pid):
@@ -62,15 +64,34 @@ def digest(path):
 
 
 def trial(engine, index, root):
-    command = (
-        ["cruncher", "session", DASHBOARD, "--width", "800", "--height", "450", "--scale", "2"]
-        if engine == "cruncher"
-        else ["node", "bench/driver.cjs", engine, DASHBOARD]
-    )
-    if engine == "scene":
+    native = engine in ("cruncher", "baseline")
+    if native:
+        exe = os.environ["CRUNCHER_BASELINE"] if engine == "baseline" else "cruncher"
+        command = [
+            exe,
+            "session",
+            str(Path(DASHBOARD).resolve()),
+            "--width",
+            "800",
+            "--height",
+            "450",
+            "--scale",
+            "2",
+        ]
+    elif engine == "scene":
         command = [sys.executable, "bench/scene.py", os.environ["DORMER_SCENE"], DASHBOARD]
+    else:
+        command = ["node", "bench/driver.cjs", engine, DASHBOARD]
     start = now()
-    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    # A Python worker launched in the checkout would import that checkout
+    # even when the baseline executable belongs to a different environment.
+    proc = subprocess.Popen(
+        command,
+        cwd=root if native else None,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
 
     def ask(op=None, **args):
         if op:
@@ -82,9 +103,9 @@ def trial(engine, index, root):
 
     retries = 0
 
-    def snap(name):
+    def snap(name, instant=True):
         nonlocal retries
-        response = ask("capture", path=str(root / f"{name}.png"), instant=True)
+        response = ask("capture", path=str(root / f"{name}.png"), instant=instant)
         retries += response.get("retries", 0)
         return response["bytes"]
 
@@ -117,8 +138,17 @@ def trial(engine, index, root):
         }
         if engine == "scene":
             return row
+        if native:
+            samples = []
+            for _ in range(4):
+                start = now()
+                snap("settled", instant=False)
+                samples.append(round(now() - start, 2))
+                if digest(root / "settled.png") != first:
+                    raise ValueError("Instant and settled pixels differ")
+            row["settled_ms"] = samples
         for all_steps in [True, False] if index % 2 else [False, True]:
-            ask("open", source=COUNTER)
+            ask("open", source=str(Path(COUNTER).resolve()))
             cpu = usage(proc.pid)
             start = now()
             sent = 0

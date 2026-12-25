@@ -7,3 +7,15 @@ POC. Test whether a coding agent can inspect a trusted web app, activate control
 - Video. Decode the H.264 output and check count, dimensions and actual changes. Document how a page supplies deterministic frames.
 - Launch. Show the data path and a repeatable comparison. Prepare an original silent film and a private MIT release candidate. Keep browser bundles and private assets out of the repo.
 - Agent feedback. Send a lossless patch when a control changes. Reconstruct ten screenshots from their patches and compare each pixel against an independent capture. Measure the total bytes and elapsed time.
+
+## Verified capture iteration
+
+Profile first paint, encoding, trusted clicks and steady memory independently against the
+merged alpha. Try ISA-L on the same filtered rows, including high-entropy photos, text,
+gradients, large flat areas and small odd-width crops. Check decoded RGB against WebKit
+and retain a compiler-free path. Time default and instant capture separately. Compare
+output sizes, cold starts and CPU as well as repeat latency.
+
+Keep timing runs serial. Run the browser suite on the installed package. Check the film
+route separately against decoded reference frames at the same resolution and quality.
+Record any environment that remains untested.

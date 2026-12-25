@@ -98,7 +98,7 @@ def run_flow(session, path):
 def execute(args):
     op = args.command
     if op == "doctor":
-        from .png import compress_rows
+        from .png import compress_rows, zlib_ng
 
         with Session(320, 180) as session:
             session.request("open", url="about:blank")
@@ -109,6 +109,7 @@ def execute(args):
                     "runtime": str(runtime()),
                     "webkit": "ready",
                     "png": "libdeflate" if compress_rows else "Pillow",
+                    "flat_png": bool(compress_rows and zlib_ng),
                     "ffmpeg": shutil.which("ffmpeg"),
                     "ffprobe": shutil.which("ffprobe"),
                 }

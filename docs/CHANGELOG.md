@@ -2,6 +2,10 @@
 
 ## 25-12-2026
 
+- `Session` starts its worker from the client's package root. Running in a checkout with its own `cruncher.py` can no longer mask the installed encoder.
+- `bench/encoder.py` compares CPU and PNG size on the same saved frames. `bench/report.py` draws `assets/encoder.svg` from those measurements.
+- `.github/workflows/linux.yml` builds and tests the installed package on Ubuntu 24.04 and Debian 12 so local modules cannot hide missing wheel files.
+- `png.encode` and `_pixels.pack_flat` select zlib-ng for large, flat views. `doctor` reports support, `test_changes.py` checks RGB edges, and `bench/compare.py` measures settled captures and a separate baseline installation.
 - `Browser.settled` and `page.js` follow a moving parent so a screenshot cannot keep the crop's starting position. `tests/test_browser.py` checks a 300-pixel slide.
 - `Session.changes`, `png.py`, `_pixels.c` and the MCP tools return changed pixels. `bench/changes.py` checks each reconstructed frame against a full image.
 - `media.record` pipes BGRA frames to FFmpeg. `film/render.sh` makes the 4K master and README demo without intermediate PNG files.
