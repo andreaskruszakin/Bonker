@@ -122,13 +122,41 @@ if (op === "click" || op === "fill") {
     window[pending] = original
     return JSON.stringify({x:cx,y:cy})
   }
-  if (element.readOnly || !element.matches("textarea,input:not([type]),input:is([type=text],[type=email],[type=search],[type=tel],[type=url],[type=password])"))
+  if (typeof args.value !== "string") throw new Error("Expected text for fill.")
+  const multiline = element instanceof HTMLTextAreaElement
+  const type = element.type
+  if (element.readOnly || (!multiline && !(element instanceof HTMLInputElement &&
+      ["text","email","search","tel","url","password"].includes(type))))
     throw new Error("Expected an editable text field.")
+  const value = multiline ? args.value.replace(/\r\n?/g, "\n") : args.value
+  if (!multiline && /[\r\n]/.test(value)) throw new Error("Use a textarea for multiple lines.")
+  if (element.maxLength >= 0 && value.length > element.maxLength)
+    throw new Error("Text exceeds the field's maximum length.")
+
+  // Focus and beforeinput handlers can replace a field or hand focus to a
+  // different one. Never apply the requested text to the stale element.
+  const editable = () => document.activeElement === element && current(original) &&
+    visible(element) && !disabled(element) && !element.readOnly && element.type === type &&
+    (element.maxLength < 0 || value.length <= element.maxLength)
   element.focus()
-  const prototype = element.localName==="input" ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
-  Object.getOwnPropertyDescriptor(prototype,"value").set.call(element,args.value)
-  element.dispatchEvent(new Event("input",{bubbles:true}))
+  await Promise.resolve()
+  if (!editable()) throw new Error("Field changed on focus. Inspect the page again.")
+  const edit = {bubbles:true, composed:true, inputType:"insertReplacementText", data:value}
+  const accepted = element.dispatchEvent(new InputEvent("beforeinput", {...edit, cancelable:true}))
+  await Promise.resolve()
+  if (!accepted || !editable()) throw new Error("Field rejected the edit.")
+  const prototype = multiline ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(prototype,"value").set.call(element,value)
+  const verify = () => {
+    if (!element.isConnected || element.type !== type || element.value !== value)
+      throw new Error("Field did not keep the requested text.")
+  }
+  element.dispatchEvent(new InputEvent("input",edit))
+  await Promise.resolve()
+  verify()
   element.dispatchEvent(new Event("change",{bubbles:true}))
+  await Promise.resolve()
+  verify()
   return JSON.stringify({filled:true})
 }
 if (op === "measure") {
