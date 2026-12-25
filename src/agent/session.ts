@@ -63,8 +63,12 @@ export class Session {
   private notes: string[] = []
   private outline = ''
   private shownUrl = ''
+  private shownTitle = ''
   /** The test so far, one line per step. */
   private script: string[] = []
+  /** What the saved test calls the tab in use. */
+  private who = 'page'
+  private write(...lines: string[]) { this.script.push(...lines.map((line) => (this.who === 'page' ? line : line.replace(/\bpage(?=[.)])/g, this.who)))) }
   private answer: { accept: boolean; text?: string } | undefined
   opened = false
 
@@ -79,6 +83,7 @@ export class Session {
     this.useCode = code
     this.pages = []
     this.script = []
+    this.who = 'page'
     this.notes = []
     this.outline = ''
     this.shownUrl = ''
@@ -110,7 +115,7 @@ export class Session {
   private async travel(to: string, cwd: string, flags: Flags): Promise<Reply> {
     const url = address(to, cwd)
     const response = await this.page.goto(url, { timeout: milliseconds(flags.timeout, 30_000) }).catch((error: Error) => { throw new Error(`Could not open ${url}: ${error.message.split('\n')[0]!.replace(/^page\.goto: /, '')}`) })
-    this.script.push(`await page.goto(${js(/^file:/.test(url) ? url : url)})`)
+    this.write(`await page.goto(${js(/^file:/.test(url) ? url : url)})`)
     await this.quiet()
     const status = response && response.status() >= 400 ? ` (answered ${response.status()})` : ''
     return this.report(`opened ${this.page.url()}${status}`, flags, true)
@@ -137,8 +142,9 @@ export class Session {
     const url = page.url()
     const moved = url !== this.shownUrl
     if (moved && !whole) lines.push(`now at ${url}`)
-    if (whole && title) lines.push(`title: ${title}`)
+    if (title && (whole || title !== this.shownTitle)) lines.push(`${whole ? 'title' : 'title is now'}: ${title}`)
     this.shownUrl = url
+    this.shownTitle = title
     if (!flags.quiet) {
       const before = this.outline
       const after = await this.read()
@@ -167,13 +173,13 @@ export class Session {
       if (!found || !(await found.count().catch(() => 0))) throw new Error(`${target} is not on the page any more. Run look for the current refs.`)
       return found
     }
-    if (/^([#.[]|\/\/|css=|xpath=|text=|role=|[a-z][\w-]*([#.[:]|\s*>))/.test(target)) return this.page.locator(target)
+    if (/^([#.[]|\/\/|css=|xpath=|text=|role=|[a-z][\w-]*([#.[:]|\s*>))|>>/.test(target)) return this.page.locator(target)
     const page = this.page
     const roles = kind === 'fill' ? ['textbox', 'searchbox', 'combobox', 'spinbutton', 'slider'] : ['button', 'link', 'tab', 'menuitem', 'checkbox', 'radio', 'switch', 'option', 'menuitemcheckbox', 'menuitemradio', 'textbox', 'searchbox', 'combobox', 'slider', 'spinbutton', 'treeitem', 'row', 'heading', 'img', 'dialog', 'region']
     const limit = Date.now() + milliseconds(flags.timeout, 5000)
     for (;;) {
       for (const exact of [true, false]) {
-        const ways = [...roles.map((role) => page.getByRole(role as any, { name: target, exact })), page.getByLabel(target, { exact }), page.getByPlaceholder(target, { exact }), ...(kind === 'fill' ? [] : [page.getByText(target, { exact }), page.getByTestId(target)])]
+        const ways = page.frames().flatMap((frame) => [...roles.map((role) => frame.getByRole(role as any, { name: target, exact })), frame.getByLabel(target, { exact }), frame.getByPlaceholder(target, { exact }), ...(kind === 'fill' ? [] : [frame.getByText(target, { exact }), frame.getByTestId(target)])])
         for (const way of ways) {
           const seen = way.filter({ visible: true })
           const count = await seen.count().catch(() => 0)
@@ -189,7 +195,15 @@ export class Session {
     }
   }
   private async refOf(locator: Locator) { return (await locator._ask<string | null>('refFor', () => [], { end: Date.now() + 2000, limit: 2000, left: () => 2000, over: () => false } as any)).value ?? '?' }
-  private async code(locator: Locator) { return locator.toCode({ timeout: 5000 }).catch(() => String(locator)) }
+  private async code(locator: Locator) {
+    const own = await locator.toCode({ timeout: 5000 }).catch(() => String(locator))
+    let inside = ''
+    for (let frame = locator._frame; frame.parentFrame(); frame = frame.parentFrame()!) {
+      const index = await (await frame.frameElement()).evaluate((element: any) => [...element.ownerDocument.querySelectorAll('iframe')].indexOf(element))
+      inside = `frameLocator('iframe').nth(${index}).${inside}`
+    }
+    return inside + own
+  }
 
   /** Runs one action, writes it into the test, and says what it did. */
   private async act(call: Call, say: string, kind: 'use' | 'fill' | 'any', work: (locator: Locator) => Promise<unknown>, line: (code: string) => string): Promise<Reply> {
@@ -197,12 +211,12 @@ export class Session {
     const code = await this.code(locator)
     if (call.flags.accept !== undefined || call.flags.dismiss) {
       this.answer = { accept: !call.flags.dismiss, text: typeof call.flags.accept === 'string' ? call.flags.accept : undefined }
-      this.script.push(`page.once('dialog', (dialog) => dialog.${this.answer.accept ? `accept(${this.answer.text === undefined ? '' : js(this.answer.text)})` : 'dismiss()'})`)
+      this.write(`page.once('dialog', (dialog) => dialog.${this.answer.accept ? `accept(${this.answer.text === undefined ? '' : js(this.answer.text)})` : 'dismiss()'})`)
     }
     try {
       if (!this.outline) this.outline = await this.read()
       await work(locator)
-      this.script.push(`await page.${line(code)}`)
+      this.write(`await page.${line(code)}`)
       await this.quiet()
     } finally { this.answer = undefined }
     return this.report(`${say} ${code.replace(/^getByRole\('(\w+)', \{ name: '(.*)', exact: true \}\)$/, '$1 "$2"')}`, call.flags)
@@ -219,8 +233,8 @@ export class Session {
     const page = this.page
     switch (name) {
       case 'goto': return this.travel(args[0] ?? '', cwd, flags)
-      case 'back': await page.goBack(); this.script.push('await page.goBack()'); await this.quiet(); return this.report('went back', flags, true)
-      case 'reload': await page.reload(); this.script.push('await page.reload()'); await this.quiet(); return this.report('reloaded', flags, true)
+      case 'back': await page.goBack(); this.write('await page.goBack()'); await this.quiet(); return this.report('went back', flags, true)
+      case 'reload': await page.reload(); this.write('await page.reload()'); await this.quiet(); return this.report('reloaded', flags, true)
       case 'look': {
         if (args[0]) { const locator = await this.find(args[0], flags, 'any'); return { text: list(await locator.ariaSnapshot({ mode: 'ai' }), flags.all ? Infinity : 200) } }
         return this.report(`at ${page.url()}`, flags, true)
@@ -251,7 +265,7 @@ export class Session {
         try {
           if (name === 'press') for (const key of args) await page.keyboard.press(key)
           else await page.keyboard.type(text)
-          this.script.push(...(name === 'press' ? args.map((key) => `await page.keyboard.press(${js(key)})`) : [`await page.keyboard.type(${js(text)})`]))
+          this.write(...(name === 'press' ? args.map((key) => `await page.keyboard.press(${js(key)})`) : [`await page.keyboard.type(${js(text)})`]))
           await this.quiet()
         } finally { this.answer = undefined }
         return this.report(`${name === 'press' ? 'pressed' : 'typed'} ${text}`, flags)
@@ -263,7 +277,7 @@ export class Session {
         const view = page.viewportSize()!
         await page.mouse.move(view.width / 2, view.height / 2)
         await page.mouse.wheel(0, by)
-        this.script.push(`await page.mouse.move(${view.width / 2}, ${view.height / 2})`, `await page.mouse.wheel(0, ${by})`)
+        this.write(`await page.mouse.move(${view.width / 2}, ${view.height / 2})`, `await page.mouse.wheel(0, ${by})`)
         await sleep(120)
         await this.quiet()
         return this.report(`scrolled ${args[0] ?? 'down'}, now at ${await page.evaluate(() => `${Math.round(scrollY)} of ${document.documentElement.scrollHeight - innerHeight}`)}`, flags)
@@ -272,17 +286,17 @@ export class Session {
       case 'wait': {
         if (/^\d+(ms|s)?$/.test(args[0] ?? '')) { await sleep(milliseconds(args[0], 0)); return this.report(`waited ${args[0]}`, flags) }
         await page.getByText(args.join(' ')).first().waitFor({ timeout })
-        this.script.push(`await expect(page.getByText(${js(args.join(' '))}).first()).toBeVisible()`)
+        this.write(`await expect(page.getByText(${js(args.join(' '))}).first()).toBeVisible()`)
         return this.report(`"${args.join(' ')}" is on the page`, flags)
       }
       case 'shot': return this.shot(call)
       case 'track': return this.track(call)
       case 'film': return this.film(call)
       case 'eval': { const value = await page.evaluate(args.join(' ')); return { text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'undefined' } }
-      case 'size': { if (args[0]) await page.setViewportSize(size(args[0])); const now = page.viewportSize()!; if (args[0]) this.script.push(`await page.setViewportSize({ width: ${now.width}, height: ${now.height} })`); await this.quiet(300); return args[0] ? this.report(`the window is ${now.width}x${now.height}`, flags) : { text: `${now.width}x${now.height}` } }
-      case 'dark': case 'light': await page.emulateMedia({ colorScheme: name }); this.script.push(`await page.emulateMedia({ colorScheme: '${name}' })`); await this.quiet(300); return { text: `the page now sees a ${name} system` }
+      case 'size': { if (args[0]) await page.setViewportSize(size(args[0])); const now = page.viewportSize()!; if (args[0]) this.write(`await page.setViewportSize({ width: ${now.width}, height: ${now.height} })`); await this.quiet(300); return args[0] ? this.report(`the window is ${now.width}x${now.height}`, flags) : { text: `${now.width}x${now.height}` } }
+      case 'dark': case 'light': await page.emulateMedia({ colorScheme: name }); this.write(`await page.emulateMedia({ colorScheme: '${name}' })`); await this.quiet(300); return { text: `the page now sees a ${name} system` }
       case 'tabs': return { text: (await Promise.all(this.pages.map(async (one, index) => `${one === page ? '>' : ' '} ${index + 1} ${await one.title().catch(() => '')} ${one.url()}`))).join('\n') }
-      case 'tab': { const next = this.pages[Number(args[0]) - 1]; if (!next) throw new Error(`There is no tab ${args[0]}. ${this.pages.length} open.`); this.page = next; await next.bringToFront(); await next.waitForLoadState('domcontentloaded').catch(() => {}); return this.report(`on tab ${args[0]}: ${next.url()}`, flags, true) }
+      case 'tab': { const next = this.pages[Number(args[0]) - 1]; if (!next) throw new Error(`There is no tab ${args[0]}. ${this.pages.length} open.`); this.page = next; const known = `tab${args[0]}`; if (args[0] === '1') this.who = 'page'; else { this.who = known; if (!this.script.some((line) => line.startsWith(`const ${known} `))) this.script.push(`await expect.poll(() => page.context().pages().length).toBeGreaterThan(${Number(args[0]) - 1})`, `const ${known} = page.context().pages()[${Number(args[0]) - 1}]!`) } await next.bringToFront(); await next.waitForLoadState('domcontentloaded').catch(() => {}); return this.report(`on tab ${args[0]}: ${next.url()}`, flags, true) }
       case 'login': { const path = resolve(cwd, args[0] ?? 'login.json'); await mkdir(dirname(path), { recursive: true }); await this.context.storageState({ path }); return { text: `saved cookies and storage to ${path}\nIt can sign in as you, so keep it out of git. Use it with: bonker open <url> --login ${args[0] ?? 'login.json'}` } }
       case 'save': return this.save(call)
       default: throw new Error(`There is no command called ${name}. Run bonker --help.`)
@@ -294,25 +308,30 @@ export class Session {
     const timeout = milliseconds(flags.timeout, 5000)
     const options = { timeout }
     const wrong = async (work: Promise<unknown>) => { try { await work } catch (error) { throw new Error(`${(error as Error).message}\n\n${list(await this.read(), 60)}`) } }
-    if (flags.url !== undefined) { await wrong(expect(this.page).toHaveURL(new RegExp(String(flags.url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), options)); this.script.push(`await expect(page).toHaveURL(new RegExp(${js(String(flags.url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))}))`); return { text: `yes: the address has ${flags.url}` } }
+    if (flags.url !== undefined) { await wrong(expect(this.page).toHaveURL(new RegExp(String(flags.url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), options)); this.write(`await expect(page).toHaveURL(new RegExp(${js(String(flags.url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))}))`); return { text: `yes: the address has ${flags.url}` } }
     const words = args[0] ?? ''
     if (flags.gone || flags.hidden) {
       const ref = /^(f\d+)?e\d+$/.test(words)
       const locator = ref ? await this.find(words, flags, 'any').catch(() => this.page.locator('bonker-none')) : /^[#.[]/.test(words) ? this.page.locator(words) : this.page.getByText(words, { exact: Boolean(flags.exact) })
       await wrong(expect(locator.filter({ visible: true })).toHaveCount(0, options))
-      this.script.push(`await expect(page.${ref ? await this.code(locator) : /^[#.[]/.test(words) ? `locator(${js(words)})` : `getByText(${js(words)})`}.filter({ visible: true })).toHaveCount(0)`)
+      this.write(`await expect(page.${ref ? await this.code(locator) : /^[#.[]/.test(words) ? `locator(${js(words)})` : `getByText(${js(words)})`}.filter({ visible: true })).toHaveCount(0)`)
       return { text: `yes: ${JSON.stringify(words)} is not showing` }
     }
     const asks = ['count', 'value', 'checked', 'focused', 'disabled', 'enabled'].find((name) => flags[name] !== undefined)
     if (args.length === 1 && !asks && !/^([#.[]|(f\d+)?e\d+$)/.test(words)) {
-      const locator = this.page.getByText(words, { exact: Boolean(flags.exact) }).filter({ visible: true }).first()
-      await wrong(expect(locator).toBeVisible(options))
-      this.script.push(`await expect(page.getByText(${js(words)}${flags.exact ? ', { exact: true }' : ''}).filter({ visible: true }).first()).toBeVisible()`)
+      const inFrame = (index: number) => this.page.frames()[index]!.getByText(words, { exact: Boolean(flags.exact) }).filter({ visible: true }).first()
+      let index = 0
+      // Any frame may be the one that says it. With a single frame the page itself does the waiting.
+      for (const end = Date.now() + timeout; this.page.frames().length > 1 && Date.now() < end; await sleep(50)) { const found = await Promise.all(this.page.frames().map((_, i) => inFrame(i).count().catch(() => 0))); index = Math.max(0, found.findIndex(Boolean)); if (found.some(Boolean)) break }
+      const locator = inFrame(index)
+      await wrong(expect(locator).toBeVisible(index || this.page.frames().length > 1 ? { timeout: 100 } : options))
+      const inside = (await this.code(this.page.frames()[index]!.locator('body'))).replace(/(^|\.)(?:locator|getBy)\w*\((?:'(?:[^'\\]|\\.)*'|[^)])*\)$/, '$1')
+      this.write(`await expect(page.${inside}getByText(${js(words)}${flags.exact ? ', { exact: true }' : ''}).filter({ visible: true }).first()).toBeVisible()`)
       return { text: `yes: ${JSON.stringify(words)} is on the page` }
     }
     const locator = asks === 'count' && /^[#.[a-z]/.test(words) && !/^e\d+$/.test(words) ? this.page.locator(words) : await this.find(words, flags, asks === 'value' ? 'fill' : 'any')
     const code = asks === 'count' ? `locator(${js(words)})` : await this.code(locator)
-    const add = (line: string) => this.script.push(`await expect(page.${code}).${line}`)
+    const add = (line: string) => this.write(`await expect(page.${code}).${line}`)
     if (asks === 'count') { await wrong(expect(locator).toHaveCount(Number(flags.count), options)); add(`toHaveCount(${flags.count})`); return { text: `yes: there are ${flags.count}` } }
     if (asks === 'value') { await wrong(expect(locator).toHaveValue(String(flags.value), options)); add(`toHaveValue(${js(String(flags.value))})`); return { text: `yes: it holds ${JSON.stringify(flags.value)}` } }
     if (asks === 'checked') { await wrong(expect(locator).toBeChecked(options)); add('toBeChecked()'); return { text: 'yes: it is checked' } }
@@ -346,6 +365,8 @@ export class Session {
     const fps = Number(flags.fps ?? 60)
     // The thing measured may only appear once the action runs, so a selector isn't looked up yet.
     const targets = await Promise.all(args.map((arg) => (/^([#.[]|\/\/|css=|role=|[a-z][\w-]*[#.[:])/.test(arg) ? this.page.locator(arg) : this.find(arg, flags, 'any'))))
+    // What an earlier step set moving is not part of this measurement.
+    if (flags.do) await this.page.settled({ timeout: 2000 }).catch(() => {})
     const during = typeof flags.do === 'string' ? await this.prepare(flags.do, flags, cwd) : undefined
     const motions = await this.page.track(targets, { during, duration, fps })
     if (typeof flags.json === 'string' || flags.json) { const path = resolve(cwd, typeof flags.json === 'string' ? flags.json : 'motion.json'); await writeFile(path, JSON.stringify(motions.map((motion, i) => ({ target: args[i], ...motion })), null, 1)); return { text: `${motions.map((motion, i) => describeMotion(args[i]!, motion, fps)).join('\n\n')}\n\nevery frame: ${path}` } }
