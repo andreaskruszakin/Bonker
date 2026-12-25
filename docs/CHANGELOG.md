@@ -2,7 +2,8 @@
 
 ## 25-12-2026
 
-- `page.js` and `View.move` recheck the original target and link destination after hover. `View.press` waits for a document load and `Browser.handle` drops the previous image on navigation. The new browser tests catch redirected clicks and assertions running in the previous page.
+- `View.wait_for_document` handles a delayed load notification. `View._request` releases the old script handler when navigation starts so a discarded page cannot block the next check. `tests/test_navigation.py` covers both event orders.
+- `page.js` and `View.move` recheck the original target and link destination after hover. `Browser.handle` waits for a document load and drops the previous image on navigation. The new browser tests catch redirected clicks and assertions running in the previous page.
 - `Browser.image` starts a fresh two-tick check after a late update so a quiet page can skip a redundant export. `tests/test_settled.py` checks late presentations and `bench/switches.py` compares real navigation with a shared image reference.
 - `View._copy` compares matching full frames before allocating a second Python buffer. `tests/test_buffers.py` covers the last byte, padded rows and short frames.
 - `Session` and the CLI now support `--reduced-motion`. WPE sets the preference before navigation so inline scripts and CSS agree. `test_browser.py` checks two isolated sessions.

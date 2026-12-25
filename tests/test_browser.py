@@ -127,12 +127,14 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.page.inspect()["url"], destination.as_uri())
         self.page.click('a[href="#section"]')
         self.assertEqual(self.page.inspect()["url"], destination.as_uri() + "#section")
-        with self.assertRaisesRegex(CrunchError, "load"):
-            self.page.click('a[href="missing.html"]')
-        with self.assertRaisesRegex(CrunchError, "Open a page"):
-            self.page.inspect()
-        self.page.open(destination)
-        self.page.wait("h1", "Result")
+        with Session(480, 320, 2, timeout=0.8) as page:
+            page.open(destination)
+            with self.assertRaisesRegex(CrunchError, "load"):
+                page.click('a[href="missing.html"]')
+            with self.assertRaisesRegex(CrunchError, "Open a page"):
+                page.inspect()
+            page.open(destination)
+            page.wait("h1", "Result")
 
     def test_prevented_link_keeps_the_current_document(self):
         self.html("""<a href="another.html" onclick="event.preventDefault();

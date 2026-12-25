@@ -30,6 +30,10 @@ class WebKitError(RuntimeError):
     """WebKit reported a failure: a navigation, a script, a snapshot or a crash."""
 
 
+class DocumentChanged(WebKitError):
+    """A navigation invalidated a pending WebKit call."""
+
+
 class _GError(c.Structure):
     _fields_ = [("domain", c.c_uint32), ("code", _int), ("message", _str)]
 
@@ -160,8 +164,10 @@ class View:
         self.presentations = 0
         self._crash: str | None = None
         self._load_error: str | None = None
+        self._navigation = 0
         self._load_started = self._load_cancelled = self._loaded = False
         self._requests: dict[int, Callable[[int], None]] = {}
+        self._outstanding = 0
         self._next_request = 1
         self._closed = False
         self._lib = lib = _library()
@@ -217,10 +223,14 @@ class View:
         self._lib.webkit_web_view_load_uri(self._view, url.encode())
         self._finish_load(url)
 
-    def _finish_load(self, url: str) -> None:
+    def _finish_load(self, url: str, *, require_document=False) -> None:
         def done() -> object:
             # Moving to a fragment of the current page ends without ever starting.
-            moved = not self._load_started and not self._lib.webkit_web_view_is_loading(self._view)
+            moved = (
+                not require_document
+                and not self._load_started
+                and not self._lib.webkit_web_view_is_loading(self._view)
+            )
             return self._loaded or self._load_error or moved
 
         try:
@@ -235,6 +245,11 @@ class View:
         status = self._lib.webkit_uri_response_get_status_code(response) if response else 0
         if status >= 400:
             raise WebKitError(f"could not load {url}: HTTP {status}")
+
+    def wait_for_document(self) -> None:
+        # The link's click event can finish before the UI process receives
+        # LOAD_STARTED. Absence of a pending load is not a completion signal.
+        self._finish_load("clicked page", require_document=True)
 
     def evaluate(self, body: str) -> str:
         """Run `body` as an async function in the page and return its result.
@@ -255,7 +270,7 @@ class View:
         lib.wpe_event_unref(event)
 
     def press(self, x: float, y: float) -> bool:
-        """Press and release, then finish any document load started by the click."""
+        """Press and release, reporting whether a document load has started."""
         self._begin()
         self._load_started = self._load_cancelled = self._loaded = False
         self._load_error = None
@@ -270,16 +285,15 @@ class View:
         # WebKit sends a mouse event only after the page acknowledges the one
         # before it, so one round trip per event puts us behind the release.
         for _ in range(2):
+            if self._load_started:
+                break
             try:
                 self._evaluate("return ''", b"cruncher")
             except WebKitError:
                 # A click may navigate away and take the script context with it.
                 if self._crash or not self._load_started:
                     raise
-        if self._load_started or lib.webkit_web_view_is_loading(self._view):
-            self._finish_load("clicked page")
-            return True
-        return False
+        return self._load_started
 
     def snapshot(self, write=None, *, previous: bytes | None = None) -> bytes:
         """Paint now. A synchronous writer can consume the borrowed buffer before release."""
@@ -343,7 +357,7 @@ class View:
         self._lib.g_object_unref(self._view)
         self._drain()
         # A request that has not completed still points at our callback.
-        if not self._requests:
+        if not self._outstanding:
             _open_views.discard(self)
 
     def _evaluate(self, body: str, world: bytes | None) -> str:
@@ -376,8 +390,8 @@ class View:
     ) -> T:
         """Run one asynchronous WebKit call to its end.
 
-        A call that times out stays registered, so its late reply is still
-        collected and can never be taken for the reply to a newer call.
+        Each native call owns a unique request ID. Discard handlers at the
+        deadline so a late snapshot cannot call an already closed writer.
         """
         outcome: list[T | Exception] = []
 
@@ -394,11 +408,20 @@ class View:
                 if error:
                     self._lib.g_error_free(error)
 
+        navigation = self._navigation
         request = self._next_request
         self._next_request += 1
         self._requests[request] = complete
+        self._outstanding += 1
         start(request)
-        self._wait(lambda: outcome, what)
+        try:
+            self._wait(lambda: outcome or self._navigation != navigation, what)
+        finally:
+            self._requests.pop(request, None)
+        if self._navigation != navigation:
+            # A discarded document may never resolve its asynchronous script.
+            # Ignore a late result rather than waiting on a dead JS context.
+            raise DocumentChanged(f"Document changed while {what}.")
         if isinstance(outcome[0], Exception):
             raise outcome[0]
         return outcome[0]
@@ -454,10 +477,16 @@ class View:
         return b"".join(c.string_at(start + y * stride, row) for y in range(height))
 
     def _on_ready(self, _source: int, result: int, request: int) -> None:
-        self._requests.pop(request)(result)
+        self._outstanding -= 1
+        callback = self._requests.pop(request, None)
+        if callback is not None:
+            callback(result)
+        if self._closed and not self._outstanding:
+            _open_views.discard(self)
 
     def _on_load_changed(self, _view: int, event: int, _data: None) -> None:
         if event == LOAD_STARTED:
+            self._navigation += 1
             self._load_started, self._load_cancelled, self._loaded = True, False, False
         elif event == LOAD_FINISHED and self._load_started and not self._load_cancelled:
             self._loaded = True

@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import media, png
-from .wpe import View
+from .wpe import DocumentChanged, View
 
 PAGE = Path(__file__).with_name("page.js").read_text()
 TICK = "await new Promise(r=>requestAnimationFrame(r));return 'ok'"
@@ -122,10 +122,15 @@ class Browser:
             self.view.move(**point)
             link = self.js("checkPress", **point)
             self.loaded = False
-            if self.view.press(**point):
+            navigated = self.view.press(**point)
+            if link and not navigated:
+                try:
+                    navigated = self.js("checkLink")
+                except DocumentChanged:
+                    navigated = True
+            if navigated:
+                self.view.wait_for_document()
                 self.previous = None
-            elif link:
-                self.js("checkLink")
             self.loaded = True
             return dict(clicked=True, **point)
         if op in ("fill", "wait"):

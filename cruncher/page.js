@@ -91,9 +91,7 @@ if (op === "checkLink") {
   if (!navigation) return JSON.stringify(true)
   window.removeEventListener("click", navigation.listen, true)
   delete window[pending]
-  if (location.href === navigation.url && !navigation.event?.defaultPrevented)
-    throw new Error("Link did not load its destination.")
-  return JSON.stringify(true)
+  return JSON.stringify(location.href === navigation.url && !navigation.event?.defaultPrevented)
 }
 if (op === "click" || op === "fill") {
   const ref = args.target.startsWith("@") ? window[key]?.get(args.target) : null
