@@ -1,8 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process'
 import { connect } from 'node:net'
 import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
 import { sleep } from '../api/util.ts'
+import { runCommand } from '../engine/tree.ts'
 import type { WebServer } from './config.ts'
 
 const answers = (url: string, insecure?: boolean) => new Promise<boolean>((done) => {
@@ -17,11 +17,11 @@ const listens = (port: number) => new Promise<boolean>((done) => {
 const isUp = async (server: WebServer) => (server.url ? (await answers(server.url, server.ignoreHTTPSErrors)) || (new URL(server.url).hostname === 'localhost' && await answers(server.url.replace('//localhost', '//127.0.0.1'), server.ignoreHTTPSErrors)) : server.port ? listens(server.port) : true)
 
 export class ServerPool {
-  private readonly children: ChildProcess[] = []
+  private readonly running: ReturnType<typeof runCommand>[] = []
   constructor(private readonly log: (text: string) => void) {}
   async start(servers: WebServer[]) {
     // Whatever stops the run also stops the servers it started, and only those.
-    process.once('exit', () => { for (const child of this.children) this.kill(child, 'SIGKILL') })
+    process.once('exit', () => { for (const { end } of this.running) end(true) })
     await Promise.all(servers.map((server) => this.one(server)))
   }
   private async one(server: WebServer) {
@@ -30,8 +30,9 @@ export class ServerPool {
       if (server.reuseExistingServer) return
       throw new Error(`${where} is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.`)
     }
-    const child = spawn(server.command, { shell: true, detached: true, cwd: server.cwd, env: { ...process.env, PLAYWRIGHT_TEST: '1', ...server.env } as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] })
-    this.children.push(child)
+    const started = runCommand(server.command, { cwd: server.cwd, env: { ...process.env, PLAYWRIGHT_TEST: '1', ...server.env } as NodeJS.ProcessEnv })
+    this.running.push(started)
+    const { child } = started
     let tail = ''
     let ended: number | null | undefined
     const keep = (data: Buffer, show: boolean) => { tail = (tail + data).slice(-4000); if (show) this.log(`[WebServer] ${String(data).trimEnd()}\n`) }
@@ -46,6 +47,5 @@ export class ServerPool {
       await sleep(40)
     }
   }
-  private kill(child: ChildProcess, signal: NodeJS.Signals) { if (child.exitCode !== null || child.signalCode) return; try { process.kill(-child.pid!, signal) } catch { /* it ended by itself */ } }
-  async stop() { await Promise.all(this.children.splice(0).map((child) => new Promise<void>((done) => { if (child.exitCode !== null || child.signalCode) return done(); child.once('exit', () => done()); this.kill(child, 'SIGKILL'); setTimeout(done, 2000).unref() }))) }
+  async stop() { await Promise.all(this.running.splice(0).map(({ child, end }) => new Promise<void>((done) => { if (child.exitCode !== null || child.signalCode) return done(); child.once('exit', () => done()); end(); setTimeout(done, 2000).unref() }))) }
 }

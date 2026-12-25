@@ -162,7 +162,7 @@ export async function readFile(file: string, title: string, load: (file: string)
   try { await load(file) } finally { reading.file = reading.group = undefined }
   const seen = new Map<string, number>()
   for (const test of root.tests()) {
-    const name = [title, ...test.titlePath().slice(1)].join('\x1e')
+    const name = [title.replaceAll('\\', '/'), ...test.titlePath().slice(1)].join('\x1e')
     const count = seen.get(name) ?? 0
     seen.set(name, count + 1)
     test.id = createHash('sha1').update(`${name}\x1f${count || ''}`).digest('hex').slice(0, 20)

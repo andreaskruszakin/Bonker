@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { FullConfig } from './config.ts'
 import type { TestError } from './info.ts'
@@ -24,7 +24,7 @@ const isGood = (job: Job, result: Result) => result.status === job.expectedStatu
 export const nameOf = (job: Job, config: FullConfig) => `${job.project.name ? `[${job.project.name}] › ` : ''}${relative(config.rootDir, job.test.location.file)}:${job.test.location.line}:${job.test.location.column} › ${job.test.titlePath().slice(1).join(' › ')}`
 const indent = (text: string, by = 4) => text.split('\n').map((line) => (line ? ' '.repeat(by) + line : line)).join('\n')
 const errorText = (error: TestError, folder: string) => {
-  const trace = (error.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 6).map((line) => line.replace('file://', '').replace(`${folder}/`, ''))
+  const trace = (error.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 6).map((line) => line.replace(`${pathToFileURL(folder).href}/`, '').replace('file://', '').replace(`${folder}${sep}`, ''))
   return [error.message, error.snippet, trace.join('\n')].filter(Boolean).join('\n\n')
 }
 function failureText(job: Job, config: FullConfig, folder: string): string {
@@ -140,7 +140,7 @@ const junitReporter = (options: any): Reporter => ({
 const githubReporter = (): Reporter => ({
   end(run) {
     const safe = (text: string) => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
-    for (const job of run.jobs.filter((entry) => outcome(entry) === 'unexpected')) for (const error of job.results.at(-1)!.errors) process.stdout.write(`::error file=${relative(run.folder, error.location?.file ?? job.file)},line=${error.location?.line ?? job.test.location.line},title=${safe(nameOf(job, run.config))}::${safe(errorText(error, run.folder))}\n`)
+    for (const job of run.jobs.filter((entry) => outcome(entry) === 'unexpected')) for (const error of job.results.at(-1)!.errors) process.stdout.write(`::error file=${relative(run.folder, error.location?.file ?? job.file).replaceAll(sep, '/')},line=${error.location?.line ?? job.test.location.line},title=${safe(nameOf(job, run.config))}::${safe(errorText(error, run.folder))}\n`)
   },
 })
 /** Reporters written for Playwright get the few calls almost all of them use. */

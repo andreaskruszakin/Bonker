@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
+import { endTree, endWithUs, ownTree, windows } from './tree.ts'
 
 export type Json = Record<string, any>
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; method: string; owner?: string; now?: (value: any) => void }
@@ -15,7 +16,7 @@ export class ProtocolError extends Error {
 // A browser that hangs while it starts never notices that its pipe closed, so whatever ends this
 // process has to end the browsers too, the ones that haven't answered yet included.
 const live = new Set<Pipe>()
-const endAll = () => { for (const pipe of live) pipe.kill() }
+const endAll = () => { for (const pipe of live) endTree(pipe.process, true) }
 function watchForTheEnd() {
   if (watching) return
   watching = true
@@ -45,10 +46,14 @@ export class Pipe {
   /** Settles once the process is gone. */
   readonly exited: Promise<void>
   private stderr = ''
+  private silent?: NodeJS.Timeout
 
   constructor(command: string, args: string[], env: NodeJS.ProcessEnv) {
-    // A detached child leads its own process group, so closing it takes its helpers with it.
-    this.process = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env, detached: true })
+    // Closing the browser takes its helpers with it.
+    this.process = spawn(command, args, { ...ownTree, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
+    // One that says nothing for a second may be hanging, and then it won't see its pipe close either.
+    // WebKit does that on a Mac when nobody is signed in on the screen. Windows ends it for us.
+    if (!windows) this.silent = setTimeout(() => endWithUs(this.process), 1000).unref()
     live.add(this)
     watchForTheEnd()
     this.out = this.process.stdio[3] as Writable
@@ -58,13 +63,14 @@ export class Pipe {
     input.on('error', () => {})
     this.process.stderr!.on('data', (data: Buffer) => { this.stderr = (this.stderr + data).slice(-4000) })
     this.exited = new Promise((resolve) => {
-      const end = () => { live.delete(this); this.end(); resolve() }
+      const end = () => { clearTimeout(this.silent); live.delete(this); this.end(); resolve() }
       this.process.once('exit', end)
       this.process.once('error', (error) => { this.stderr += error.message; end() })
     })
   }
 
   private read(data: Buffer) {
+    if (this.silent) { clearTimeout(this.silent); this.silent = undefined }
     let start = 0
     let end: number
     while ((end = data.indexOf(0, start)) !== -1) {
@@ -115,13 +121,8 @@ export class Pipe {
     this.onclose()
   }
 
-  /** Ends the whole process group. Browsers keep no state we need, so there is nothing to flush. */
-  kill() {
-    if (this.process.pid && this.process.exitCode === null && this.process.signalCode === null) {
-      try { process.kill(-this.process.pid, 'SIGKILL') } catch { this.process.kill('SIGKILL') }
-    }
-    return this.exited
-  }
+  /** Ends the browser and its helpers. Browsers keep no state we need, so there is nothing to flush. */
+  kill() { endTree(this.process); return this.exited }
 }
 
 /** Minimal typed-by-name event hub. Cheaper than EventEmitter for the hot protocol path. */

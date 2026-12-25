@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Pipe } from './pipe.ts'
+import { windows } from './tree.ts'
 
 export type EngineName = 'chromium' | 'webkit'
 export type LaunchOptions = {
@@ -26,6 +27,7 @@ export type LaunchOptions = {
 const cacheDir = () => {
   const set = process.env.PLAYWRIGHT_BROWSERS_PATH
   if (set && set !== '0') return set
+  if (windows) return join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData/Local'), 'ms-playwright')
   return process.platform === 'darwin' ? join(homedir(), 'Library/Caches/ms-playwright') : join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'ms-playwright')
 }
 
@@ -45,10 +47,11 @@ function newest(prefix: string, files: string[]): string | undefined {
 const systemChrome = () => [
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  ...(windows ? [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].flatMap((folder) => (folder ? [join(folder, 'Google/Chrome/Application/chrome.exe')] : [])) : []),
 ].find((path) => existsSync(path))
 
-const shell = ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/headless_shell', 'chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell', 'chrome-mac/headless_shell']
-const full = ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium']
+const shell = ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/headless_shell', 'chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell', 'chrome-mac/headless_shell', 'chrome-headless-shell-win64/chrome-headless-shell.exe', 'chrome-headless-shell-linux-arm64/chrome-headless-shell']
+const full = ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing', 'chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-win64/chrome.exe', 'chrome-linux-arm64/chrome']
 
 /** Finds a browser that is already on the machine. Bonker never downloads one by itself. */
 export function findBrowser(engine: EngineName, options: LaunchOptions = {}): string {
@@ -56,7 +59,7 @@ export function findBrowser(engine: EngineName, options: LaunchOptions = {}): st
   const fromEnv = process.env[engine === 'chromium' ? 'BONKER_CHROMIUM' : 'BONKER_WEBKIT']
   if (fromEnv) return fromEnv
   let found: string | undefined
-  if (engine === 'webkit') found = newest('webkit', ['pw_run.sh'])
+  if (engine === 'webkit') found = newest('webkit', ['pw_run.sh', 'Playwright.exe'])
   else if (options.channel?.startsWith('chrome')) found = systemChrome()
   else {
     const wantsFull = options.headless === false || options.channel === 'chromium'
@@ -94,14 +97,14 @@ export function start(engine: EngineName, options: LaunchOptions = {}) {
     if (options.proxy) args.push(`--proxy-server=${options.proxy.server}`, `--proxy-bypass-list=${['<-loopback>', options.proxy.bypass].filter(Boolean).join(';')}`)
   } else {
     env.CURL_COOKIE_JAR_PATH ??= join(scratch, 'cookiejar.db')
-    args = ['--inspector-pipe', '--no-startup-window', ...(options.headless === false ? [] : ['--headless']), ...(process.platform === 'darwin' ? [`--user-data-dir=${scratch}`] : [])]
+    args = ['--inspector-pipe', '--no-startup-window', ...(options.headless === false ? [] : ['--headless']), ...(process.platform === 'darwin' ? [`--user-data-dir=${scratch}`] : windows ? ['--disable-accelerated-compositing'] : [])]
   }
   const drop = options.ignoreDefaultArgs
   if (drop === true) args = args.filter((arg) => /pipe|user-data-dir/.test(arg))
   else if (drop) args = args.filter((arg) => !drop.includes(arg))
   args.push(...(options.args ?? []))
   const pipe = command.endsWith('.sh') ? new Pipe('/bin/bash', [command, ...args], env) : new Pipe(command, args, env)
-  const cleanup = () => { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }) } catch { /* the OS clears its temp folder */ } }
+  const cleanup = () => { try { rmSync(scratch, { recursive: true, force: true, maxRetries: windows ? 5 : 3 }) } catch { /* the OS clears its temp folder */ } }
   void pipe.exited.then(cleanup)
   return { pipe, cleanup }
 }

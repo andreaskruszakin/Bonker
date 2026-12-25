@@ -1,5 +1,6 @@
 // WebKit over the inspector protocol of Playwright's WebKit builds.
 import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
+import { macCommands } from './mac.ts'
 import { lower, preview } from './chromium.ts'
 import type {
   BrowserDriver, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
@@ -413,7 +414,7 @@ class WebKitPage implements PageDriver {
   async key({ type, key, code, keyCode, location, text, modifiers, repeat }: KeyStroke) {
     await this.proxy('Input.dispatchKeyEvent', type === 'up'
       ? { type: 'keyUp', modifiers: keyModifiers(modifiers), key, windowsVirtualKeyCode: keyCode, code, isKeypad: location === 3 }
-      : { type: 'keyDown', modifiers: keyModifiers(modifiers), windowsVirtualKeyCode: keyCode, code, key, text, unmodifiedText: text, autoRepeat: repeat, macCommands: [], isKeypad: location === 3 })
+      : { type: 'keyDown', modifiers: keyModifiers(modifiers), windowsVirtualKeyCode: keyCode, code, key, text, unmodifiedText: text, autoRepeat: repeat, macCommands: macCommands(code, modifiers).map((name) => `${name}:`), isKeypad: location === 3 })
   }
   async insertText(text: string) { await this.target.send('Page.insertText', { text }) }
 

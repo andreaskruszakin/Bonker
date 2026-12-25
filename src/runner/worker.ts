@@ -26,10 +26,11 @@ const brokenSuites = new Map<Suite, TestError>()
 
 function where(stack: string): TestError['location'] {
   for (const line of stack.split('\n')) {
-    const match = /\(?((?:file:\/\/)?\/[^()]*?):(\d+):(\d+)\)?$/.exec(line.trim())
+    const match = /\(?((?:file:\/\/)?\/[^()]*?|[A-Z]:\\[^()]*?):(\d+):(\d+)\)?$/i.exec(line.trim())
     if (!line.trim().startsWith('at ') || !match) continue
     const file = match[1]!.startsWith('file:') ? fileURLToPath(match[1]!.replace(/\?.*$/, '')) : match[1]!
-    if (file.includes('/node_modules/') || pathToFileURL(file).href.startsWith(own)) continue
+    const { href } = pathToFileURL(file)
+    if (href.includes('/node_modules/') || href.startsWith(own)) continue
     return { file, line: Number(match[2]), column: Number(match[3]) }
   }
 }

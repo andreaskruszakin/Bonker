@@ -1,5 +1,6 @@
 // Chromium over the DevTools protocol.
 import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
+import { macCommands } from './mac.ts'
 import type {
   BrowserDriver, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
   PageDriver, PageHost, Paused, Remote, RemoteArg, ShotOptions, Size,
@@ -405,7 +406,7 @@ class ChromiumPage implements PageDriver {
   async key({ type, key, code, keyCode, location, text, modifiers, repeat }: KeyStroke) {
     await this.client.send('Input.dispatchKeyEvent', type === 'up'
       ? { type: 'keyUp', modifiers, key, windowsVirtualKeyCode: keyCode, code, location }
-      : { type: text ? 'keyDown' : 'rawKeyDown', modifiers, windowsVirtualKeyCode: keyCode, code, key, text, unmodifiedText: text, autoRepeat: repeat, location, isKeypad: location === 3 })
+      : { type: text ? 'keyDown' : 'rawKeyDown', modifiers, windowsVirtualKeyCode: keyCode, code, key, text, unmodifiedText: text, autoRepeat: repeat, location, isKeypad: location === 3, commands: macCommands(code, modifiers).filter((name) => !name.startsWith('insert')) })
   }
   async insertText(text: string) { await this.client.send('Input.insertText', { text }) }
 

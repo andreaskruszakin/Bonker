@@ -36,9 +36,11 @@ export type Options = Overrides & { config?: string; files: string[]; projects: 
 export type Run = { config: FullConfig; jobs: Job[]; errors: TestError[]; startTime: number; duration: number; folder: string }
 
 type Match = FullProject['testMatch']
+/** A path the way globs and patterns are written, on Windows too. */
+const slashes = (path: string) => (sep === '/' ? path : path.replaceAll(sep, '/'))
 const matcher = (match: Match, fallback: string) => {
   const tests = (match === undefined ? [fallback] : Array.isArray(match) ? match : [match]).map((entry) => (typeof entry === 'string' ? globToRegExp(entry.startsWith('/') || entry.startsWith('**') ? entry : `**/${entry.replace(/^\.\//, '')}`) : new RegExp(entry.source, entry.flags.replace('g', ''))))
-  return (path: string) => tests.some((test) => test.test(path))
+  return (path: string) => { const plain = slashes(path); return tests.some((test) => test.test(path) || test.test(plain)) }
 }
 const standard = /\.(test|spec)\.[cm]?[jt]sx?$/
 function filesOf(project: FullProject, cache: Map<string, string[]>): string[] {
@@ -78,7 +80,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const direct = new Set(chosen)
   if (!options.noDeps) for (const project of chosen) for (const name of [...project.dependencies, ...(project.teardown ? [project.teardown] : [])]) { const other = config.projects.find((entry) => entry.name === name); if (other) chosen.add(other) }
   const filters = options.files.map((text) => { const match = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(text)!; return { path: match[1]!, line: match[2] ? Number(match[2]) : undefined } })
-  const filterFor = (file: string) => filters.filter(({ path }) => { const full = resolve(folder, path); if (file === full || file.startsWith(full + sep)) return true; try { return new RegExp(path).test(file) } catch { return file.includes(path) } })
+  const filterFor = (file: string) => filters.filter(({ path }) => { const full = resolve(folder, path); if (file === full || file.startsWith(full + sep)) return true; const plain = slashes(file); return [path, slashes(path)].some((wanted) => { try { return new RegExp(wanted).test(plain) } catch { return plain.includes(wanted) } }) })
   const last = options.lastFailed ? readLast(config) : undefined
   const cache = new Map<string, string[]>()
   const trees = new Map<string, Promise<Suite | undefined>>()
@@ -366,7 +368,7 @@ class Worker {
   private readonly exited: Promise<void>
   constructor(readonly index: number, readonly parallelIndex: number, readonly project: number) {
     this.child = fork(fileURLToPath(new URL('./worker.js', import.meta.url)), [], {
-      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
+      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
     })
     this.child.stdout!.on('data', (data) => this.onOutput('stdout', String(data)))
     this.child.stderr!.on('data', (data) => this.onOutput('stderr', String(data)))

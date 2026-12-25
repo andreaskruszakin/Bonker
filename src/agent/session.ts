@@ -23,7 +23,8 @@ export type Reply = { text: string; /** A picture that was saved, for clients th
 const list = (text: string, limit: number) => { const lines = text.split('\n'); return lines.length <= limit ? text : `${lines.slice(0, limit).join('\n')}\n… ${lines.length - limit} more lines: look <target> for one part, or look --all` }
 const js = (value: string) => `'${value.replace(/[\\']/g, '\\$&').replace(/\n/g, '\\n')}'`
 export const address = (value: string, cwd: string) => {
-  if (/^[a-z][a-z\d+.-]*:/i.test(value) && !/^[\w.-]+:\d+/.test(value)) return value
+  // One letter before the colon is a Windows drive.
+  if (/^[a-z][a-z\d+.-]+:/i.test(value) && !/^[\w.-]+:\d+/.test(value)) return value
   const file = resolve(cwd, value)
   if (existsSync(file)) return pathToFileURL(file).href
   return /^(localhost|127\.|\[|0\.0\.0\.0|[\w.-]+:\d+)/.test(value) ? `http://${value}` : `https://${value}`
