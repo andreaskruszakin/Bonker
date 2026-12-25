@@ -1,7 +1,8 @@
 // Expose the same newline protocol as "cruncher session" for this fixture.
 const pw = require('playwright-core')
 const { createInterface } = require('node:readline')
-const { writeFileSync } = require('node:fs')
+const { writeFileSync, writeSync, closeSync } = require('node:fs')
+const { createHash } = require('node:crypto')
 const { pathToFileURL } = require('node:url')
 
 async function run() {
@@ -24,7 +25,7 @@ async function run() {
     const reply = result => process.stdout.write(JSON.stringify({ result }) + '\n')
     reply({ version: browser.version() })
     for await (const line of createInterface({ input: process.stdin })) {
-      const { op, source, target, selector, text, path, checks } = JSON.parse(line)
+      const { op, source, target, selector, text, path, checks, seconds } = JSON.parse(line)
       if (op === 'open') {
         await open(source)
         reply(true)
@@ -83,7 +84,10 @@ async function run() {
           if (document.querySelector(selector).innerText !== text) throw Error('Wrong count')
         }, [selector, text])
         reply(true)
-      } else if (op === 'capture') {
+      } else if (op === 'finish' && live?.filmFd) {
+        closeSync(live.filmFd)
+        reply(true)
+      } else if (op === 'capture' || (op === 'frame' && live?.filmFd)) {
         let retries = 0
         async function snapshot() {
           if (!fast) return page.screenshot()
@@ -99,6 +103,19 @@ async function run() {
               await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
             }
           }
+        }
+        if (op === 'frame') {
+          await page.evaluate(async t => {
+            await window.render(t)
+            await document.fonts.ready
+          }, seconds)
+          const png = await snapshot()
+          if (png.readUInt32BE(16) !== width * scale || png.readUInt32BE(20) !== height * scale)
+            throw Error('Wrong frame size')
+          let offset = 0
+          while (offset < png.length) offset += writeSync(live.filmFd, png, offset, png.length - offset)
+          reply({ hash: createHash('sha256').update(png).digest('hex'), retries })
+          continue
         }
         const deadline = Date.now() + 10000
         if (live) await page.evaluate(async () => {
