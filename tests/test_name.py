@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 import bonker
 import cruncher
+from bonker.mcp import TOOLS
 from bonker.session import runtime
 
 
@@ -35,3 +37,13 @@ class BonkerTests(unittest.TestCase):
             os.environ["BONKER_WPE"] = str(Path("/no-such-bonker-runtime"))
             with self.assertRaisesRegex(bonker.BonkError, "BONKER_WPE"):
                 runtime()
+
+    def test_readme_badges_match_the_package(self):
+        root = Path(__file__).resolve().parent.parent
+        readme = (root / "README.md").read_text()
+        project = (root / "pyproject.toml").read_text()
+        minimum = re.search(r'requires-python = ">=([\d.]+)"', project)[1]
+        self.assertIn(f'version = "{bonker.__version__}"', project)
+        self.assertIn(f'alt="Version {bonker.__version__} alpha"', readme)
+        self.assertIn(f'alt="Python {minimum} or newer"', readme)
+        self.assertIn(f'alt="{len(TOOLS)} MCP tools"', readme)

@@ -1,16 +1,80 @@
-# <img src="assets/mark.svg" width="36" alt=""> Bonker
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/mark-dark.svg">
+    <img src="assets/mark.svg" width="72" alt="">
+  </picture>
+  <br>
+  Bonker
+</h1>
 
-Give your coding agent a Linux browser without starting Chrome or a desktop. Bonker reads the controls on a page, clicks through a test and saves a screenshot when the result matters.
+<p align="center">
+  <strong>A headless WebKit driver for AI agents on Linux. It clicks through your app, checks the result and saves the screenshot.</strong>
+</p>
 
-![Bonker taps through a tea bowl checkout and compares warm screenshots on Linux](assets/demo.gif)
+<p align="center">
+  <img src="https://img.shields.io/badge/version-0.1.0%20alpha-18191b?style=flat-square&labelColor=26282d" alt="Version 0.1.0 alpha">
+  <img src="https://img.shields.io/badge/Linux-x86--64-18191b?style=flat-square&labelColor=26282d" alt="Linux x86-64">
+  <img src="https://img.shields.io/badge/python-3.10%2B-18191b?style=flat-square&labelColor=26282d" alt="Python 3.10 or newer">
+  <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
+  <img src="https://img.shields.io/badge/driver-57%20KB-18191b?style=flat-square&labelColor=26282d" alt="57 KB driver, WebKit not included">
+  <img src="https://img.shields.io/badge/engine-WPE%20WebKit-18191b?style=flat-square&labelColor=26282d" alt="WPE WebKit engine">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18191b?style=flat-square&labelColor=26282d" alt="MIT license"></a>
+</p>
 
-**Linux alpha.** Use it on trusted apps and fixtures. Bonker drives [WPE WebKit](https://wpewebkit.org/) directly. Playwright supplies the engine download. Each session owns a fresh browser view and discards its storage on exit.
+<p align="center">
+  <a href="#architecture">Architecture</a> |
+  <a href="#try-a-checkout">Quick start</a> |
+  <a href="#connect-an-agent">Connect an agent</a> |
+  <a href="bench/README.md">Benchmarks</a> |
+  <a href="docs/LINUX.md">Linux guide</a>
+</p>
+
+<p align="center">
+  <img src="assets/demo.gif" alt="Bonker taps through a tea bowl checkout and compares warm screenshots on Linux">
+</p>
+
+Bonker is a browser driver. You install it as a development tool, and your agent, script or CI job uses it to open a page, click through it and prove what happened. No Chrome and no desktop needed.
+
+**Linux alpha.** Use it on trusted apps and fixtures. Bonker drives [WPE WebKit](https://wpewebkit.org/) directly. Playwright supplies the engine, a separate download of about 300 MB once unpacked. Each session owns a fresh browser view and discards its storage on exit.
 
 ## What the launch numbers mean
 
 - **6.2× faster warm screenshots, 33% smaller PNGs.** One static [1600 × 900 dashboard](bench/README.md#bonker-announcement), instant capture against standard Playwright Chromium. Against tuned Chromium the speed ratio was 3.0×. This excludes launch and motion checks.
 - **48% less CPU time, 7% less elapsed time.** On a [live documentation site](bench/README.md#live-app-comparison), default Bonker checked eight page switches and saved eight settled screenshots against tuned Chromium. CPU time excludes startup. Elapsed time includes it. These are medians of five runs on one Linux host.
 - **Where to keep Chromium.** WebKit draws some pages differently. Test Chromium-specific behaviour in Chromium. Sharing one Chromium browser across isolated contexts can use less RAM than running several Bonker workers. The [low-memory option](docs/LINUX.md#low-memory-sessions) helps state checks but can slow frequent screenshots.
+
+## Architecture
+
+The MCP server, the CLI and the Python client all use the same `Session`. Each session starts one worker process, and that worker owns one WebKit view. If a page crashes, it takes down that session and leaves your agent running.
+
+```mermaid
+flowchart LR
+  subgraph In["Your agent, script or CI"]
+    MCP["MCP server<br/>10 tools over stdio"]
+    CLI["CLI<br/>test, capture, record"]
+    PY["Python<br/>bonker.Session"]
+  end
+
+  subgraph Worker["One worker per session"]
+    CMD["Commands<br/>JSON over a private socket"]
+    DRV["WebKit driver<br/>wpe.py, no Playwright layer"]
+    CMD --> DRV
+  end
+
+  subgraph Engine["WPE WebKit, headless"]
+    PAGE["Your app<br/>real clicks, fresh storage"]
+  end
+
+  subgraph Out["What you get back"]
+    TXT["Pass or fail<br/>controls and text as JSON"]
+    PNG["PNG<br/>whole page or one area"]
+    MP4["MP4<br/>frames sent to FFmpeg"]
+  end
+
+  MCP & CLI & PY --> CMD
+  DRV --> PAGE
+  PAGE --> TXT & PNG & MP4
+```
 
 ## Try a checkout
 
@@ -66,7 +130,20 @@ For agents that mainly click and check page state, use `bonker mcp examples/chec
 
 ## Connect an agent
 
-Run `bonker mcp examples/checkout.html` as a stdio server from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
+Add Bonker to your agent's MCP settings with the full path to the installed command and the page it should test.
+
+```json
+{
+  "mcpServers": {
+    "bonker": {
+      "command": "/absolute/path/to/.venv/bin/bonker",
+      "args": ["mcp", "http://localhost:3000"]
+    }
+  }
+}
+```
+
+To try it on the sample checkout, run `bonker mcp examples/checkout.html` from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
 
 - `park` pauses presentation and keeps the page. Use it between actions.
 - `reopen` returns to the configured source in the same session, for example after a failed link. It takes no URL.
