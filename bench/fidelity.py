@@ -10,9 +10,9 @@ from fractions import Fraction
 from pathlib import Path
 from statistics import mean
 
-from cruncher.media import encoder_input
-from cruncher.session import environment
-from cruncher.wpe import View
+from bonker.media import encoder_input
+from bonker.session import environment
+from bonker.wpe import View
 
 MASTER = Path("exports/cruncher-8s.mp4")
 FPS, FRAMES = 60, 480
@@ -74,7 +74,7 @@ def scores(path):
 def visible_reference(command):
     view = View(1920, 1080, 2, 30)
     try:
-        view.open(Path("film/index.html").resolve().as_uri())
+        view.open(Path("film/reference.html").resolve().as_uri())
         with encoder_input(command, 30) as send:
             for index in range(FRAMES):
                 view.evaluate(

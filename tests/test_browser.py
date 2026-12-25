@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from cruncher import CrunchError, Session
-from cruncher.mcp import serve
+from bonker import BonkError, Session
+from bonker.mcp import serve
 
 
 class BrowserTests(unittest.TestCase):
@@ -43,7 +43,7 @@ class BrowserTests(unittest.TestCase):
         before = path.read_bytes()
         self.page.click("button")
         checks = [{"selector": "main", "text": "Paid", "exact": True}]
-        with self.assertRaisesRegex(CrunchError, "Check 1") as error:
+        with self.assertRaisesRegex(BonkError, "Check 1") as error:
             self.page.capture(path, checks=checks)
         self.assertNotIn("Paid", str(error.exception))
         self.assertEqual(path.read_bytes(), before)
@@ -69,14 +69,14 @@ class BrowserTests(unittest.TestCase):
             checks = [{"selector": "h1", "text": "Paid"}, {"selector": "p", "text": "Confirmed"}]
             for check in checks:
                 page.wait(**check)
-            with self.assertRaisesRegex(CrunchError, "Timed out"):
+            with self.assertRaisesRegex(BonkError, "Timed out"):
                 page.wait_all(checks)
             checks[1]["text"] = "Pending"
             result = page.wait_all(checks)
             self.assertTrue(result["matched"])
             self.assertEqual(len(result["bounds"]), 2)
             self.assertLess(result["bounds"][0][1], result["bounds"][1][1])
-            with self.assertRaisesRegex(CrunchError, "Check 1"):
+            with self.assertRaisesRegex(BonkError, "Check 1"):
                 page.wait_all([{"selector": "h1, p"}])
 
     def test_motion_preference_precedes_scripts_and_is_session_local(self):
@@ -103,7 +103,7 @@ class BrowserTests(unittest.TestCase):
     def test_local_module_cannot_shadow_worker(self):
         project = self.root / "sample"
         project.mkdir()
-        (project / "cruncher.py").write_text("raise ImportError('Wrong package')")
+        (project / "bonker.py").write_text("raise ImportError('Wrong package')")
         (project / "index.html").write_text("<title>Local app</title><p>Sample</p>")
         original = Path.cwd()
         try:
@@ -123,10 +123,10 @@ class BrowserTests(unittest.TestCase):
         )
         old = self.page.inspect()["controls"]
         self.page.click(old[0]["id"])
-        with self.assertRaisesRegex(CrunchError, "Stale"):
+        with self.assertRaisesRegex(BonkError, "Stale"):
             self.page.click(old[1]["id"])
         self.page.inspect()
-        with self.assertRaisesRegex(CrunchError, "Stale"):
+        with self.assertRaisesRegex(BonkError, "Stale"):
             self.page.click(old[0]["id"])
 
     def test_fields_and_real_click(self):
@@ -152,7 +152,7 @@ class BrowserTests(unittest.TestCase):
                 self.html(f"""<title>No edits</title>
                 <input id=name onfocus="{change}" oninput="document.title='changed'">
                 <input id=other oninput="document.title='different field'">""")
-                with self.assertRaisesRegex(CrunchError, "focus"):
+                with self.assertRaisesRegex(BonkError, "focus"):
                     self.page.fill("#name", "Alex")
                 self.assertEqual(self.page.inspect()["title"], "No edits")
 
@@ -167,7 +167,7 @@ class BrowserTests(unittest.TestCase):
             with self.subTest(handler=handler):
                 self.html(f"<input id=field {handler}>")
                 target = self.page.inspect()["controls"][0]["id"]
-                with self.assertRaises(CrunchError) as failure:
+                with self.assertRaises(BonkError) as failure:
                     self.page.fill(target, "private sample")
                 self.assertNotIn("private sample", str(failure.exception))
 
@@ -175,7 +175,7 @@ class BrowserTests(unittest.TestCase):
         self.html("""<title>Not written</title>
         <input onbeforeinput="queueMicrotask(()=>this.readOnly=true)"
                oninput="document.title='written'">""")
-        with self.assertRaisesRegex(CrunchError, "rejected"):
+        with self.assertRaisesRegex(BonkError, "rejected"):
             self.page.fill("input", "Alex")
         self.assertEqual(self.page.inspect()["title"], "Not written")
 
@@ -187,7 +187,7 @@ class BrowserTests(unittest.TestCase):
             document.querySelector('output').textContent = event.target.value === 'Zoë\\n王' ? 'ok' : 'bad'
           })
         }</script>""")
-        with self.assertRaises(CrunchError):
+        with self.assertRaises(BonkError):
             self.page.fill("#notes", "longer than twelve")
         self.assertEqual(self.page.inspect()["title"], "")
         self.page.fill("#notes", "Zoë\r\n王")
@@ -210,7 +210,7 @@ class BrowserTests(unittest.TestCase):
                 <button id=first onpointerenter="{change}" onclick="document.title='first'">Choose</button>
                 <button id=other hidden onclick="document.title='other'">Other</button>""")
                 control = self.page.inspect()["controls"][0]
-                with self.assertRaisesRegex(CrunchError, "hover"):
+                with self.assertRaisesRegex(BonkError, "hover"):
                     self.page.click(control["id"] if index % 2 else "#first")
                 self.assertEqual(self.page.inspect()["title"], "untouched")
 
@@ -219,7 +219,7 @@ class BrowserTests(unittest.TestCase):
         <button onclick="document.getElementById('target').href='#two'">Switch</button>""")
         link, switch = self.page.inspect()["controls"]
         self.page.click(switch["id"])
-        with self.assertRaisesRegex(CrunchError, "Stale"):
+        with self.assertRaisesRegex(BonkError, "Stale"):
             self.page.click(link["id"])
         self.assertNotIn("#two", self.page.inspect()["url"])
 
@@ -237,9 +237,9 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.page.inspect()["url"], destination.as_uri() + "#section")
         with Session(480, 320, 2, timeout=0.8) as page:
             page.open(destination)
-            with self.assertRaisesRegex(CrunchError, "load"):
+            with self.assertRaisesRegex(BonkError, "load"):
                 page.click('a[href="missing.html"]')
-            with self.assertRaisesRegex(CrunchError, "Open a page"):
+            with self.assertRaisesRegex(BonkError, "Open a page"):
                 page.inspect()
             page.open(destination)
             page.wait("h1", "Result")
@@ -255,7 +255,7 @@ class BrowserTests(unittest.TestCase):
             '<button disabled>A</button><button id="b">B</button><div style="position:fixed;inset:0"></div>'
         )
         for target in ["button", "button:disabled", "#b", "nonexistent"]:
-            with self.subTest(target=target), self.assertRaises(CrunchError):
+            with self.subTest(target=target), self.assertRaises(BonkError):
                 self.page.click(target)
 
     def test_capture_region_after_transition(self):
@@ -323,7 +323,7 @@ class BrowserTests(unittest.TestCase):
                 Session(320, 180, timeout=0.8, low_memory=low_memory) as page,
             ):
                 page.open(self.root / (self._testMethodName + ".html"))
-                with self.assertRaisesRegex(CrunchError, "kept changing"):
+                with self.assertRaisesRegex(BonkError, "kept changing"):
                     page.capture(self.root / "two-frame.png")
 
     def test_low_memory_matches_default_canvas_and_transformed_controls(self):
@@ -367,19 +367,19 @@ class BrowserTests(unittest.TestCase):
         requestAnimationFrame(frame)} frame()</script>""")
         with Session(320, 180, timeout=0.8) as page:
             page.open(self.root / (self._testMethodName + ".html"))
-            with self.assertRaisesRegex(CrunchError, "kept changing"):
+            with self.assertRaisesRegex(BonkError, "kept changing"):
                 page.capture(self.root / "unstable.png", region="#a")
 
     def test_deadline_and_failure(self):
         self.html("<h1>Wait</h1>")
         with Session(320, 180, timeout=0.6) as page:
             page.open(self.root / (self._testMethodName + ".html"))
-            with self.assertRaises(CrunchError):
+            with self.assertRaises(BonkError):
                 page.wait("#never")
             self.assertEqual(page.inspect()["controls"], [])
-            with self.assertRaises(CrunchError):
+            with self.assertRaises(BonkError):
                 page.open("http://127.0.0.1:1/")
-            with self.assertRaises(CrunchError):
+            with self.assertRaises(BonkError):
                 page.inspect()
         self.assertIsNotNone(page.process.poll())
 

@@ -38,11 +38,11 @@ jobs:
           .venv/bin/python -m pip install .
       - name: Test the installed wheel with native PNG support
         run: |
-          .venv/bin/cruncher doctor
-          .venv/bin/python -c 'from cruncher import png; assert png.compress_rows and png.zlib_ng'
+          .venv/bin/bonker doctor
+          .venv/bin/python -c 'from bonker import png; assert png.compress_rows and png.zlib_ng'
           .venv/bin/python -m unittest discover -s tests -v
           .venv/bin/python -m unittest discover -s bench -v
-          .venv/bin/cruncher test examples/checkout.html examples/checkout.json
+          .venv/bin/bonker test examples/checkout.html examples/checkout.json
       - name: Verify film transports produce the same decoded frames
         if: github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'perf/')
         run: |
@@ -61,7 +61,7 @@ jobs:
           out/original/bin/python -m pip install ./out/alpha
           npm ci --prefix bench
           bench/node_modules/.bin/playwright-core install --with-deps chromium
-          export CRUNCHER_BASELINE="$PWD/out/original/bin/cruncher"
+          export BONKER_BASELINE="$PWD/out/original/bin/cruncher"
           export PATH="$PWD/.venv/bin:$PATH"
           python bench/layout.py
           PYTHONPATH="$PWD/bench" python bench/stills.py

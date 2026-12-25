@@ -82,7 +82,7 @@ def trial(exe, root, case, source):
 
 if __name__ == "__main__":
     source = Path(sys.argv[1]).resolve()
-    builds = {"baseline": os.environ["CRUNCHER_BASELINE"], "current": "cruncher"}
+    builds = {"baseline": os.environ["BONKER_BASELINE"], "current": "bonker"}
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         fixtures(source, root)

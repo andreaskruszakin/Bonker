@@ -1,9 +1,9 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 #include <stdint.h>
-#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(CRUNCHER_SCALAR)
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__)) && !defined(BONKER_SCALAR)
 #include <tmmintrin.h>
-#define CRUNCHER_SSSE3 1
+#define BONKER_SSSE3 1
 #endif
 
 // Only the stable libdeflate.so.0 ABI is needed. The extension is optional.
@@ -21,7 +21,7 @@ static void pack_rgb(uint8_t *dst, const uint8_t *src, int width) {
     }
 }
 
-#ifdef CRUNCHER_SSSE3
+#ifdef BONKER_SSSE3
 // One shuffle drops alpha and reorders four BGRA pixels. The next write
 // replaces the four spare bytes. Leave at least two pixels for the scalar
 // tail so even the final store stays inside this row.
@@ -72,7 +72,7 @@ static PyObject *pack_flat(PyObject *self, PyObject *args) {
     if (!raw) return NULL;
     uint8_t *dst = (uint8_t *)PyBytes_AS_STRING(raw);
     void (*pack)(uint8_t *, const uint8_t *, int) = pack_rgb;
-#ifdef CRUNCHER_SSSE3
+#ifdef BONKER_SSSE3
     if (__builtin_cpu_supports("ssse3")) pack = pack_rgb_ssse3;
 #endif
     Py_BEGIN_ALLOW_THREADS

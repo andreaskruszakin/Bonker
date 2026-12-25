@@ -12,8 +12,8 @@ from pathlib import Path
 
 from compare import usage
 
-from cruncher import png
-from cruncher.session import environment
+from bonker import png
+from bonker.session import environment
 
 SCALE = int(os.getenv("FILM_SCALE", "1"))
 WIDTH, HEIGHT = 1920 * SCALE, 1080 * SCALE
@@ -83,8 +83,8 @@ def pipe_frames(view, output, kind, progress):
 
 
 def run(kind, output):
-    from cruncher.media import record
-    from cruncher.wpe import View
+    from bonker.media import record
+    from bonker.wpe import View
 
     view = View(1920, 1080, SCALE, 10)
 
@@ -93,7 +93,7 @@ def run(kind, output):
             print("sample", flush=True)
 
     try:
-        view.open(Path("film/index.html").resolve().as_uri())
+        view.open(Path("film/reference.html").resolve().as_uri())
         if kind == "socket":
             view.evaluate("window.render.canRunHidden = false; return 'ok'")
         if kind == "hidden" and view.evaluate("return window.render.canRunHidden") != "true":

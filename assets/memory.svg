@@ -3,7 +3,7 @@
 <g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">
 <text x="22" y="38" font-size="20" font-weight="600">Eight switches with three state checks each</text>
 <text x="185" y="78" font-weight="600">Ready + actions (-13%)</text>
-<text x="22" y="114">Cruncher</text>
+<text x="22" y="114">Bonker</text>
 <rect x="185" y="102" width="80.7" height="12" rx="3" fill="#b9bdc6"/>
 <text x="408" y="114" text-anchor="end">612 ms</text>
 <text x="22" y="153">Low memory</text>
@@ -42,7 +42,7 @@
 <text x="892" y="270" text-anchor="end">599 MiB</text>
 <text x="22" y="318" font-size="20" font-weight="600">Same checks plus a settled 2560 × 1440 PNG after every switch</text>
 <text x="185" y="358" font-weight="600">Ready + actions (+35%)</text>
-<text x="22" y="394">Cruncher</text>
+<text x="22" y="394">Bonker</text>
 <rect x="185" y="382" width="68.9" height="12" rx="3" fill="#b9bdc6"/>
 <text x="408" y="394" text-anchor="end">3,137 ms</text>
 <text x="22" y="433">Low memory</text>
@@ -79,5 +79,5 @@
 <text x="892" y="511" text-anchor="end">450 MiB</text>
 <rect x="669" y="538" width="130.0" height="12" rx="3" fill="#b9bdc6"/>
 <text x="892" y="550" text-anchor="end">626 MiB</text>
-<text x="22" y="590">Percentages compare low memory to default Cruncher. Shorter bars are better.</text>
+<text x="22" y="590">Percentages compare low memory to default Bonker. Shorter bars are better.</text>
 </g></svg>

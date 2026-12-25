@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from cruncher.wpe import LOAD_FINISHED, LOAD_STARTED, DocumentChanged, View
+from bonker.wpe import LOAD_FINISHED, LOAD_STARTED, DocumentChanged, View
 
 
 class NavigationTests(unittest.TestCase):

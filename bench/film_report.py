@@ -6,8 +6,8 @@ from statistics import median
 
 NAMES = {"png": "PNG pipe", "raw": "Raw pipe", "socket": "Unix stream", "hidden": "Hidden view"}
 DRIVERS = {
-    "hidden": "Cruncher, hidden",
-    "socket": "Cruncher, visible",
+    "hidden": "Bonker, hidden",
+    "socket": "Bonker, visible",
     "chromium-fast": "Tuned Chromium",
     "chromium": "Chromium",
     "webkit": "Playwright WebKit",
@@ -30,9 +30,9 @@ def browser_chart():
         if not all(0.95 <= quality[key]["minimum"] <= 1 for key in ("rgb", "yuv420p")):
             raise ValueError("A frame failed the similarity threshold")
     if runs["hidden"]["decoded_sha256"] != runs["socket"]["decoded_sha256"]:
-        raise ValueError("Cruncher presentation changed the decoded movie")
+        raise ValueError("Bonker presentation changed the decoded movie")
     parts = [
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 545" role="img" aria-label="4K film via Cruncher and Playwright">',
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 545" role="img" aria-label="4K film via Bonker and Playwright">',
         '<rect width="880" height="545" fill="#fafafa" rx="18"/>',
         '<g font-family="Inter,system-ui,sans-serif" font-size="16" fill="#222">',
         '<text x="24" y="40" font-size="22" font-weight="600">Eight seconds of 4K film at 60 fps</text>',

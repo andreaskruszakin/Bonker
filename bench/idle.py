@@ -32,7 +32,7 @@ def cpu_sample(pid):
 
 
 def trial(executable, folder, *, settled=False):
-    scene = Path("film/index.html").resolve()
+    scene = Path("film/reference.html").resolve()
     command = [executable, "session", scene, "--width", "1920", "--height", "1080", "--scale", "2"]
     proc = subprocess.Popen(
         command, cwd=folder, text=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE
@@ -113,7 +113,7 @@ if __name__ == "__main__":
         "--settled", action="store_true", help="check the default verified capture path"
     )
     args = parser.parse_args()
-    builds = {"current": "cruncher", "baseline": os.environ["CRUNCHER_BASELINE"]}
+    builds = {"current": "bonker", "baseline": os.environ["BONKER_BASELINE"]}
     with tempfile.TemporaryDirectory() as directory:
         reference = None
         for index in range(ROUNDS):

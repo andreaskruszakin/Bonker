@@ -1,35 +1,37 @@
-# <img src="assets/mark.svg" width="36" alt=""> Cruncher
+# <img src="assets/mark.svg" width="36" alt=""> Bonker
 
-Give your coding agent a Linux browser without starting Chrome or a desktop. Cruncher reads the controls on a page, clicks through a test and saves a screenshot when the result matters.
+Give your coding agent a Linux browser without starting Chrome or a desktop. Bonker reads the controls on a page, clicks through a test and saves a screenshot when the result matters.
 
-![A tea bowl checkout in ten clicks, ending with one picture of the receipt](assets/demo.gif)
+![Bonker taps through a tea bowl checkout and compares warm screenshots on Linux](assets/demo.gif)
 
-**Linux alpha.** Use it on trusted apps and fixtures. Cruncher drives [WPE WebKit](https://wpewebkit.org/) directly. Playwright supplies the engine download. Each session owns a fresh browser view and discards its storage on exit.
+**Linux alpha.** Use it on trusted apps and fixtures. Bonker drives [WPE WebKit](https://wpewebkit.org/) directly. Playwright supplies the engine download. Each session owns a fresh browser view and discards its storage on exit.
 
 ## Try a checkout
 
-Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ and Node 20+. Install Git LFS before cloning if you want the [4K master](exports/cruncher-8s.mp4).
+Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ and Node 20+. Install Git LFS before cloning if you want the [Bonker announcement](exports/bonker-9s.mp4).
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install .
 npx -y playwright@1.66.1 install webkit
-cruncher doctor
-cruncher inspect examples/checkout.html
-cruncher test examples/checkout.html examples/checkout.json
+bonker doctor
+bonker inspect examples/checkout.html
+bonker test examples/checkout.html examples/checkout.json
 ```
+
+Upgrading from Cruncher? Install `bonker-linux` from this checkout in a fresh virtual environment. Existing `cruncher` commands and `from cruncher import Session, CrunchError` still work. Use `bonker`, `from bonker import Session, BonkError` and `BONKER_WPE` for new jobs. The old runtime variable `CRUNCHER_WPE` still works when the new one is unset.
 
 The [checkout flow](examples/checkout.json) fills in Alex's name, clicks Place order and checks that "Paid by Alex" and "$12" appear together as the receipt settles. A failed check leaves the previous `out/receipt.png` intact. The demo rejects synthetic clicks. `fill` sends synthetic `beforeinput`, `input` and `change` events. It checks the focused field before writing and reports an error if a handler rejects or rewrites the text. It does not undo edits. Check the expected app response separately for delayed validation.
 
-On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `CRUNCHER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
+On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `BONKER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
 
-`doctor` reports `libdeflate` or the Pillow fallback. With `flat_png` enabled, Cruncher uses zlib-ng for screenshots with repeated colours. At two million pixels or more, it packs up to 256 KiB of rows at a time. Small patches, crops and detailed images keep the original encoder. Both paths preserve every RGB pixel.
+`doctor` reports `libdeflate` or the Pillow fallback. With `flat_png` enabled, Bonker uses zlib-ng for screenshots with repeated colours. At two million pixels or more, it packs up to 256 KiB of rows at a time. Small patches, crops and detailed images keep the original encoder. Both paths preserve every RGB pixel.
 
 ## Decide what the agent needs to see
 
 ```python
-from cruncher import Session
+from bonker import Session
 
 with Session(800, 450, scale=2) as page:
     page.open("examples/counter.html")
@@ -40,25 +42,25 @@ with Session(800, 450, scale=2) as page:
     page.capture("out/ten.png", checks=[{"selector": "#value", "text": "10", "exact": True}])
 ```
 
-`inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. An ID expires on the next inspection. Cruncher rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
+`inspect` returns labels, IDs and CSS coordinates for up to 500 controls in the main document. An ID expires on the next inspection. Bonker rejects replaced controls, ambiguous selectors and covered centres. Use `wait` for a visible selector and optional substring that prove the action worked. A quiet page can still be waiting for data.
 
-Use `wait_all` when several facts must hold together. A heading can change while the agent waits for the receipt. Cruncher checks all 1 to 32 conditions in the same page sample and returns their CSS bounds in order. Each selector must match exactly one element and that element must be visible. `exact` compares the whole rendered text, so `1` cannot pass for `10`. The page can still change after the check.
+Use `wait_all` when several facts must hold together. A heading can change while the agent waits for the receipt. Bonker checks all 1 to 32 conditions in the same page sample and returns their CSS bounds in order. Each selector must match exactly one element and that element must be visible. `exact` compares the whole rendered text, so `1` cannot pass for `10`. The page can still change after the check.
 
-When the screenshot is the evidence, pass the same `checks` list to `capture` in Python, a JSON flow or MCP. Cruncher waits for those conditions, checks again after motion, on each sampled tick and immediately after the final export. A failed recheck returns an error without an image. Checks cover the page even when the PNG shows a crop. They sample the page at those points, so brief changes between samples can escape detection. Omit `instant` when using checks.
+When the screenshot is the evidence, pass the same `checks` list to `capture` in Python, a JSON flow or MCP. Bonker waits for those conditions, checks again after motion, on each sampled tick and immediately after the final export. A failed recheck returns an error without an image. Checks cover the page even when the PNG shows a crop. They sample the page at those points, so brief changes between samples can escape detection. Omit `instant` when using checks.
 
-After moving the pointer, Cruncher checks the original control again before pressing. If a hover replaces the button or changes its destination, inspect again. A click waits for a document load that WebKit starts during that action. App-managed navigation and delayed work still need a `wait` for the expected result. A failed document load requires a new `open`.
+After moving the pointer, Bonker checks the original control again before pressing. If a hover replaces the button or changes its destination, inspect again. A click waits for a document load that WebKit starts during that action. App-managed navigation and delayed work still need a `wait` for the expected result. A failed document load requires a new `open`.
 
 For a reduced-motion check, add `--reduced-motion` to a browser command or use `Session(reduced_motion=True)`. WebKit sets the preference before the first script runs. CSS and `matchMedia` both see it. The page decides which effects to stop. Leave the flag off to check normal motion.
 
-For agents that mainly click and check page state, use `cruncher mcp examples/checkout.html --low-memory` or `Session(low_memory=True)`. Browser commands accept the same flag. It lets WebKit allocate display layers on demand at the requested resolution. Keep the default for frequent screenshots. Low-memory mode checks an extra frame on quiet pages, so a settled capture can take longer. [Compare both workloads](docs/LINUX.md#low-memory-sessions).
+For agents that mainly click and check page state, use `bonker mcp examples/checkout.html --low-memory` or `Session(low_memory=True)`. Browser commands accept the same flag. It lets WebKit allocate display layers on demand at the requested resolution. Keep the default for frequent screenshots. Low-memory mode checks an extra frame on quiet pages, so a settled capture can take longer. [Compare both workloads](docs/LINUX.md#low-memory-sessions).
 
 - **One picture.** `capture` waits for fonts, visible images and finite animations. It compares export pixels over two animation ticks and returns the image it checked. `--region` checks the visible part of one element. Use `--instant` only for a static viewport whose state you have checked.
 - **Every step.** Call `page.changes()` after each action. The first response carries a full base64 PNG. Paste each later PNG at the top left of `bounds` in device pixels. Advance `frame` even when there is no image. If `base` differs from your last frame, call `page.changes(reset=True)`. A change spanning the screen can cost as much as a full PNG.
-- **Two versions.** `cruncher compare before.png after.png -o pair.png --check` saves a side-by-side pair and reports the count and bounds of changed pixels. Exit codes are 0 for equal, 1 for different with `--check`, and 2 for errors.
+- **Two versions.** `bonker compare before.png after.png -o pair.png --check` saves a side-by-side pair and reports the count and bounds of changed pixels. Exit codes are 0 for equal, 1 for different with `--check`, and 2 for errors.
 
 ## Connect an agent
 
-Run `cruncher mcp examples/checkout.html` as a stdio server from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
+Run `bonker mcp examples/checkout.html` as a stdio server from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
 
 - `park` pauses presentation and keeps the page. Use it between actions.
 - `reopen` returns to the configured source in the same session, for example after a failed link. It takes no URL.
@@ -67,7 +69,7 @@ Run `cruncher mcp examples/checkout.html` as a stdio server from the repository 
 For a shell runner, `session` accepts one JSON action per line and returns one reply per line, starting with the loaded page. A failed action returns an error. `test` stops on the first failure.
 
 ```sh
-cruncher session examples/counter.html <<'JSON'
+bonker session examples/counter.html <<'JSON'
 {"op":"inspect"}
 {"op":"click","target":"#next"}
 {"op":"wait","selector":"#value","text":"1"}
@@ -79,27 +81,29 @@ Only run trusted flows. Pages can follow links, run scripts and reach services a
 
 ## Render a film
 
-Install FFmpeg with libx264. Give the page a `window.render(seconds)` function that sets the whole scene and resolves when its assets are ready. Cruncher steps the page at `index / fps` and sends raw BGRA frames to FFmpeg. Ordinary CSS timers and video playback still use wall time. Output is silent H.264 High, 4:2:0, CRF 14 by default.
+Install FFmpeg with libx264. Give the page a `window.render(seconds)` function that sets the whole scene and resolves when its assets are ready. Bonker steps the page at `index / fps` and sends raw BGRA frames to FFmpeg. Ordinary CSS timers and video playback still use wall time. Output is silent H.264 High, 4:2:0, CRF 14 by default.
 
-Frames travel through a local Unix socket. No server or network port opens. `--timeout` limits each write and the final wait for FFmpeg separately. If the encoder stalls or exits early, Cruncher discards the temporary file and keeps the previous recording.
+Frames travel through a local Unix socket. No server or network port opens. `--timeout` limits each write and the final wait for FFmpeg separately. If the encoder stalls or exits early, Bonker discards the temporary file and keeps the previous recording.
 
-If your scene draws solely from the supplied time, set `window.render.canRunHidden = true` after defining `render`. Cruncher can then skip painting a live preview alongside the export. Leave this off for scenes that depend on `requestAnimationFrame`, page visibility or playing media. Compare decoded frames before enabling it for a new scene.
+If your scene draws solely from the supplied time, set `window.render.canRunHidden = true` after defining `render`. Bonker can then skip painting a live preview alongside the export. Leave this off for scenes that depend on `requestAnimationFrame`, page visibility or playing media. Compare decoded frames before enabling it for a new scene.
 
 ```sh
-cruncher record examples/counter.html --width 1920 --height 1080 --frames 120 --fps 60 -o out/counter.mp4
+bonker record examples/counter.html --width 1920 --height 1080 --frames 120 --fps 60 -o out/counter.mp4
 ```
 
-The [launch film](film/index.html) uses this same API. Install Inter and run `bash film/render.sh` to rebuild the 4K master and GIF. [Compare all four recording paths at 60 fps](bench/README.md#production-film).
+The [Bonker launch film](film/index.html) uses this API. Install Inter and run `bash film/render.sh` to rebuild the nine-second 4K master and GIF. The [original eight-second scene](film/reference.html) and its [master](exports/cruncher-8s.mp4) remain the fixed inputs for the [recording comparisons](bench/README.md#production-film).
 
 ## What gets faster?
 
 Start with the [real app comparison](docs/LINUX.md) if you're choosing a runner. It includes startup, checked interactions and the cost of waiting for two matching screenshots. For a Chromium-specific regression, keep a Chromium test.
 
+On the [1600 × 900 dashboard](bench/README.md#bonker-announcement), Bonker captured a warm PNG in 16.4 ms against 101.3 ms in Playwright Chromium and 50.0 ms in tuned Chromium. The PNG was 33% smaller than standard Chromium's. This measures instant capture on a static page. The default settled capture took 66.7 ms in Bonker.
+
 On a ten-click counter, sending changed rectangles cut PNG data by 75%. We reconstructed 100 images and checked every pixel against a second run. In a separate 48-frame film test, skipping PNG compression and decompression cut render time by 39%. Both paths produced identical decoded video frames.
 
 ![Linux medians for dashboard capture, ten clicks, patch sizes and film rendering. Shorter bars are better.](assets/benchmarks.svg)
 
-The [settled capture study](bench/README.md#settled-capture-results) above measured ten trusted clicks and one instant screenshot at 36 ms in Cruncher and 51 ms in tuned Chromium. The original run was a tie. Daniel White's experimental Scene renderer was faster and lighter on the static dashboard. These earlier runs predate hover rechecks. The [pixel packing comparison](bench/README.md#compare-two-installations) includes those checks and the results for both CPU paths.
+The [settled capture study](bench/README.md#settled-capture-results) above measured ten trusted clicks and one instant screenshot at 36 ms in Bonker and 51 ms in tuned Chromium. The original run was a tie. Daniel White's experimental Scene renderer was faster and lighter on the static dashboard. These earlier runs predate hover rechecks. The [pixel packing comparison](bench/README.md#compare-two-installations) includes those checks and the results for both CPU paths.
 
 ## Development
 
@@ -111,4 +115,4 @@ python -m unittest discover -s bench -v
 
 [Behaviour spec](openspec/specs/linux-capture/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
 
-Inspired by Daniel White's [Native Kit](https://github.com/danielwh2/native-kit). The [dashboard](bench/dashboard.html) and [layout fixtures](bench/layout_cases.json) retain [his license](bench/LICENSE.dashboard). Run the [110-box comparison](bench/README.md#layout-accuracy) to check geometry against Chromium and WebKit. Cruncher ships neither a browser nor FFmpeg.
+Inspired by Daniel White's [Native Kit](https://github.com/danielwh2/native-kit). The [dashboard](bench/dashboard.html) and [layout fixtures](bench/layout_cases.json) retain [his license](bench/LICENSE.dashboard). Run the [110-box comparison](bench/README.md#layout-accuracy) to check geometry against Chromium and WebKit. Bonker ships neither a browser nor FFmpeg.

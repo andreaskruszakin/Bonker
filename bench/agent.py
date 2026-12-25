@@ -112,10 +112,10 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--compare-checks", action="store_true")
     args = parser.parse_args()
-    builds = {"current": "cruncher"}
+    builds = {"current": "bonker"}
     if args.compare_checks:
-        builds = {"separate": "cruncher", "together": "cruncher"}
-    elif baseline := os.environ.get("CRUNCHER_BASELINE"):
+        builds = {"separate": "bonker", "together": "bonker"}
+    elif baseline := os.environ.get("BONKER_BASELINE"):
         builds["baseline"] = baseline
     for index in range(args.rounds):
         for label in builds if index % 2 else reversed(builds):

@@ -4,7 +4,7 @@ import json
 import sys
 from contextlib import ExitStack
 
-from . import CrunchError, Session, __version__
+from . import BonkError, Session, __version__
 from .session import MAX_CHECKS, validate_checks
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -182,7 +182,7 @@ def _serve(invoke):
                 reply["result"] = {
                     "protocolVersion": version if version in VERSIONS else VERSIONS[0],
                     "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "cruncher", "version": __version__},
+                    "serverInfo": {"name": "bonker", "version": __version__},
                 }
                 initialized = True
             elif method == "ping":
@@ -197,7 +197,7 @@ def _serve(invoke):
                     raise ValueError("Unknown tool")
                 try:
                     reply["result"] = {"content": invoke(name, params.get("arguments", {}))}
-                except (CrunchError, OSError) as exc:
+                except (BonkError, OSError) as exc:
                     reply["result"] = {
                         "isError": True,
                         "content": [{"type": "text", "text": str(exc)}],

@@ -327,7 +327,7 @@ class View:
             if self._load_started:
                 break
             try:
-                self._evaluate("return ''", b"cruncher")
+                self._evaluate("return ''", b"bonker")
             except WebKitError:
                 # A click may navigate away and take the script context with it.
                 if self._crash or not self._load_started:

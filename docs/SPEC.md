@@ -1,4 +1,4 @@
-# Cruncher on Linux
+# Bonker on Linux
 
 ## Proposal
 
@@ -36,4 +36,4 @@ The [benchmark notes](../bench/README.md) distinguish browser checks, still imag
 
 - POC complete: drive checkout, reject stale controls, verify moving crops, reconstruct patches and decode ordered film frames.
 - Verified on both Linux distributions: installed-wheel operation, navigation between documents, hover changes, MCP recovery, patch reconstruction and stalled encoders.
-- Before adopting Cruncher in another app, run the [navigation loop](../bench/README.md#verify-a-real-navigation-loop) with that app's postconditions and check its screenshots against the browser its users run.
+- Before adopting Bonker in another app, run the [navigation loop](../bench/README.md#verify-a-real-navigation-loop) with that app's postconditions and check its screenshots against the browser its users run.

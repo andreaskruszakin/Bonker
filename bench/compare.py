@@ -14,12 +14,12 @@ from PIL import Image
 
 DASHBOARD = "bench/dashboard.html"
 COUNTER = "examples/counter.html"
-ENGINES = ["cruncher", "chromium", "chromium-fast", "webkit"]
+ENGINES = ["bonker", "chromium", "chromium-fast", "webkit"]
 
 
 if os.environ.get("DORMER_SCENE"):
     ENGINES.append("scene")
-if os.environ.get("CRUNCHER_BASELINE"):
+if os.environ.get("BONKER_BASELINE"):
     ENGINES.append("baseline")
 
 
@@ -71,9 +71,9 @@ def digest(path):
 
 
 def trial(engine, index, root):
-    native = engine in ("cruncher", "baseline")
+    native = engine in ("bonker", "baseline")
     if native:
-        exe = os.environ["CRUNCHER_BASELINE"] if engine == "baseline" else "cruncher"
+        exe = os.environ["BONKER_BASELINE"] if engine == "baseline" else "bonker"
         command = [
             exe,
             "session",
@@ -198,7 +198,7 @@ def summarize(rows):
     """Check the paired builds before comparing their costs on a shared runner."""
     if "baseline" in ENGINES:
         for metric in ("dashboard_sha256", "counter_sha256"):
-            hashes = {r[metric] for r in rows if r["engine"] in ("baseline", "cruncher")}
+            hashes = {r[metric] for r in rows if r["engine"] in ("baseline", "bonker")}
             if len(hashes) != 1:
                 raise ValueError(f"Baseline and candidate disagree on {metric}")
     for engine in ENGINES:

@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cruncher-linux"
+name = "bonker-linux"
 version = "0.1.0"
 description = "Inspect, test and film trusted web apps on headless Linux with WPE WebKit."
 requires-python = ">=3.10"
@@ -17,13 +17,15 @@ dependencies = [
 classifiers = ["Operating System :: POSIX :: Linux", "Development Status :: 3 - Alpha"]
 
 [project.scripts]
-cruncher = "cruncher.cli:main"
+bonker = "bonker.cli:main"
+cruncher = "bonker.cli:main"
 
 [project.urls]
 Source = "https://github.com/andreaskruszakin/cruncher"
 
 [tool.setuptools]
-packages = ["cruncher"]
+packages = ["bonker"]
+py-modules = ["cruncher"]
 
 [tool.setuptools.package-data]
-cruncher = ["*.js"]
+bonker = ["*.js"]

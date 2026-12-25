@@ -1,12 +1,12 @@
 import unittest
 from unittest.mock import patch
 
-from cruncher.worker import Browser
+from bonker.worker import Browser
 
 
 class SettledTests(unittest.TestCase):
     def setUp(self):
-        driver = patch("cruncher.worker.View")
+        driver = patch("bonker.worker.View")
         self.view = driver.start().return_value
         self.addCleanup(driver.stop)
         self.browser = Browser(1, 1, 1, 1)

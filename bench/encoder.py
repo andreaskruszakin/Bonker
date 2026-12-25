@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from cruncher import png
+from bonker import png
 
 
 def whole_frame(pixels, width, height):

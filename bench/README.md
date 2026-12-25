@@ -15,6 +15,23 @@ python bench/changes.py 10 > out/patches.jsonl
 python bench/film.py 5 > out/film.jsonl
 ```
 
+## Bonker announcement
+
+The [announcement run](launch.jsonl) used the installed Bonker 0.1.0 Linux wheel. Each driver ran first three times across 12 rounds. After the initial capture, each process made eight fresh instant PNGs of the same static dashboard. We took the median within each process, then the median of those 12 times. `python bench/launch.py` checks the 384 samples and regenerates the numbers in the [announcement](../film/index.html). To rerun locally, use `env -u BONKER_BASELINE -u DORMER_SCENE python bench/compare.py 12 > out/launch.jsonl`.
+
+| Driver | Warm PNG | PNG bytes |
+| --- | ---: | ---: |
+| Bonker | 16.4 ms | 213,011 |
+| Tuned Chromium | 50.0 ms | 680,926 |
+| Playwright WebKit | 74.2 ms | 233,997 |
+| Playwright Chromium | 101.3 ms | 315,699 |
+
+The 6.2× speed ratio and 33% PNG reduction use unrounded medians against **standard Playwright Chromium**. Against tuned Chromium, the speed ratio is 3.0×. These figures exclude startup and waiting for motion. Every repeat matched its own driver's initial pixels. Different engines draw different pixels. See [screenshot fidelity](#screenshot-fidelity) before using one to validate another.
+
+The nine-second announcement uses the original checkout as an illustration. The measured page is `bench/dashboard.html`. The [film benchmark](#production-film) still uses `film/reference.html`, the unmodified eight-second animation. Historical logs retain the engine key `cruncher`.
+
+## Add the Linux Scene reference
+
 `compare.py` runs four browser configurations by default. The [Scene adapter](scene.py) targets [Daniel White's Dormer revision](https://github.com/danielwh2/native-kit/tree/9f6e52d673bb3bee769047de2f847af66205a40d). Its `scene-ffi` manifest builds a static library by default. With a Rust toolchain and that revision checked out, request a shared library from its root:
 
 ```sh
@@ -22,16 +39,16 @@ cargo rustc --release --manifest-path engine/Cargo.toml -p scene-ffi --lib --cra
 export DORMER_SCENE="$PWD/engine/target/release/libdormer_scene.so"
 ```
 
-Return to Cruncher's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` draws the charts from the checked-in measurements under `bench/`.
+Return to Bonker's root in the same shell and rerun `compare.py` to include Scene. `python bench/report.py` draws the charts from the checked-in measurements under `bench/`.
 
 ## Peak RAM when comparing screenshots
 
-`cruncher compare` works on files. It never starts WebKit. The two decoded inputs still take memory, as does the optional side-by-side image. Comparing strips bounds the extra space for converting channels, finding differences and counting changed pixels.
+`bonker compare` works on files. It never starts WebKit. The two decoded inputs still take memory, as does the optional side-by-side image. Comparing strips bounds the extra space for converting channels, finding differences and counting changed pixels.
 
-Use GNU time at `/usr/bin/time`, put the new CLI on `PATH`, and set `CRUNCHER_BASELINE` to the absolute path of the earlier installed `cruncher`. The [recorded comparison](diff.jsonl) used `807919a` as the baseline and Pillow 13.0.0 for both builds.
+Use GNU time at `/usr/bin/time`, put the new CLI on `PATH`, and set `BONKER_BASELINE` to the absolute path of the earlier installed `bonker`. The [recorded comparison](diff.jsonl) used `807919a` as the baseline and Pillow 13.0.0 for both builds.
 
 ```sh
-cruncher capture film/index.html --width 1920 --height 1080 --scale 2 -o out/source.png
+bonker capture film/reference.html --width 1920 --height 1080 --scale 2 -o out/source.png
 python bench/diff.py out/source.png > out/diff.jsonl
 ```
 
@@ -50,7 +67,7 @@ All 48 processes returned the expected exit code, count and bounds. The twelve 7
 
 ## Agent startup and release
 
-Run `python bench/agent.py --rounds 12`. Set `CRUNCHER_BASELINE` to the absolute path of the older executable for paired runs. The driver starts a new MCP process each time, initializes it, lists tools, inspects the counter and clicks ten times. It checks the expected count after every click. When the server offers `release`, the driver releases the view, pings the connection and checks that no worker remains.
+Run `python bench/agent.py --rounds 12`. Set `BONKER_BASELINE` to the absolute path of the older executable for paired runs. The driver starts a new MCP process each time, initializes it, lists tools, inspects the counter and clicks ten times. It checks the expected count after every click. When the server offers `release`, the driver releases the view, pings the connection and checks that no worker remains.
 
 Across [12 pairs](agent.jsonl) on the devbox, tool discovery fell from 74 to 25 ms and from 42.9 to 7.5 MiB of proportional memory. The first inspection still needs WebKit. Launch through all ten checked actions took 206 ms against 207 ms, with about 241 MiB in use while active. `release` returned the open connection to 7.5 MiB. The earlier build was `260d0fd`. CPU and PSS sampling time is excluded from elapsed results.
 
@@ -66,7 +83,7 @@ In the [first 12 pairs](joint-agent.jsonl), joint checks took 44.2 ms against 41
 
 ## Memory while a 4K page stays open
 
-With the earlier executable in `CRUNCHER_BASELINE`, run `python bench/idle.py`. The [initial run](idle.jsonl) used six alternating pairs of fresh sessions on the first frame of the launch film. Each session wrote an initial instant PNG, six timed repeats and one after `park`. All 96 decoded images matched the same RGB reference at 3840 × 2160.
+With the earlier executable in `BONKER_BASELINE`, run `python bench/idle.py`. The [initial run](idle.jsonl) used six alternating pairs of fresh sessions on the first frame of the launch film. Each session wrote an initial instant PNG, six timed repeats and one after `park`. All 96 decoded images matched the same RGB reference at 3840 × 2160.
 
 Direct encoding lowered median active process-tree PSS from 478.5 to 447.0 MiB. It avoids a second full BGRA allocation by finishing PNG encoding before WebKit releases the buffer.
 
@@ -80,7 +97,7 @@ In the [longer run](idle-precise.jsonl), all 480 images matched. Per capture, el
 
 ### Settled full-screen captures
 
-Run `python bench/idle.py --settled` with the previous executable in `CRUNCHER_BASELINE`. This time each request waits for two matching exports. The worker holds a reference to WebKit's immutable pixels through comparison and encoding. Padded rows, cropped captures and patch baselines still use owned copies. Every new screenshot samples WebKit again.
+Run `python bench/idle.py --settled` with the previous executable in `BONKER_BASELINE`. This time each request waits for two matching exports. The worker holds a reference to WebKit's immutable pixels through comparison and encoding. Padded rows, cropped captures and patch baselines still use owned copies. Every new screenshot samples WebKit again.
 
 Across [ten pairs](settled-memory.jsonl) against `9061b72`, all 480 PNGs decoded to the same pixels. Memory fell in every pair, from 479.9 to 448.4 MiB in the median. Repeat time fell from 230.5 to 220.5 ms. CPU time fell from 198.4 to 196.3 ms. Median resume time differed by less than half a millisecond and varied in both directions.
 
@@ -92,7 +109,7 @@ A 3840 × 2160 screenshot used to need 23.7 MiB just for its uncompressed RGB ro
 
 Run `python bench/encoder.py --stream out/source.png` on the still from the comparison test above. The [isolated runs](stream-encoder.jsonl) used that frame and four copies resized with Pillow. Each size ran 20 alternating pairs. All 200 PNGs decoded to the original RGB pixels. Both encoders produced identical files at each size. At 4K the encoder used 14.9 ms of CPU against 18.2 ms. Below two million pixels, both runs pack the image in one pass.
 
-For the [browser run](stream-memory.jsonl), set `CRUNCHER_BASELINE` to the installed CLI at `ade0d0b` and run `python bench/idle.py --settled`. Worker peak is the encoder process's highest resident memory through the timed captures. Active memory is proportional memory across the entire session at the end of the batch. These measures overlap. Do not add them.
+For the [browser run](stream-memory.jsonl), set `BONKER_BASELINE` to the installed CLI at `ade0d0b` and run `python bench/idle.py --settled`. Worker peak is the encoder process's highest resident memory through the timed captures. Active memory is proportional memory across the entire session at the end of the batch. These measures overlap. Do not add them.
 
 Both memory measures fell in all ten pairs. The active session median fell from 446.6 to 423.2 MiB. All 480 files shared one PNG hash and one decoded RGB hash, including the images after resuming. The median repeat took 243 ms against 240 ms. Six pairs finished sooner and four took longer. CPU split evenly between faster and slower runs. The isolated encoder result did not translate to a clear end-to-end speed win.
 
@@ -104,37 +121,37 @@ The [live navigation run](stream-live.jsonl) used the same two builds with `benc
 
 Run `python bench/layout.py` after the browser setup above. Set `DORMER_SCENE` to include Scene. The [14 CSS cases](layout_cases.json) come from [Daniel White's layout benchmark](https://github.com/danielwh2/native-kit/blob/9f6e52d673bb3bee769047de2f847af66205a40d/bench/layout.py) under [his MIT license](LICENSE.dashboard). The dashboard is case 15. The script uses local fixture data and needs no upstream Python or network access.
 
-At 800 × 450 CSS pixels and 2× scale, it measures x, y, width and height for 110 elements, including a sticky header after scrolling 110 CSS pixels. Cruncher uses `Session.wait` bounds. Scene uses `scene_query`. The independent references are `getBoundingClientRect()` in Playwright Chromium and WebKit. Missing IDs, incomplete sets or a Cruncher difference above one CSS pixel fail the check. The same run tests a trusted click through a `pointer-events:none` layer and rejects two covered buttons.
+At 800 × 450 CSS pixels and 2× scale, it measures x, y, width and height for 110 elements, including a sticky header after scrolling 110 CSS pixels. Bonker uses `Session.wait` bounds. Scene uses `scene_query`. The independent references are `getBoundingClientRect()` in Playwright Chromium and WebKit. Missing IDs, incomplete sets or a Bonker difference above one CSS pixel fail the check. The same run tests a trusted click through a `pointer-events:none` layer and rejects two covered buttons.
 
-In the [Linux results](layout.jsonl), Cruncher matched both references exactly for all 110 boxes. Scene matched 50 exactly. All 60 fractional differences came from one grid, the dashboard. Its largest error was 0.796875 CSS pixels. **Both engines passed the upstream tolerance.** These numbers measure layout geometry. They say nothing about glyph rasterization, paint quality or arbitrary websites.
+In the [Linux results](layout.jsonl), Bonker matched both references exactly for all 110 boxes. Scene matched 50 exactly. All 60 fractional differences came from one grid, the dashboard. Its largest error was 0.796875 CSS pixels. **Both engines passed the upstream tolerance.** These numbers measure layout geometry. They say nothing about glyph rasterization, paint quality or arbitrary websites.
 
 ## Screenshot fidelity
 
-`python bench/stills.py` checks the initial dashboard, counter and checkout at 1600 × 900. It decodes the PNGs to RGB and reports the count and bounds of differing pixels, mean absolute channel error and structural similarity. Each Cruncher image must reach 0.995 similarity against Playwright WebKit. The script also reports differences against Chromium. It includes the experimental Scene renderer and refreshes the illustration when `DORMER_SCENE` is set.
+`python bench/stills.py` checks the initial dashboard, counter and checkout at 1600 × 900. It decodes the PNGs to RGB and reports the count and bounds of differing pixels, mean absolute channel error and structural similarity. Each Bonker image must reach 0.995 similarity against Playwright WebKit. The script also reports differences against Chromium. It includes the experimental Scene renderer and refreshes the illustration when `DORMER_SCENE` is set.
 
-From left to right: Playwright WebKit, Cruncher and Linux Scene at revision `9f6e52d`. The comparison uses the original pixels. Only this preview is scaled.
+From left to right: Playwright WebKit, Bonker and Linux Scene at revision `9f6e52d`. The comparison uses the original pixels. Only this preview is scaled.
 
-![WebKit and Cruncher centre the checkout with a name field. Scene puts it at the top and leaves out the field.](../assets/checkout-comparison.png)
+![WebKit and Bonker centre the checkout with a name field. Scene puts it at the top and leaves out the field.](../assets/checkout-comparison.png)
 
-On the [devbox run](stills.jsonl), Cruncher matched all 1,440,000 pixels on both checkout and counter against WebKit. The dashboard differed in four pixels at the top left. Scene matched the layout tolerance on all 15 geometry fixtures, but the checkout shows why a rectangle check alone misses rendering differences.
+On the [devbox run](stills.jsonl), Bonker matched all 1,440,000 pixels on both checkout and counter against WebKit. The dashboard differed in four pixels at the top left. Scene matched the layout tolerance on all 15 geometry fixtures, but the checkout shows why a rectangle check alone misses rendering differences.
 
-Chromium draws the dashboard differently. Its tuned and default captures matched exactly, while Cruncher's dashboard scored 0.908 against Chromium and 0.999994 against WebKit. Use Chromium to verify Chromium-specific output. These three fixtures do not establish fidelity for an arbitrary site.
+Chromium draws the dashboard differently. Its tuned and default captures matched exactly, while Bonker's dashboard scored 0.908 against Chromium and 0.999994 against WebKit. Use Chromium to verify Chromium-specific output. These three fixtures do not establish fidelity for an arbitrary site.
 
 ## Compare two installations
 
-Set `CRUNCHER_BASELINE` to the absolute path of the earlier `cruncher` executable. `compare.py` rotates it through the same measurements as the current executable on `PATH`. Both start from a temporary directory so each worker imports its own package. For each installation the driver checks four extra settled screenshots against the first instant capture. It compares the dashboard and the full ordered sequence of ten counter images across the two builds.
+Set `BONKER_BASELINE` to the absolute path of the earlier `bonker` executable. `compare.py` rotates it through the same measurements as the current executable on `PATH`. Both start from a temporary directory so each worker imports its own package. For each installation the driver checks four extra settled screenshots against the first instant capture. It compares the dashboard and the full ordered sequence of ten counter images across the two builds.
 
 On `perf/` and `test/` pull requests and manual runs, the Ubuntu job checks geometry against both browsers and runs five rounds against the original Linux alpha, Playwright Chromium, tuned Chromium and Playwright WebKit. Download `linux-capture-measurements` for the JSON lines. `settled_cpu_ms` is average process-tree CPU per settled capture. `settled_pss_mib` is memory after the fourth capture. Raw timings stay in the log. Only incorrect output fails the comparison because CI runner speeds vary.
 
 The adaptive encoder samples neighbouring pixels before picking a compression strategy. If at least two thirds of the sampled pairs match on a large full frame, it sends RGB rows without a predictor to zlib-ng. It keeps the original PNG Up predictor and libdeflate for small crops and detailed frames. The sample never determines whether two screenshots match. Both encoders still read every pixel.
 
-On x86-64 with SSSE3, Cruncher packs four BGRA pixels at a time. The remaining pixels use the portable loop. It never reuses a previous PNG. To compare both paths, build the same source in a fresh environment with the vector code disabled. Keep the normal build first on your `PATH`.
+On x86-64 with SSSE3, Bonker packs four BGRA pixels at a time. The remaining pixels use the portable loop. It never reuses a previous PNG. To compare both paths, build the same source in a fresh environment with the vector code disabled. Keep the normal build first on your `PATH`.
 
 ```sh
 python3 -m venv out/scalar
-git archive --prefix=cruncher/ --format=tar.gz --output=out/packing-source.tar.gz HEAD
-CFLAGS=-DCRUNCHER_SCALAR out/scalar/bin/python -m pip install --no-cache-dir out/packing-source.tar.gz
-CRUNCHER_BASELINE="$PWD/out/scalar/bin/cruncher" python bench/compare.py 6 > out/packing.jsonl
+git archive --prefix=bonker/ --format=tar.gz --output=out/packing-source.tar.gz HEAD
+CFLAGS=-DBONKER_SCALAR out/scalar/bin/python -m pip install --no-cache-dir out/packing-source.tar.gz
+BONKER_BASELINE="$PWD/out/scalar/bin/bonker" python bench/compare.py 6 > out/packing.jsonl
 ```
 
 The archive keeps old native build objects out of the reference wheel. `tests/test_changes.py` checks row boundaries at eight consecutive widths against Pillow, including the last four-pixel group. The [paired measurements](packing.jsonl) use the optional Scene library as well. Both builds include the hover and navigation checks.
@@ -144,7 +161,7 @@ In six rounds the ten-click, ten-image job took 108 ms against 116 ms with scala
 | Engine | Warm instant PNG | First PNG memory | Ten clicks, ten PNGs | Ten clicks, one PNG |
 | --- | ---: | ---: | ---: | ---: |
 | Dormer Scene | 13.8 ms | 27.7 MiB | Synthetic input only | Synthetic input only |
-| Cruncher | 16.5 ms | 241.5 MiB | 108 ms | 31 ms |
+| Bonker | 16.5 ms | 241.5 MiB | 108 ms | 31 ms |
 | Forced scalar build | 17.5 ms | 241.4 MiB | 116 ms | 32 ms |
 | Tuned Chromium | 67.1 ms | 257.8 MiB | 261 ms | 61 ms |
 | Playwright WebKit | 68.6 ms | 329.9 MiB | 498 ms | 75 ms |
@@ -160,7 +177,7 @@ In six rotating rounds on a busy host, the warm dashboard median fell from 42.6 
 
 ## Verify a real navigation loop
 
-Run `python bench/switches.py out/site.json --rounds 6` on a trusted app with two or more repeatable steps. Use the same `CRUNCHER_BASELINE` variable to alternate two builds. Put the private configuration in `out/`. For example, a site with Overview and Activity links might use:
+Run `python bench/switches.py out/site.json --rounds 6` on a trusted app with two or more repeatable steps. Use the same `BONKER_BASELINE` variable to alternate two builds. Put the private configuration in `out/`. For example, a site with Overview and Activity links might use:
 
 ```json
 {
@@ -176,28 +193,28 @@ Run `python bench/switches.py out/site.json --rounds 6` on a trusted app with tw
 
 The timer includes inspection, a trusted click, all waits and the settled file write. Each step has one image reference across all rounds and both builds. The script checks every pixel after timing and removes the temporary captures. It reports CPU and PNG bytes per run and proportional memory after the last switch. Use `"reduced_motion": true` to check that preference in both builds. If a known clock changes, `ignore` accepts a device-pixel rectangle `[left, top, right, bottom]` for the comparison only. `changed_bounds` still reports the original differences.
 
-Add `--browsers` for an HTTP or HTTPS app with visible, uniquely named navigation links. The script rotates Cruncher, tuned Chromium, WebKit and standard Chromium through the same steps. It also includes `CRUNCHER_BASELINE` when set. Each browser gets a separate reference for each step because they can paint the same elements differently. Both Cruncher builds still share one reference. The browser drivers compare successive PNG bytes after waiting for fonts and finite animations. Cruncher checks its exported pixels before encoding. Compare the `ready_ms`, `state_ms` and `switch_ms` fields separately: startup, time to the expected UI state, and time through the saved PNG.
+Add `--browsers` for an HTTP or HTTPS app with visible, uniquely named navigation links. The script rotates Bonker, tuned Chromium, WebKit and standard Chromium through the same steps. It also includes `BONKER_BASELINE` when set. Each browser gets a separate reference for each step because they can paint the same elements differently. Both Bonker builds still share one reference. The browser drivers compare successive PNG bytes after waiting for fonts and finite animations. Bonker checks its exported pixels before encoding. Compare the `ready_ms`, `state_ms` and `switch_ms` fields separately: startup, time to the expected UI state, and time through the saved PNG.
 
 Only use the loop on a read-only test flow. Each step runs repeatedly, and the reference adapter is intended for stable control lists. `python bench/switches.py out/site.json --browsers --rounds 4` gives each of the four drivers one turn in each position when no extra baseline is set. See the [real app results](../docs/LINUX.md).
 
-Add `--together` to check the heading, page content and selected link in one page sample per attempt. Cruncher uses `wait_all`. Each Playwright driver evaluates the same conditions in one `waitForFunction` call. Every selector must match exactly one visible element. Without the flag, the drivers run separate waits to reproduce the earlier measurements.
+Add `--together` to check the heading, page content and selected link in one page sample per attempt. Bonker uses `wait_all`. Each Playwright driver evaluates the same conditions in one `waitForFunction` call. Every selector must match exactly one visible element. Without the flag, the drivers run separate waits to reproduce the earlier measurements.
 
 In one private app we alternated two documentation pages at 2560 × 1440, with normal motion. A 14 × 14 theme indicator changes colour twice a second. It was the only rectangle excluded from the cross-run comparison. Each capture still had to settle across the whole screen. All remaining pixels matched. Across six paired runs, 48 switches per build, the pooled median barely changed, from 349 to 347 ms. The 95th percentile fell from 509 to 421 ms. The script uses inclusive percentiles. This effect depends on when a late change lands during the capture.
 
 ### Compare session memory
 
-Use the same trusted page configuration as above. Both commands rotate five drivers through the same eight actions. The first checks state without writing images. The second also captures every result and checks all pixels outside the configured moving indicator. One reference per step covers both Cruncher modes.
+Use the same trusted page configuration as above. Both commands rotate five drivers through the same eight actions. The first checks state without writing images. The second also captures every result and checks all pixels outside the configured moving indicator. One reference per step covers both Bonker modes.
 
 ```sh
-env -u CRUNCHER_BASELINE python bench/switches.py out/site.json --browsers --compare-memory --together --state-only --rounds 10 > out/memory-state.jsonl
-env -u CRUNCHER_BASELINE python bench/switches.py out/site.json --browsers --compare-memory --together --rounds 5 > out/memory-verified.jsonl
+env -u BONKER_BASELINE python bench/switches.py out/site.json --browsers --compare-memory --together --state-only --rounds 10 > out/memory-state.jsonl
+env -u BONKER_BASELINE python bench/switches.py out/site.json --browsers --compare-memory --together --rounds 5 > out/memory-verified.jsonl
 ```
 
 The [session comparison](../docs/LINUX.md#low-memory-sessions) uses the same installed wheel for both modes. Compare elapsed time within a workload. The state-only run can start the next action while the previous transition is still playing.
 
 ### Memory while checking one element
 
-Run `python bench/switches.py out/site.json --together --region h2 --rounds 8` with a previous `CRUNCHER_BASELINE` and a heading on both pages. The [recorded run](region-live.jsonl) used the two documentation pages above. Both builds captured the same 1872 × 71 heading after checking the content, heading and active link. Region comparisons ignore no pixels, including when the full-screen test has a mask. All 128 crops matched the corresponding reference and each eight-image set contained 50,252 PNG bytes.
+Run `python bench/switches.py out/site.json --together --region h2 --rounds 8` with a previous `BONKER_BASELINE` and a heading on both pages. The [recorded run](region-live.jsonl) used the two documentation pages above. Both builds captured the same 1872 × 71 heading after checking the content, heading and active link. Region comparisons ignore no pixels, including when the full-screen test has a mask. All 128 crops matched the corresponding reference and each eight-image set contained 50,252 PNG bytes.
 
 ![Worker peak, active session memory, time and CPU for heading captures](../assets/region-live.svg)
 
@@ -205,12 +222,12 @@ The worker used to copy a full 2560 × 1440 export to check that heading. Keepin
 
 ## Settled capture results
 
-The [settled capture run](runtime.jsonl) rotated six configurations through six rounds. The dashboard and ten counter images matched the original alpha at every pixel. For a quiet page Cruncher compares two actual exports across two animation ticks. WebKit's display buffer can draw edges differently, so its presentation count only determines whether we also need an intermediate export.
+The [settled capture run](runtime.jsonl) rotated six configurations through six rounds. The dashboard and ten counter images matched the original alpha at every pixel. For a quiet page Bonker compares two actual exports across two animation ticks. WebKit's display buffer can draw edges differently, so its presentation count only determines whether we also need an intermediate export.
 
 | Engine | Cold PNG | Warm instant PNG | Memory after first PNG | Ten clicks and one instant PNG |
 | --- | ---: | ---: | ---: | ---: |
 | Dormer Scene | 201 ms | 14.6 ms | 27.8 MiB | Synthetic input only |
-| Cruncher | 221 ms | 17.4 ms | 225.9 MiB | 35.8 ms |
+| Bonker | 221 ms | 17.4 ms | 225.9 MiB | 35.8 ms |
 | Original alpha | 229 ms | 26.1 ms | 232.2 MiB | 47.4 ms |
 | Tuned Chromium | 373 ms | 45.7 ms | 256.6 MiB | 51.4 ms |
 | Playwright WebKit | 495 ms | 69.5 ms | 318.9 MiB | 77.9 ms |
@@ -225,12 +242,12 @@ The [raw trials](results.jsonl) rotate engine order over ten rounds. Cold time s
 | Engine | Cold PNG | Warm PNG | CPU per warm PNG | Memory after first PNG |
 | --- | ---: | ---: | ---: | ---: |
 | Dormer Scene | 256 ms | 21.6 ms | 20 ms | 27.8 MiB |
-| Cruncher | 324 ms | 33.6 ms | 31 ms | 225.6 MiB |
+| Bonker | 324 ms | 33.6 ms | 31 ms | 225.6 MiB |
 | Tuned Chromium | 553 ms | 55.0 ms | 87 ms | 200.8 MiB |
 | Playwright WebKit | 748 ms | 93.6 ms | 96 ms | 317.1 MiB |
 | Playwright Chromium | 607 ms | 121.0 ms | 128 ms | 202.6 MiB |
 
-Cruncher uses `instant` here. This skips the default readiness checks. On a separate ten-pair spot check returning base64 rather than writing files, the same static dashboard took 28 ms instant and 88 ms settled. All twenty PNGs matched. Use settled capture for changing pages. A late timer can still change pixels after the check.
+Bonker uses `instant` here. This skips the default readiness checks. On a separate ten-pair spot check returning base64 rather than writing files, the same static dashboard took 28 ms instant and 88 ms settled. All twenty PNGs matched. Use settled capture for changing pages. A late timer can still change pixels after the check.
 
 The [tuned Chromium driver](driver.cjs) disables vsync and frame limiting and sets `optimizeForSpeed` on CDP screenshot requests. It retries transient capture failures up to three times inside the timer. Scene uses a manual clock. CPU is sampled from Linux process-tree ticks. Memory sums proportional set size across the client and children at one point, not peak memory.
 
@@ -238,7 +255,7 @@ The [counter](../examples/counter.html) increments only on a trusted click. Each
 
 | Engine | Ten PNGs | Final PNG only | CPU, final only |
 | --- | ---: | ---: | ---: |
-| Cruncher | 314 ms | 80.4 ms | 120 ms |
+| Bonker | 314 ms | 80.4 ms | 120 ms |
 | Tuned Chromium | 315 ms | 79.8 ms | 170 ms |
 | Playwright WebKit | 661 ms | 152.9 ms | 195 ms |
 | Playwright Chromium | 678 ms | 112.7 ms | 120 ms |
@@ -292,24 +309,24 @@ FILM_SCALE=2 FILM_FPS=60 FILM_FRAMES=480 python bench/browser_film.py > out/brow
 
 Every path loads the same local scene at 1920 × 1080 CSS pixels and 2× scale. The timer starts after page load, before starting FFmpeg, and ends on encoder exit. Each frame awaits `window.render(index / 60)` and the fonts. The encoder uses H.264 High, CRF 14, four threads, veryfast, BT.709 and 4:2:0. The highest memory sample covers the worker and its children at the first frame, every sixteenth frame and the last frame. It can miss shorter spikes.
 
-The two Cruncher paths send raw BGRA frames. Both must reproduce the Git LFS master byte for byte. Only a scene that opts in can pause presentation. The Playwright drivers send PNGs straight from Node into the encoder pipe. Chromium and WebKit use `page.screenshot()`. Tuned Chromium uses the same fast DevTools capture and flags as the dashboard test. The timed Playwright paths also hash each PNG and acknowledge each frame over a local pipe.
+The two Bonker paths send raw BGRA frames. Both must reproduce the Git LFS master byte for byte. Only a scene that opts in can pause presentation. The Playwright drivers send PNGs straight from Node into the encoder pipe. Chromium and WebKit use `page.screenshot()`. Tuned Chromium uses the same fast DevTools capture and flags as the dashboard test. The timed Playwright paths also hash each PNG and acknowledge each frame over a local pipe.
 
-After timing, FFprobe checks the movie and all 480 timestamps. FFmpeg decodes every frame. Both Chromium runs use fresh browser renders as references. Each PNG must match the hash from the timed run at that position. Cruncher uses the visible source check below. Every RGB and YUV score must reach 0.95. Each score measures compression against that browser's own rendering. Different browsers can draw different text and still score well.
+After timing, FFprobe checks the movie and all 480 timestamps. FFmpeg decodes every frame. Both Chromium runs use fresh browser renders as references. Each PNG must match the hash from the timed run at that position. Bonker uses the visible source check below. Every RGB and YUV score must reach 0.95. Each score measures compression against that browser's own rendering. Different browsers can draw different text and still score well.
 
 The first Playwright WebKit replay failed the PNG hash check. We discarded that score and reran WebKit with `FILM_PATHS=webkit`. FFmpeg copied its original PNG packets to temporary files while encoding. The scorer checks each packet against the driver's hash before using it. The WebKit timing includes that extra write. An independent replay tests reproducibility separately. `replay_differences` maps zero-based frame numbers to changed RGBA bounds, or `null` if only the file bytes differed.
 
 ![Measured render time, process CPU, memory samples and movie size for five paths](../assets/browser-film.svg)
 
-For this scene, hidden Cruncher used 33% less time, 47% less CPU and 17% less sampled memory than tuned Chromium. With the preview visible, those differences shrank to 16%, 7% and 11%. These are individual runs on a shared host, in the order shown. We measured the driver, PNG or raw transport and encoder together.
+For this scene, hidden Bonker used 33% less time, 47% less CPU and 17% less sampled memory than tuned Chromium. With the preview visible, those differences shrank to 16%, 7% and 11%. These are individual runs on a shared host, in the order shown. We measured the driver, PNG or raw transport and encoder together.
 
 | Renderer | Lowest RGB SSIM | Mean RGB SSIM | Lowest YUV SSIM | Bytes |
 | --- | ---: | ---: | ---: | ---: |
-| Cruncher, both modes | 0.997358 | 0.998756 | 0.999388 | 2,902,886 |
+| Bonker, both modes | 0.997358 | 0.998756 | 0.999388 | 2,902,886 |
 | Tuned Chromium | 0.997288 | 0.998782 | 0.999142 | 2,977,467 |
 | Chromium | 0.997287 | 0.998784 | 0.999142 | 2,977,316 |
 | Playwright WebKit | 0.997358 | 0.998756 | 0.999388 | 2,902,886 |
 
-The second WebKit replay matched every source PNG. The first mismatch remains unexplained. Playwright WebKit and both Cruncher paths produced the same decoded frame sequence. Chromium produced different pixels, with a slightly higher mean RGB score against its own source. All five passed all 480 timestamps and both quality thresholds.
+The second WebKit replay matched every source PNG. The first mismatch remains unexplained. Playwright WebKit and both Bonker paths produced the same decoded frame sequence. Chromium produced different pixels, with a slightly higher mean RGB score against its own source. All five passed all 480 timestamps and both quality thresholds.
 
 There are 470 distinct decoded pictures in the WebKit movies. All ten repeats fall within the logo hold at zero-based frames 421 through 433. We compared the original WebKit pixels at each repeat with the first source image in its group. At most 1,382 of 8,294,400 pixels differed, by up to 12 channel levels. H.264 compressed those small changes away. Keep the original PNGs for exact visual comparisons.
 

@@ -13,7 +13,7 @@ def draw():
     browsers, patches, clips = rows("runtime"), rows("patches"), rows("film")
     engines = {
         "scene": "Dormer Scene",
-        "cruncher": "Cruncher",
+        "cruncher": "Bonker",
         "chromium-fast": "Tuned Chromium",
         "webkit": "Playwright WebKit",
         "chromium": "Playwright Chromium",
@@ -33,7 +33,7 @@ def draw():
         parts.append(f'<text x="28" y="{y}" font-weight="600" font-size="21">{title}</text>')
         for label, value in values:
             y += 36
-            color = "#1859de" if label.startswith("Cruncher") else "#b9bdc6"
+            color = "#1859de" if label.startswith("Bonker") else "#b9bdc6"
             parts.append(f'<text x="28" y="{y}">{label}</text>')
             parts.append(
                 f'<rect x="250" y="{y - 13}" width="{value / peak * 385:.2f}" '
@@ -74,7 +74,7 @@ def draw():
         group(
             y,
             f"{title} ({after / before - 1:+.0%})",
-            [("Original alpha", before), ("Cruncher", after)],
+            [("Original alpha", before), ("Bonker", after)],
             "ms",
         )
     group(
@@ -82,7 +82,7 @@ def draw():
         "PNG data for ten counter images",
         [
             (label, median(r[k]["png_bytes"] for r in patches) / 1000)
-            for k, label in [("full", "Full frames"), ("patch", "Cruncher patches")]
+            for k, label in [("full", "Full frames"), ("patch", "Bonker patches")]
         ],
         "kB",
     )
@@ -91,7 +91,7 @@ def draw():
         "48 frames to FFmpeg at 1920 × 1080",
         [
             (label, median(r["elapsed_ms"] for r in clips if r["path"] == k))
-            for k, label in [("png", "PNG pipe"), ("raw", "Cruncher raw pipe")]
+            for k, label in [("png", "PNG pipe"), ("raw", "Bonker raw pipe")]
         ],
         "ms",
     )
@@ -315,7 +315,7 @@ def live_chart(*, together=False):
         else "128 page switches with a verified 2560 × 1440 PNG"
     )
     names = {
-        "current": "Cruncher",
+        "current": "Bonker",
         "chromium-fast": "Tuned Chromium",
         "chromium": "Chromium",
         "webkit": "WebKit",
@@ -348,7 +348,7 @@ def live_chart(*, together=False):
         parts.append(f'<text x="{x}" y="{y}" font-size="18" font-weight="600">{title}</text>')
         for label, value in zip(names.values(), values, strict=True):
             y += 32
-            color = "#1859de" if label == "Cruncher" else "#b9bdc6"
+            color = "#1859de" if label == "Bonker" else "#b9bdc6"
             display = f"{value / factor:.2f}" if factor > 1 else f"{value:.0f}"
             parts.append(f'<text x="{x}" y="{y}">{label}</text>')
             parts.append(
@@ -363,7 +363,7 @@ def live_chart(*, together=False):
 
 def memory_chart():
     names = {
-        "current": "Cruncher",
+        "current": "Bonker",
         "low-memory": "Low memory",
         "chromium": "Chromium",
         "chromium-fast": "Tuned Chromium",
@@ -422,7 +422,7 @@ def memory_chart():
                     f'<text x="{x + 223}" y="{y}" text-anchor="end">{value:,.0f} {unit}</text>'
                 )
     parts.append(
-        '<text x="22" y="590">Percentages compare low memory to default Cruncher. Shorter bars are better.</text>'
+        '<text x="22" y="590">Percentages compare low memory to default Bonker. Shorter bars are better.</text>'
     )
     return "\n".join([*parts, "</g></svg>", ""])
 

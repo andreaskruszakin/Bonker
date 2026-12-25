@@ -10,7 +10,7 @@ from compare import COUNTER, usage
 from idle import cpu_sample
 from PIL import Image, ImageChops
 
-from cruncher import Session
+from bonker import Session
 
 
 def run(page, patches, settled):

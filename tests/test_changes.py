@@ -8,13 +8,13 @@ from unittest.mock import patch
 
 from PIL import Image, ImageChops
 
-from cruncher import CrunchError, Session, png
-from cruncher.worker import Browser
+from bonker import BonkError, Session, png
+from bonker.worker import Browser
 
 
 class PatchTests(unittest.TestCase):
     def test_failed_encode_preserves_last_delivered_pixels_and_sequence(self):
-        with patch("cruncher.worker.View") as view:
+        with patch("bonker.worker.View") as view:
             browser = Browser(3, 5, 1, 1)
         browser.loaded = True
         black = b"\0\0\0\xff" * 15
@@ -62,9 +62,9 @@ class PatchTests(unittest.TestCase):
             after = page.changes()
             self.assertEqual(after["base"], before["frame"])
             self.assertNotIn("png", after)
-            with self.assertRaisesRegex(CrunchError, "boolean"):
+            with self.assertRaisesRegex(BonkError, "boolean"):
                 page.capture(direct, instant="false")
-            with self.assertRaisesRegex(CrunchError, "full viewport"):
+            with self.assertRaisesRegex(BonkError, "full viewport"):
                 page.capture(direct, instant=True, region="canvas")
             self.assertEqual(base64.b64decode(before["png"]), direct.read_bytes())
 

@@ -6,6 +6,20 @@ Coding agents can check a trusted app on a Linux runner, save evidence of the ou
 
 ## Requirements
 
+### Requirement: Bonker keeps existing agent scripts working
+
+The `bonker-linux` distribution MUST expose the `bonker` command and Python client. MCP MUST identify the server as `bonker`. Existing `cruncher` commands and public `Session` and `CrunchError` imports SHALL delegate to the same implementation.
+
+#### Scenario: Runtime settings change during migration
+
+- **WHEN** a runner sets both `BONKER_WPE` and `CRUNCHER_WPE`
+- **THEN** the new setting wins, and the older setting still works on its own
+
+#### Scenario: The launch film compares warm screenshots
+
+- **WHEN** the announcement is rebuilt from the stored dashboard measurements
+- **THEN** the displayed speed ratio and PNG reduction use the medians for Bonker and standard Playwright Chromium across twelve complete rounds
+
 ### Requirement: Each session starts with fresh storage
 
 The browser MUST run without a desktop and keep storage private to the session.
