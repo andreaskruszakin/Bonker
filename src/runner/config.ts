@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import table from '../api/missing.json'
+import { useTsconfig } from './loader.ts'
 import type { FixtureTable } from './suite.ts'
 
 type Match = string | RegExp | (string | RegExp)[]
@@ -14,14 +15,14 @@ export type ProjectConfig = {
 }
 export type Config = Omit<ProjectConfig, 'dependencies' | 'teardown' | 'workers' | 'name'> & {
   name?: string; projects?: ProjectConfig[]; workers?: number | string; reporter?: string | (string | [string, any?])[]; webServer?: WebServer | WebServer[]; globalSetup?: string | string[]; globalTeardown?: string | string[]; globalTimeout?: number
-  forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; shard?: { current: number; total: number } | null
+  tsconfig?: string; forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; shard?: { current: number; total: number } | null
 }
 export type FullProject = Required<Pick<ProjectConfig, 'name' | 'testDir' | 'use' | 'timeout' | 'retries' | 'repeatEach' | 'outputDir' | 'snapshotDir' | 'dependencies'>> & Pick<ProjectConfig, 'testMatch' | 'testIgnore' | 'grep' | 'grepInvert' | 'expect' | 'snapshotPathTemplate' | 'fullyParallel' | 'teardown' | 'metadata' | 'workers'>
 export type FullConfig = {
   configFile?: string; rootDir: string; projects: FullProject[]; workers: number; reporter: [string, any?][]; webServers: WebServer[]; globalSetup: string[]; globalTeardown: string[]; globalTimeout: number; forbidOnly: boolean; fullyParallel: boolean
   maxFailures: number; quiet: boolean; updateSnapshots: string; shard: { current: number; total: number } | null; version: string
 }
-export type Overrides = { workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean }
+export type Overrides = { tsconfig?: string; workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean }
 
 const list = <T>(value: T | T[] | undefined): T[] => (value === undefined || value === null ? [] : Array.isArray(value) ? value : [value])
 export function defineConfig(...configs: Config[]): Config {
@@ -47,11 +48,13 @@ export function unread(raw: Config): string[] {
 const readers: Record<string, [string, any?]> = {}
 export async function loadConfig(file: string | undefined, folder: string, overrides: Overrides): Promise<FullConfig> {
   let raw: Config = {}
+  if (overrides.tsconfig) useTsconfig(resolve(folder, overrides.tsconfig))
   if (file) { const loaded = await import(pathToFileURL(file).href); raw = loaded.default?.default ?? loaded.default ?? {} }
   // The worker processes read the same file, and once is enough.
   if (!process.send) for (const line of unread(raw)) process.stderr.write(`${line}\n`)
   const root = file ? dirname(file) : folder
   const at = (path: string | undefined, from: string) => (path === undefined ? undefined : isAbsolute(path) ? path : resolve(from, path))
+  if (raw.tsconfig && !overrides.tsconfig) useTsconfig(at(raw.tsconfig, root)!)
   const testDir = at(raw.testDir, root) ?? root
   const outputDir = at(overrides.outputDir, folder) ?? at(raw.outputDir, root) ?? join(root, 'test-results')
   let projects: ProjectConfig[] = raw.projects?.length ? raw.projects : [{ name: '' }]

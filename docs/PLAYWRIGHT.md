@@ -2,7 +2,7 @@
 
 Written by `node scripts/compare-playwright.mjs`, which reads the type files of Playwright 1.63.0. Don't edit it by hand: a test fails when it stops being true.
 
-Bonker has 784 of 838 methods and properties, and 1059 of the 1321 options those methods take. Everything below is missing. Using it throws an error that names it.
+Bonker has 785 of 838 methods and properties, and 1059 of the 1321 options those methods take. Everything below is missing. Using it throws an error that names it.
 
 ## Page
 
@@ -286,7 +286,7 @@ None of it.
 
 ## TestConfig
 
-Missing: `build`, `captureGitInfo`, `failOnFlakyTests`, `preserveOutput`, `reportSlowTests`, `respectGitIgnore`, `retryStrategy`, `tag`, `tsconfig`, `updateSourceMethod`.
+Missing: `build`, `captureGitInfo`, `failOnFlakyTests`, `preserveOutput`, `reportSlowTests`, `respectGitIgnore`, `retryStrategy`, `tag`, `updateSourceMethod`.
 
 ## TestProject
 

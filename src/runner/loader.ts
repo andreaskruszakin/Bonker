@@ -31,7 +31,14 @@ function readPaths(file: string, depth = 0): Paths | undefined {
     for (const reference of raw.references ?? []) if (depth < 2) { let path = resolve(dirname(file), reference.path); if (!path.endsWith('.json')) path = join(path, 'tsconfig.json'); const found = readPaths(path, depth + 1); if (found) return found }
   } catch { /* a tsconfig that can't be read has no paths */ }
 }
+let only: { paths: Paths | undefined } | undefined
+/** Reads import paths from this one file for everything, instead of the nearest tsconfig.json to each file. */
+export function useTsconfig(file: string) {
+  if (!existsSync(file)) throw new Error(`${file} does not exist. The tsconfig setting names it`)
+  only = { paths: readPaths(file) }
+}
 function pathsFor(folder: string): Paths | undefined {
+  if (only) return only.paths
   if (projects.has(folder)) return projects.get(folder)
   const file = [join(folder, 'tsconfig.json'), join(folder, 'jsconfig.json')].find((path) => existsSync(path))
   const found = file ? readPaths(file) : dirname(folder) === folder ? undefined : pathsFor(dirname(folder))

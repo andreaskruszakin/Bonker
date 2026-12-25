@@ -23,6 +23,7 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --shard <n/total>             one part of the suite
   --browser <name>              chromium or webkit, without a config
   --headed                      show the browser
+  --tsconfig <file>             read import paths from this file, for every import
 `
 function parseTest(args: string[]): Options {
   const options: Options = { files: [], projects: [] }
@@ -56,7 +57,8 @@ function parseTest(args: string[]): Options {
       case '--forbid-only': options.forbidOnly = true; break
       case '--pass-with-no-tests': options.passWithNoTests = true; break
       case '--no-deps': options.noDeps = true; break
-      case '--trace': case '--tsconfig': case '--ui-host': case '--ui-port': value(); break
+      case '--tsconfig': options.tsconfig = value(); break
+      case '--trace': case '--ui-host': case '--ui-port': value(); break
       case '--debug': case '--ui': throw new Error(`${arg} is not available in Bonker. A failed test leaves error-context.md with the page, console and requests in it.`)
       default:
         if (arg.startsWith('-')) throw new Error(`unknown option '${arg}'\n\n${testHelp}`)

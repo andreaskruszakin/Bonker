@@ -89,6 +89,18 @@ its dialogs until a test acts on it, where Playwright sets those on every tab wh
 commands open a tab of their own and close only that one. A tab that sleeps to save memory is left out
 until it wakes up, so one of those can't hold up the rest.
 
+That browser puts a frame from another site in a process of its own, which the Chromium Bonker starts for
+tests does not. Each such frame then has its own connection, and Bonker sends every question about a frame
+to the connection that holds it. A frame outside the window gets no drawing turns there, so waiting inside
+one falls back to a 100 ms timer.
+
+## Saved state comes from every site the test visited
+
+`storageState` writes Playwright's file format, databases and private files included, so a login saved by
+one tool opens in the other. Storage can only be read from a page on the same site, so Bonker opens a hidden
+tab, answers its requests with an empty page and reads each site the test has been to. In a joined browser
+it opens no tab of its own and reads the sites that are open.
+
 ## What is missing is a checked list
 
 `scripts/compare-playwright.mjs` reads Playwright's type files and writes `docs/PLAYWRIGHT.md`. A test
