@@ -181,6 +181,29 @@ def patch_chart():
     )
 
 
+def diff_chart():
+    samples = rows("diff")
+    metrics = []
+    for case, key, label, unit in [
+        ("same", "peak_rss_mib", "Equal, peak RAM", "MiB"),
+        ("one", "peak_rss_mib", "1 pixel, peak RAM", "MiB"),
+        ("one", "ms", "1 pixel, elapsed", "ms"),
+        ("pair", "peak_rss_mib", "Pair, peak RAM", "MiB"),
+    ]:
+        group = [s for s in samples if s["case"] == case]
+        if len(group) != 6:
+            raise ValueError("Expected six pairs per comparison")
+        values = [median(s[build][key] for s in group) for build in ("baseline", "current")]
+        metrics.append((label, unit, values))
+    return paired_chart(
+        "Comparing two 3840 × 2160 screenshots",
+        "strips",
+        metrics,
+        "Peak RSS and time for 4K comparisons",
+        baseline="full frames",
+    )
+
+
 def agent_chart():
     samples = rows("joint-agent")
     groups = [
@@ -299,3 +322,4 @@ if __name__ == "__main__":
     Path("assets/switches.svg").write_text(live_chart())
     Path("assets/joint-live.svg").write_text(live_chart(together=True))
     Path("assets/joint-agent.svg").write_text(agent_chart())
+    Path("assets/diff.svg").write_text(diff_chart())

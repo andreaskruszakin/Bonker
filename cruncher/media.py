@@ -37,23 +37,58 @@ def save(image, path):
     }
 
 
+def _changes(first, second):
+    from PIL import ImageChops
+
+    diff = ImageChops.difference(first, second)
+    # Pillow normally checks only alpha on RGBA. Hidden RGB changes count too.
+    bounds = diff.getbbox(alpha_only=False)
+    if not bounds:
+        return 0, None
+    if bounds != (0, 0, *diff.size):
+        diff = diff.crop(bounds)
+    mask = diff.getchannel(0)
+    for channel in range(1, len(diff.getbands())):
+        mask = ImageChops.lighter(mask, diff.getchannel(channel))
+    return mask.width * mask.height - mask.histogram()[0], bounds
+
+
 def compare(before, after, path):
-    from PIL import Image, ImageChops
+    from PIL import Image
 
     with Image.open(before) as a, Image.open(after) as b:
         if a.size != b.size:
             raise ValueError("Compare images with the same pixel dimensions.")
-        diff = ImageChops.difference(a.convert("RGBA"), b.convert("RGBA"))
-        mask = diff.getchannel(0)
-        for channel in range(1, 4):
-            mask = ImageChops.lighter(mask, diff.getchannel(channel))
-        changed = mask.width * mask.height - mask.histogram()[0]
-        if path:
-            pair = Image.new("RGBA", (a.width * 2, a.height))
-            pair.paste(a, (0, 0))
-            pair.paste(b, (a.width, 0))
+        width, height = a.size
+        pair = Image.new("RGBA", (width * 2, height)) if path else None
+        # Bound scratch space to a strip. PNG transparency can be stored
+        # in a colour key instead of an explicit alpha channel.
+        rows = max(1, 262144 // width)
+        rgb = all(img.mode == "RGB" and "transparency" not in img.info for img in (a, b))
+
+        def strip(image, area):
+            part = image.crop(area)
+            return part if rgb or part.mode == "RGBA" else part.convert("RGBA")
+
+        left, top, right, bottom = width, height, 0, 0
+        changed = 0
+        for y in range(0, height, rows):
+            area = (0, y, width, min(y + rows, height))
+            first, second = strip(a, area), strip(b, area)
+            if pair:
+                pair.paste(first, (0, y))
+                pair.paste(second, (width, y))
+            count, bounds = _changes(first, second)
+            if not bounds:
+                continue
+            changed += count
+            x0, y0, x1, y1 = bounds
+            left, top = min(left, x0), min(top, y + y0)
+            right, bottom = max(right, x1), y + y1
+        if pair:
             save(pair, path)
-        return {"changed": changed, "pixels": mask.width * mask.height, "bounds": mask.getbbox()}
+        bounds = (left, top, right, bottom) if changed else None
+        return {"changed": changed, "pixels": width * height, "bounds": bounds}
 
 
 @contextmanager
