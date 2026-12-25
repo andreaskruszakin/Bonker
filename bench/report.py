@@ -82,5 +82,43 @@ def draw():
     return "\n".join(parts) + "\n"
 
 
+def encoder_chart():
+    samples = rows("encoder")
+    labels = {
+        "base": "Dashboard",
+        "counter": "Counter",
+        "checkout": "Checkout",
+        "lab": "Cheval",
+        "launch": "Film still",
+    }
+    parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 398" role="img" aria-label="PNG encoding CPU and file size">',
+        '<rect width="800" height="398" rx="18" fill="#fafafa"/>',
+        '<g font-family="Inter, system-ui, sans-serif" font-size="16" fill="#222">',
+        '<text x="24" y="34">Original</text><text x="24" y="57" fill="#1859de">Adaptive</text>',
+    ]
+    for x, key, title in [(150, "cpu_ms", "Encoder CPU, ms"), (485, "bytes", "PNG size, kB")]:
+        peak = max(max(row[key].values()) for row in samples)
+        parts.append(f'<text x="{x}" y="44" font-weight="600">{title}</text>')
+        for i, row in enumerate(samples):
+            y = 94 + i * 63
+            if key == "cpu_ms":
+                parts.append(f'<text x="24" y="{y + 13}">{labels[row["fixture"]]}</text>')
+            before, after = row[key]["original"], row[key]["adaptive"]
+            for offset, value, color in [(0, before, "#a8adb6"), (22, after, "#1859de")]:
+                n = value / 1000 if key == "bytes" else value
+                parts.append(
+                    f'<rect x="{x}" y="{y + offset - 12}" width="{172 * value / peak:.2f}" height="12" rx="3" fill="{color}"/>'
+                )
+                parts.append(
+                    f'<text x="{x + 230}" y="{y + offset}" text-anchor="end">{n:.1f}</text>'
+                )
+            parts.append(
+                f'<text x="{x + 288}" y="{y + 12}" text-anchor="end">{after / before - 1:+.0%}</text>'
+            )
+    return "\n".join([*parts, "</g></svg>", ""])
+
+
 if __name__ == "__main__":
     Path("assets/benchmarks.svg").write_text(draw())
+    Path("assets/encoder.svg").write_text(encoder_chart())

@@ -1,0 +1,43 @@
+name: Linux
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:12-slim']
+    container: ${{ matrix.image }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      PYTHONSAFEPATH: '1'
+    steps:
+      - name: Install the distro Python and FFmpeg
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git build-essential python3-dev python3-venv libdeflate0 ffmpeg
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install WebKit and build the package
+        run: |
+          npx -y playwright@1.66.1 install --with-deps webkit
+          python3 -m venv .venv
+          .venv/bin/python -m pip install .
+      - name: Test the installed wheel with native PNG support
+        run: |
+          .venv/bin/cruncher doctor
+          .venv/bin/python -c 'from cruncher import png; assert png.compress_rows and png.zlib_ng'
+          .venv/bin/python -m unittest discover -s tests -v
+          .venv/bin/cruncher test examples/checkout.html examples/checkout.json

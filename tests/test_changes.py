@@ -12,6 +12,33 @@ from cruncher import Session, png
 
 
 class PatchTests(unittest.TestCase):
+    def test_flat_rows_match_full_rgb_even_at_odd_width(self):
+        size = (513, 257)
+        box = (0, 0, *size)
+        frame = Image.new("RGB", size, (12, 130, 248))
+        frame.paste((143, 2, 23), (1, 1, 512, 256))
+        frame.putpixel((512, 256), (201, 33, 98))
+        pixels = frame.tobytes("raw", "BGRX")
+        encoded = png.encode(pixels, size, box)
+        with patch.object(png, "zlib_ng", None):
+            reference = png.encode(pixels, size, box)
+        for data in (encoded, reference):
+            with Image.open(io.BytesIO(data)) as decoded:
+                self.assertEqual(decoded.tobytes(), frame.tobytes())
+
+    @unittest.skipUnless(png.compress_rows and png.zlib_ng, "native flat encoder unavailable")
+    def test_only_large_flat_viewports_use_fast_path(self):
+        size = (320, 240)
+        flat = bytes(320 * 240 * 4)
+        with patch.object(png.zlib_ng, "compress", wraps=png.zlib_ng.compress) as compress:
+            png.encode(flat, size, (0, 0, *size))
+            png.encode(flat, size, (1, 1, *size))
+            png.encode(bytes(range(256)) * 1200, size, (0, 0, *size))
+            png.encode(bytes(64 * 64 * 4), (64, 64), (0, 0, 64, 64))
+            self.assertEqual(compress.call_count, 1)
+        with self.assertRaises(ValueError):
+            png.encode(flat[:-1], size, (0, 0, *size))
+
     def test_lossless_edges_and_fallback(self):
         for size in [(1, 1), (39, 7), (321, 101)]:
             pixels = os.urandom(size[0] * size[1] * 4)

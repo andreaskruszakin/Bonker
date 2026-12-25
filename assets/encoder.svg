@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 398" role="img" aria-label="PNG encoding CPU and file size">
+<rect width="800" height="398" rx="18" fill="#fafafa"/>
+<g font-family="Inter, system-ui, sans-serif" font-size="16" fill="#222">
+<text x="24" y="34">Original</text><text x="24" y="57" fill="#1859de">Adaptive</text>
+<text x="150" y="44" font-weight="600">Encoder CPU, ms</text>
+<text x="24" y="107">Dashboard</text>
+<rect x="150" y="82" width="126.07" height="12" rx="3" fill="#a8adb6"/>
+<text x="380" y="94" text-anchor="end">13.5</text>
+<rect x="150" y="104" width="83.88" height="12" rx="3" fill="#1859de"/>
+<text x="380" y="116" text-anchor="end">9.0</text>
+<text x="438" y="106" text-anchor="end">-33%</text>
+<text x="24" y="170">Counter</text>
+<rect x="150" y="145" width="119.08" height="12" rx="3" fill="#a8adb6"/>
+<text x="380" y="157" text-anchor="end">12.7</text>
+<rect x="150" y="167" width="35.65" height="12" rx="3" fill="#1859de"/>
+<text x="380" y="179" text-anchor="end">3.8</text>
+<text x="438" y="169" text-anchor="end">-70%</text>
+<text x="24" y="233">Checkout</text>
+<rect x="150" y="208" width="118.74" height="12" rx="3" fill="#a8adb6"/>
+<text x="380" y="220" text-anchor="end">12.7</text>
+<rect x="150" y="230" width="38.31" height="12" rx="3" fill="#1859de"/>
+<text x="380" y="242" text-anchor="end">4.1</text>
+<text x="438" y="232" text-anchor="end">-68%</text>
+<text x="24" y="296">Cheval</text>
+<rect x="150" y="271" width="125.66" height="12" rx="3" fill="#a8adb6"/>
+<text x="380" y="283" text-anchor="end">13.4</text>
+<rect x="150" y="293" width="48.37" height="12" rx="3" fill="#1859de"/>
+<text x="380" y="305" text-anchor="end">5.2</text>
+<text x="438" y="295" text-anchor="end">-62%</text>
+<text x="24" y="359">Film still</text>
+<rect x="150" y="334" width="172.00" height="12" rx="3" fill="#a8adb6"/>
+<text x="380" y="346" text-anchor="end">18.4</text>
+<rect x="150" y="356" width="61.85" height="12" rx="3" fill="#1859de"/>
+<text x="380" y="368" text-anchor="end">6.6</text>
+<text x="438" y="358" text-anchor="end">-64%</text>
+<text x="485" y="44" font-weight="600">PNG size, kB</text>
+<rect x="485" y="82" width="172.00" height="12" rx="3" fill="#a8adb6"/>
+<text x="715" y="94" text-anchor="end">287.1</text>
+<rect x="485" y="104" width="127.63" height="12" rx="3" fill="#1859de"/>
+<text x="715" y="116" text-anchor="end">213.0</text>
+<text x="773" y="106" text-anchor="end">-26%</text>
+<rect x="485" y="145" width="10.06" height="12" rx="3" fill="#a8adb6"/>
+<text x="715" y="157" text-anchor="end">16.8</text>
+<rect x="485" y="167" width="9.35" height="12" rx="3" fill="#1859de"/>
+<text x="715" y="179" text-anchor="end">15.6</text>
+<text x="773" y="169" text-anchor="end">-7%</text>
+<rect x="485" y="208" width="17.07" height="12" rx="3" fill="#a8adb6"/>
+<text x="715" y="220" text-anchor="end">28.5</text>
+<rect x="485" y="230" width="16.78" height="12" rx="3" fill="#1859de"/>
+<text x="715" y="242" text-anchor="end">28.0</text>
+<text x="773" y="232" text-anchor="end">-2%</text>
+<rect x="485" y="271" width="39.12" height="12" rx="3" fill="#a8adb6"/>
+<text x="715" y="283" text-anchor="end">65.3</text>
+<rect x="485" y="293" width="38.57" height="12" rx="3" fill="#1859de"/>
+<text x="715" y="305" text-anchor="end">64.4</text>
+<text x="773" y="295" text-anchor="end">-1%</text>
+<rect x="485" y="334" width="39.70" height="12" rx="3" fill="#a8adb6"/>
+<text x="715" y="346" text-anchor="end">66.3</text>
+<rect x="485" y="356" width="38.98" height="12" rx="3" fill="#1859de"/>
+<text x="715" y="368" text-anchor="end">65.1</text>
+<text x="773" y="358" text-anchor="end">-2%</text>
+</g></svg>

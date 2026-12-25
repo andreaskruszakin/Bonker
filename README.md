@@ -22,7 +22,9 @@ cruncher test examples/checkout.html examples/checkout.json
 
 The [five steps](examples/checkout.json) fill in Alex's name, click Place order and wait for "Paid by Alex" before writing `out/receipt.png`. The demo rejects synthetic clicks. Field entry sets the value and dispatches input and change events.
 
-On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For the fast PNG path install `build-essential`, `python3-dev` and `libdeflate0` before building. `doctor` reports `libdeflate` or the slower Pillow fallback. Set `CRUNCHER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
+On a bare Ubuntu runner, `npx -y playwright@1.66.1 install-deps webkit` installs the OS libraries with administrator privileges. For native PNG encoding install `build-essential`, `python3-dev` and `libdeflate0` before building. Set `CRUNCHER_WPE` to a compatible `minibrowser-wpe` directory to use an existing runtime. A DRM device warning on stderr is harmless if `doctor` reports `webkit: ready`.
+
+`doctor` reports `libdeflate` or the Pillow fallback. With `flat_png` enabled, Cruncher uses zlib-ng for large screenshots with repeated colours. Small patches, crops and detailed images keep the original encoder. Both paths preserve every RGB pixel.
 
 ## Decide what the agent needs to see
 

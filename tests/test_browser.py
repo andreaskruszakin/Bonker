@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,23 @@ class BrowserTests(unittest.TestCase):
         source = self.root / (self._testMethodName + ".html")
         source.write_text("<!doctype html><meta charset=utf-8><style>body{margin:0}</style>" + body)
         self.page.open(source)
+
+    def test_local_module_cannot_shadow_worker(self):
+        project = self.root / "sample"
+        project.mkdir()
+        (project / "cruncher.py").write_text("raise ImportError('Wrong package')")
+        (project / "index.html").write_text("<title>Local app</title><p>Sample</p>")
+        original = Path.cwd()
+        try:
+            os.chdir(project)
+            with patch.dict(os.environ):
+                os.environ.pop("PYTHONSAFEPATH", None)
+                with Session(320, 180) as page:
+                    self.assertEqual(page.open("index.html")["title"], "Local app")
+                    page.capture("local.png", instant=True)
+        finally:
+            os.chdir(original)
+        self.assertTrue((project / "local.png").is_file())
 
     def test_ref_replaced(self):
         self.html(

@@ -5,7 +5,12 @@ import struct
 import zlib
 
 try:
-    from ._pixels import bounds, compress_rows
+    from zlib_ng import zlib_ng
+except ImportError:
+    zlib_ng = None
+
+try:
+    from ._pixels import bounds, compress_rows, pack_flat
 except ImportError:
     compress_rows = None
 
@@ -30,7 +35,8 @@ def encode(pixels, size, box):
         stream = io.BytesIO()
         image.crop(box).save(stream, format="PNG", compress_level=1)
         return stream.getvalue()
-    data = compress_rows(pixels, *size, *box)
+    rows = pack_flat(pixels, *size) if zlib_ng and box == (0, 0, *size) else None
+    data = zlib_ng.compress(rows, 3) if rows is not None else compress_rows(pixels, *size, *box)
     header = struct.pack(">IIBBBBB", right - left, bottom - top, 8, 2, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"

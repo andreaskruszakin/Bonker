@@ -65,6 +65,15 @@ Instant capture SHALL skip readiness checks and only accept the full viewport.
 - **WHEN** a caller combines instant mode with a region
 - **THEN** the request fails before writing a PNG
 
+### Requirement: PNG encoders preserve the same RGB pixels
+
+The runtime SHALL report whether it can accelerate flat images. The fast path MUST preserve all pixels, including the last pixel of each odd-width row.
+
+#### Scenario: A mostly flat viewport has a single contrasting corner
+
+- **WHEN** the agent captures a 513 by 257 image with and without the flat encoder
+- **THEN** both decoded PNGs match the source RGB values, including the bottom right corner
+
 ### Requirement: Agents can reconstruct changed pixels
 
 The changes operation MUST identify the base frame and supply a lossless changed rectangle, with a full frame on reset.
