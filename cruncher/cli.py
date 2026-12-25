@@ -126,14 +126,19 @@ def execute(args):
         result = compare(args.before, args.after, args.output)
         emit(result)
         return int(args.check and result["changed"] > 0)
-    with Session(
-        args.width, args.height, args.scale, args.timeout, reduced_motion=args.reduced_motion
-    ) as session:
-        if op == "mcp":
-            from .mcp import serve
+    settings = {
+        "width": args.width,
+        "height": args.height,
+        "scale": args.scale,
+        "timeout": args.timeout,
+        "reduced_motion": args.reduced_motion,
+    }
+    if op == "mcp":
+        from .mcp import serve
 
-            serve(session, args.source)
-            return 0
+        serve(args.source, **settings)
+        return 0
+    with Session(**settings) as session:
         page = session.open(args.source)
         if getattr(args, "wait", None):
             session.wait(args.wait)

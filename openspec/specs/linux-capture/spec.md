@@ -147,6 +147,34 @@ The changes operation MUST identify the base frame and supply a lossless changed
 - **WHEN** two consecutive calls see the same image
 - **THEN** the second advances the sequence and omits image data
 
+### Requirement: MCP starts WebKit only when the page is needed
+
+The MCP server SHALL handle discovery, ping, an idle park and invalid arguments without creating a browser. The first valid page action SHALL load only the source selected at launch.
+
+#### Scenario: WebKit is missing
+
+- **WHEN** the client connects and lists tools before asking to inspect a page
+- **THEN** discovery succeeds and the inspection reports the missing runtime
+
+#### Scenario: A link fails
+
+- **WHEN** the client calls `reopen` without arguments
+- **THEN** the server reloads the starting page and resets the screenshot baseline
+
+### Requirement: MCP can release the browser separately from the connection
+
+The `release` tool MUST close the worker and drop its storage, patches and control IDs. A `park` MUST keep the running session available.
+
+#### Scenario: The agent starts another job on the same connection
+
+- **WHEN** it releases a session twice and inspects the starting page again
+- **THEN** the first session's IDs no longer work and the next patch is a full image
+
+#### Scenario: The agent pauses between steps
+
+- **WHEN** the agent parks the page halfway through the counter flow
+- **THEN** the same button ID still works and all subsequent patches reconstruct the current image
+
 ### Requirement: MCP returns evidence inline
 
 MCP tools SHALL return images inline and reject output path arguments.

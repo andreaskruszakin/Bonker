@@ -115,7 +115,7 @@ class Browser:
         if not self.loaded:
             raise ValueError("Open a page first.")
         if op == "inspect":
-            self.generation += 1
+            self.generation = max(self.generation + 1, args.get("generation", 0))
             return self.js(op, generation=self.generation)
         if op == "click":
             point = self.js(op, **args)

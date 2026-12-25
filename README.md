@@ -52,7 +52,11 @@ For a reduced-motion check, add `--reduced-motion` to a browser command or use `
 
 ## Connect an agent
 
-Run `cruncher mcp examples/checkout.html` as a stdio server from the repository root. An MCP client can call `inspect`, `click`, `fill`, `wait`, `capture`, `changes` and `park`. Parking hides the view until the next request. The server returns images inline. It exposes no arbitrary script or output path tool.
+Run `cruncher mcp examples/checkout.html` as a stdio server from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `fill`, `wait`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
+
+- `park` pauses presentation and keeps the page. Use it between actions.
+- `reopen` returns to the configured source in the same session, for example after a failed link. It takes no URL.
+- `release` closes the browser and discards its storage while the MCP connection stays open. The next page action starts a fresh session. Inspect again before using control IDs.
 
 For a shell runner, `session` accepts one JSON action per line and returns one reply per line, starting with the loaded page. A failed action returns an error. `test` stops on the first failure.
 

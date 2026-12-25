@@ -241,9 +241,9 @@ class BrowserTests(unittest.TestCase):
             for i, (m, p) in enumerate(messages)
         )
         with patch("sys.stdin", io.StringIO(incoming)), patch("sys.stdout", io.StringIO()) as out:
-            serve(self.page, "examples/counter.html")
+            serve("examples/counter.html", width=480, height=320, scale=2, timeout=3)
         results = list(map(json.loads, out.getvalue().splitlines()))
-        self.assertEqual(len(results[1]["result"]["tools"]), 7)
+        self.assertIn("reopen", {tool["name"] for tool in results[1]["result"]["tools"]})
         self.assertIn("Next step", results[2]["result"]["content"][0]["text"])
         self.assertTrue(
             base64.b64decode(results[3]["result"]["content"][0]["data"]).startswith(b"\x89PNG")
