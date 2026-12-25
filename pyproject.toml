@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cruncher-linux"
+version = "0.1.0"
+description = "Inspect, test and film trusted web apps on headless Linux with WPE WebKit."
+requires-python = ">=3.10"
+readme = "README.md"
+license = {file = "LICENSE"}
+authors = [{name = "Andreas Kruszakin"}]
+dependencies = ["Pillow>=10"]
+classifiers = ["Operating System :: POSIX :: Linux", "Development Status :: 3 - Alpha"]
+
+[project.scripts]
+cruncher = "cruncher.cli:main"
+
+[project.urls]
+Source = "https://github.com/andreaskruszakin/cruncher"
+
+[tool.setuptools]
+packages = ["cruncher"]
+
+[tool.setuptools.package-data]
+cruncher = ["*.js"]

@@ -1,0 +1,169 @@
+"""From the repo root, run python bench/compare.py after npm ci --prefix bench."""
+
+import hashlib
+import json
+import os
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image
+
+DASHBOARD = "bench/dashboard.html"
+COUNTER = "examples/counter.html"
+ENGINES = ["cruncher", "chromium", "chromium-fast", "webkit"]
+
+
+if os.environ.get("DORMER_SCENE"):
+    ENGINES.append("scene")
+
+
+def processes(pid):
+    yield pid
+    for task in Path(f"/proc/{pid}/task").glob("*/children"):
+        try:
+            children = task.read_text().split()
+        except FileNotFoundError:
+            continue
+        for child in children:
+            yield from processes(int(child))
+
+
+def usage(pid, memory=False):
+    total = 0
+    for child in set(processes(pid)):
+        try:
+            if memory:
+                stats = Path(f"/proc/{child}/smaps_rollup").read_text()
+                total += int(stats.split("Pss:")[1].split()[0]) / 1024
+            else:
+                fields = Path(f"/proc/{child}/stat").read_text().rsplit(")", 1)[1].split()
+                total += sum(map(int, fields[11:13])) * 1000 / os.sysconf("SC_CLK_TCK")
+        except (OSError, IndexError):
+            continue
+    return round(total, 2)
+
+
+def now():
+    return time.perf_counter() * 1000
+
+
+def digest(path):
+    with Image.open(path) as image:
+        if image.size != (1600, 900):
+            raise ValueError(f"Bad resolution {image.size}")
+        pixels = image.convert("RGB")
+        if pixels.getextrema()[0][1] - pixels.getextrema()[0][0] < 60:
+            raise ValueError("Blank capture")
+        return hashlib.sha256(pixels.tobytes()).hexdigest()
+
+
+def trial(engine, index, root):
+    command = (
+        ["cruncher", "session", DASHBOARD, "--width", "800", "--height", "450", "--scale", "2"]
+        if engine == "cruncher"
+        else ["node", "bench/driver.cjs", engine, DASHBOARD]
+    )
+    if engine == "scene":
+        command = [sys.executable, "bench/scene.py", os.environ["DORMER_SCENE"], DASHBOARD]
+    start = now()
+    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+    def ask(op=None, **args):
+        if op:
+            print(json.dumps(dict(op=op, **args)), file=proc.stdin, flush=True)
+        reply = json.loads(proc.stdout.readline())
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        return reply["result"]
+
+    retries = 0
+
+    def snap(name):
+        nonlocal retries
+        response = ask("capture", path=str(root / f"{name}.png"), instant=True)
+        retries += response.get("retries", 0)
+        return response["bytes"]
+
+    try:
+        version = ask().get("version", "0.1.0")
+        size = snap("initial")
+        cold = now() - start
+        first = digest(root / "initial.png")
+        memory = usage(proc.pid, True)
+        repeats = []
+        cpu = usage(proc.pid)
+        for i in range(8):
+            start = now()
+            snap(i)
+            repeats.append(round(now() - start, 2))
+        cost = usage(proc.pid) - cpu
+        for i in range(8):
+            if digest(root / f"{i}.png") != first:
+                raise ValueError("Dashboard pixels changed")
+        row = {
+            "engine": engine,
+            "version": version,
+            "trial": index,
+            "cold_ms": round(cold, 2),
+            "dashboard_ms": repeats,
+            "pss_mib": memory,
+            "bytes": size,
+            "dashboard_sha256": first,
+            "dashboard_cpu_ms": round(cost / 8, 2),
+        }
+        if engine == "scene":
+            return row
+        for all_steps in [True, False] if index % 2 else [False, True]:
+            ask("open", source=COUNTER)
+            cpu = usage(proc.pid)
+            start = now()
+            sent = 0
+            for i in range(1, 11):
+                (button,) = ask("inspect")["controls"]
+                if button["name"] != "Next step":
+                    raise ValueError("Wrong target")
+                ask("click", target=button["id"])
+                ask("wait", selector="#value", text=str(i))
+                if all_steps or i == 10:
+                    sent += snap(i)
+            elapsed = now() - start
+            cost = usage(proc.pid) - cpu
+            key = "each" if all_steps else "final"
+            row[key] = {"ms": round(elapsed, 2), "cpu_ms": round(cost, 2), "bytes": sent}
+            hashes = [digest(root / f"{i}.png") for i in (range(1, 11) if all_steps else [10])]
+            if len(set(hashes)) != len(hashes):
+                raise ValueError("Repeated counter image")
+            snap("check")
+            if hashes[-1] != digest(root / "check.png"):
+                raise ValueError("Stale final capture")
+            row[key]["final_sha256"] = hashes[-1]
+        if row["each"]["final_sha256"] != row["final"]["final_sha256"]:
+            raise ValueError("Different final screenshots")
+        row["retries"] = retries
+        return row
+    finally:
+        proc.stdin.close()
+        if proc.wait(timeout=10):
+            raise RuntimeError(f"{engine} failed")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder:
+        for i in range(int(sys.argv[1]) if len(sys.argv) > 1 else 10):
+            offset = i % len(ENGINES)
+            for engine in ENGINES[offset:] + ENGINES[:offset]:
+                row = trial(engine, i, Path(folder))
+                print(json.dumps(row), flush=True)
+                print(
+                    i,
+                    engine,
+                    row["cold_ms"],
+                    statistics.median(row["dashboard_ms"]),
+                    row.get("each", {}).get("ms"),
+                    row.get("final", {}).get("ms"),
+                    file=sys.stderr,
+                )

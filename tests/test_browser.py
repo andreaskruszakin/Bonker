@@ -1,0 +1,148 @@
+import base64
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+from cruncher import CrunchError, Session
+from cruncher.mcp import serve
+
+
+class BrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temp.cleanup)
+        cls.root = Path(cls.temp.name)
+        cls.page = Session(480, 320, 2, timeout=3)
+        cls.addClassCleanup(cls.page.close)
+
+    def html(self, body):
+        source = self.root / (self._testMethodName + ".html")
+        source.write_text("<!doctype html><meta charset=utf-8><style>body{margin:0}</style>" + body)
+        self.page.open(source)
+
+    def test_ref_replaced(self):
+        self.html(
+            """<button id="swap" onclick="this.nextElementSibling.outerHTML='<button>Pay</button>'">Swap</button><button>Pay</button>"""
+        )
+        old = self.page.inspect()["controls"]
+        self.page.click(old[0]["id"])
+        with self.assertRaisesRegex(CrunchError, "Stale"):
+            self.page.click(old[1]["id"])
+        self.page.inspect()
+        with self.assertRaisesRegex(CrunchError, "Stale"):
+            self.page.click(old[0]["id"])
+
+    def test_fields_and_real_click(self):
+        self.page.open("examples/checkout.html")
+        name, submit = self.page.inspect()["controls"]
+        self.page.fill(name["id"], "Zoë 王")
+        self.page.click(submit["id"])
+        self.page.wait("#receipt", "Paid by Zoë 王")
+        self.page.request("park")
+        self.assertEqual(self.page.inspect()["title"], "Checkout")
+
+    def test_no_hidden_or_ambiguous_click(self):
+        self.html(
+            '<button disabled>A</button><button id="b">B</button><div style="position:fixed;inset:0"></div>'
+        )
+        for target in ["button", "button:disabled", "#b", "nonexistent"]:
+            with self.subTest(target=target), self.assertRaises(CrunchError):
+                self.page.click(target)
+
+    def test_capture_region_after_transition(self):
+        self.html("""<style>#a{width:120px;height:60px;background:red;transition:background .16s}
+        #a.ok{background:blue}@keyframes spin{to{transform:rotate(360deg)}}i{display:block;margin-top:12px;width:40px;height:40px;animation:spin 1s linear infinite;background:red}</style>
+        <div id=a></div><i></i><button onclick="document.querySelector('#a').className='ok'">Change</button>""")
+        self.page.wait("#a")
+        self.page.click("button")
+        self.page.wait("#a.ok")
+        path = self.root / "sample.png"
+        self.page.capture(path, region="#a")
+        with Image.open(path) as image:
+            self.assertEqual(image.size, (240, 120))
+            self.assertEqual(image.getpixel((55, 55)), (0, 0, 255))
+
+    def test_crop_follows_moving_parent(self):
+        self.html("""<style>main{transition:transform .28s linear}
+        article{width:50px;height:50px;background:red}</style>
+        <main><article></article></main>
+        <button onclick="document.querySelector('main').style.transform='translateX(300px)'">
+        Move</button>""")
+        self.page.click("button")
+        path = self.root / "moving.png"
+        self.page.capture(path, region="article")
+        with Image.open(path) as image:
+            self.assertEqual(image.size, (100, 100))
+            self.assertEqual(image.getcolors(), [(10000, (255, 0, 0))])
+
+    def test_unstable_crop(self):
+        self.html("""<div id="a" style="width:200px;height:80px">
+        <i style="display:block;width:40px;height:40px"></i></div>
+        <script>let n = 0; function frame(){
+        document.querySelector("i").style.background = "rgb("+(++n%255)+",80,120)"
+        requestAnimationFrame(frame)} frame()</script>""")
+        with Session(320, 180, timeout=0.8) as page:
+            page.open(self.root / (self._testMethodName + ".html"))
+            with self.assertRaisesRegex(CrunchError, "kept changing"):
+                page.capture(self.root / "unstable.png", region="#a")
+
+    def test_deadline_and_failure(self):
+        self.html("<h1>Wait</h1>")
+        with Session(320, 180, timeout=0.6) as page:
+            page.open(self.root / (self._testMethodName + ".html"))
+            with self.assertRaises(CrunchError):
+                page.wait("#never")
+            self.assertEqual(page.inspect()["controls"], [])
+            with self.assertRaises(CrunchError):
+                page.open("http://127.0.0.1:1/")
+            with self.assertRaises(CrunchError):
+                page.inspect()
+        self.assertIsNotNone(page.process.poll())
+
+    def test_isolation(self):
+        self.html(
+            "<button onclick=\"sessionStorage.key1='private'\">Save</button><p id=s></p><script>document.getElementById('s').textContent=sessionStorage.key1||'fresh'</script>"
+        )
+        self.page.click("button")
+        with Session(320, 180, timeout=3) as other:
+            other.open(self.root / (self._testMethodName + ".html"))
+            other.wait("#s", "fresh")
+
+    def test_mcp_scope(self):
+        messages = [
+            ("initialize", {"protocolVersion": "2025-11-25"}),
+            ("tools/list", {}),
+            ("tools/call", {"name": "inspect"}),
+            ("tools/call", {"name": "capture", "arguments": {"region": "#next"}}),
+            ("tools/call", {"name": "capture", "arguments": {"path": "/tmp/forbidden"}}),
+            ("tools/call", {"name": "changes", "arguments": {"instant": "false"}}),
+            ("tools/call", {"name": "changes", "arguments": {"instant": True}}),
+            ("tools/call", {"name": "changes", "arguments": {"instant": True}}),
+        ]
+        incoming = "\n".join(
+            json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p})
+            for i, (m, p) in enumerate(messages)
+        )
+        with patch("sys.stdin", io.StringIO(incoming)), patch("sys.stdout", io.StringIO()) as out:
+            serve(self.page, "examples/counter.html")
+        results = list(map(json.loads, out.getvalue().splitlines()))
+        self.assertEqual(len(results[1]["result"]["tools"]), 7)
+        self.assertIn("Next step", results[2]["result"]["content"][0]["text"])
+        self.assertTrue(
+            base64.b64decode(results[3]["result"]["content"][0]["data"]).startswith(b"\x89PNG")
+        )
+        self.assertIn("error", results[4])
+        self.assertIn("error", results[5])
+        first = results[6]["result"]["content"]
+        second = results[7]["result"]["content"]
+        self.assertEqual(first[1]["type"], "image")
+        self.assertEqual(len(second), 1)
+        self.assertEqual(
+            json.loads(second[0]["text"])["base"], json.loads(first[0]["text"])["frame"]
+        )

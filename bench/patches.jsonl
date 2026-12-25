@@ -1,0 +1,10 @@
+{"trial": 0, "verified_steps": 10, "patch": {"ms": 221.32, "worker_cpu_ms": 310.0, "png_bytes": 39952}, "full": {"ms": 307.95, "worker_cpu_ms": 390.0, "png_bytes": 161183}}
+{"trial": 1, "verified_steps": 10, "full": {"ms": 269.06, "worker_cpu_ms": 340.0, "png_bytes": 161183}, "patch": {"ms": 148.94, "worker_cpu_ms": 200.0, "png_bytes": 39952}}
+{"trial": 2, "verified_steps": 10, "patch": {"ms": 132.35, "worker_cpu_ms": 190.0, "png_bytes": 39952}, "full": {"ms": 211.92, "worker_cpu_ms": 280.0, "png_bytes": 161183}}
+{"trial": 3, "verified_steps": 10, "full": {"ms": 217.3, "worker_cpu_ms": 300.0, "png_bytes": 161183}, "patch": {"ms": 124.27, "worker_cpu_ms": 190.0, "png_bytes": 39952}}
+{"trial": 4, "verified_steps": 10, "patch": {"ms": 119.33, "worker_cpu_ms": 180.0, "png_bytes": 39952}, "full": {"ms": 201.52, "worker_cpu_ms": 270.0, "png_bytes": 161183}}
+{"trial": 5, "verified_steps": 10, "full": {"ms": 200.77, "worker_cpu_ms": 270.0, "png_bytes": 161183}, "patch": {"ms": 114.15, "worker_cpu_ms": 150.0, "png_bytes": 39952}}
+{"trial": 6, "verified_steps": 10, "patch": {"ms": 121.85, "worker_cpu_ms": 190.0, "png_bytes": 39952}, "full": {"ms": 206.38, "worker_cpu_ms": 280.0, "png_bytes": 161183}}
+{"trial": 7, "verified_steps": 10, "full": {"ms": 216.88, "worker_cpu_ms": 300.0, "png_bytes": 161183}, "patch": {"ms": 122.88, "worker_cpu_ms": 190.0, "png_bytes": 39952}}
+{"trial": 8, "verified_steps": 10, "patch": {"ms": 117.37, "worker_cpu_ms": 180.0, "png_bytes": 39952}, "full": {"ms": 205.2, "worker_cpu_ms": 290.0, "png_bytes": 161183}}
+{"trial": 9, "verified_steps": 10, "full": {"ms": 205.73, "worker_cpu_ms": 270.0, "png_bytes": 161183}, "patch": {"ms": 119.25, "worker_cpu_ms": 180.0, "png_bytes": 39952}}

@@ -1,0 +1,112 @@
+# Linux capture Specification
+
+## Purpose
+
+Coding agents can check a trusted app on a Linux runner, save evidence of the outcome and render a page that supplies its own film frames.
+
+## Requirements
+
+### Requirement: Each session starts with fresh storage
+
+The browser MUST run without a desktop and keep storage private to the session.
+
+#### Scenario: Two jobs load the same fixture
+
+- **WHEN** one job saves a value in session storage
+- **THEN** the other job starts without that value
+
+### Requirement: Inspection returns current controls
+
+An inspection SHALL return up to 500 visible controls with IDs, names and CSS bounds.
+
+#### Scenario: A button gets replaced
+
+- **WHEN** an agent clicks an ID whose element has been replaced
+- **THEN** the operation reports a stale target
+
+### Requirement: Clicks reach an unambiguous target
+
+A click MUST use native pointer events and reject ambiguous, disabled or covered targets.
+
+#### Scenario: The checkout checks event trust
+
+- **WHEN** the agent fills a name and clicks the order button
+- **THEN** the fixture recognises a trusted click and shows the receipt
+
+### Requirement: Tests stop on a failed step
+
+A test SHALL identify the first failed step and stop before later actions.
+
+#### Scenario: A required receipt never appears
+
+- **WHEN** the wait deadline expires
+- **THEN** the test exits with an error and skips the following capture
+
+### Requirement: Capture follows the requested region
+
+Settled capture MUST sample the visible crop in device pixels after finite motion, including movement by a parent.
+
+#### Scenario: A panel slides 300 CSS pixels
+
+- **WHEN** the agent captures a 50 by 50 square in the panel at scale two
+- **THEN** the PNG contains the entire square at 100 by 100 pixels
+
+#### Scenario: A colour keeps changing inside the crop
+
+- **WHEN** the region fails to settle by the deadline
+- **THEN** the operation fails without replacing the destination
+
+### Requirement: Instant capture is explicit
+
+Instant capture SHALL skip readiness checks and only accept the full viewport.
+
+#### Scenario: The caller also supplies a crop
+
+- **WHEN** a caller combines instant mode with a region
+- **THEN** the request fails before writing a PNG
+
+### Requirement: Agents can reconstruct changed pixels
+
+The changes operation MUST identify the base frame and supply a lossless changed rectangle, with a full frame on reset.
+
+#### Scenario: No pixels change
+
+- **WHEN** two consecutive calls see the same image
+- **THEN** the second advances the sequence and omits image data
+
+### Requirement: MCP returns evidence inline
+
+MCP tools SHALL return images inline and reject output path arguments.
+
+#### Scenario: A capture specifies a host path
+
+- **WHEN** the client calls capture with a path
+- **THEN** the server returns an argument error
+
+### Requirement: Comparison counts exact changes
+
+The comparison SHALL count pixels that differ in any channel and optionally save a pair.
+
+#### Scenario: A single blue channel changes
+
+- **WHEN** the images differ in one pixel
+- **THEN** the count is one and the bounds cover that pixel
+
+#### Scenario: Image sizes differ
+
+- **WHEN** the two input dimensions differ
+- **THEN** comparison fails without writing a pair
+
+### Requirement: The film page controls time
+
+Recording SHALL await each frame at its index divided by the requested rate and publish the movie only after the encoder succeeds.
+
+#### Scenario: A page renders 24 distinct frames
+
+- **WHEN** a client records at 30 frames per second
+- **THEN** the video decodes to all 24 frames in order at the requested rate
+
+#### Scenario: Rendering fails on the second frame
+
+- **WHEN** the page throws during recording
+- **THEN** an existing movie at the destination stays intact

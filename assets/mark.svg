@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" role="img" aria-label="Cruncher">
+  <style>.jaw{stroke:#171717}@media (prefers-color-scheme:dark){.jaw{stroke:#f2f2f2}}</style>
+  <g class="jaw" stroke="#171717" stroke-width="8" stroke-linecap="round">
+    <path d="M10 58V36A26 26 0 0 1 36 10H58"/>
+    <path d="M26 48V36A10 10 0 0 1 36 26H48"/>
+    <path d="M86 38V60A26 26 0 0 1 60 86H38"/>
+    <path d="M70 48V60A10 10 0 0 1 60 70H48"/>
+  </g>
+  <circle cx="48" cy="48" r="11" fill="#1f5eff"/>
+</svg>

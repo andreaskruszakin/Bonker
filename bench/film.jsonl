@@ -1,0 +1,10 @@
+{"trial": 0, "path": "raw", "elapsed_ms": 1300.33, "cpu_ms": 3856.36, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 0, "path": "png", "elapsed_ms": 2087.43, "cpu_ms": 5168.57, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 1, "path": "png", "elapsed_ms": 2097.37, "cpu_ms": 3116.07, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 1, "path": "raw", "elapsed_ms": 1268.09, "cpu_ms": 1690.07, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 2, "path": "raw", "elapsed_ms": 1263.98, "cpu_ms": 1734.25, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 2, "path": "png", "elapsed_ms": 2088.77, "cpu_ms": 3093.9, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 3, "path": "png", "elapsed_ms": 2051.54, "cpu_ms": 5033.34, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 3, "path": "raw", "elapsed_ms": 1270.71, "cpu_ms": 1745.18, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 4, "path": "raw", "elapsed_ms": 1260.08, "cpu_ms": 1719.6, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}
+{"trial": 4, "path": "png", "elapsed_ms": 2078.57, "cpu_ms": 3078.95, "bytes": 485423, "frames": 48, "unique": 48, "decoded_sha256": "4c583fbced7a2909cb7c9f980a344e6c9afcdf3c25f38d80b2a36ca52eb36a88"}

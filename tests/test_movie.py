@@ -1,0 +1,80 @@
+import json
+import subprocess as sp
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from cruncher import CrunchError, Session
+from cruncher.media import compare
+
+
+class MediaTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+
+    def test_frame_order(self):
+        page = self.folder / "movie.html"
+        page.write_text("""<body style="margin:0"><script>
+        window.render = t => {document.body.style.background='rgb('+Math.round(t*30)*10+',20,90)'}
+        </script>""")
+        path = self.folder / "movie.mp4"
+        with Session(320, 180, 2) as session:
+            session.open(page)
+            session.record(path, frames=24, fps=30)
+        info = json.loads(
+            sp.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", path])
+        )["streams"]
+        self.assertEqual(len(info), 1)
+        stream = info[0]
+        self.assertEqual(
+            (stream["width"], stream["height"], stream["r_frame_rate"], stream["nb_frames"]),
+            (640, 360, "30/1", "24"),
+        )
+        samples = sp.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                path,
+                "-vf",
+                "crop=2:2:100:100",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "pipe:1",
+            ]
+        )
+        for i, v in enumerate(samples[::12]):
+            self.assertLessEqual(abs(v - i * 10), 4, (i, v))
+
+    def test_failed_record_preserves_output(self):
+        dest = self.folder / "movie.mp4"
+        dest.write_text("original")
+        page = self.folder / "bad.html"
+        page.write_text(
+            "<body><script>window.render=t=>{if(t>0)throw new Error('render failed')}</script>"
+        )
+        with Session(320, 180) as session:
+            session.open(page)
+            with self.assertRaises(CrunchError):
+                session.record(dest, frames=3)
+        self.assertEqual(dest.read_text(), "original")
+        self.assertEqual(list(self.folder.glob("*.mp4")), [dest])
+
+    def test_change_at_single_pixel(self):
+        a, b, pair = [self.folder / f"{name}.png" for name in "abc"]
+        image = Image.new("RGB", (40, 30), "white")
+        image.save(a)
+        image.putpixel((8, 9), (0, 0, 1))
+        image.save(b)
+        self.assertEqual(
+            compare(a, b, pair), {"changed": 1, "pixels": 1200, "bounds": (8, 9, 9, 10)}
+        )
+        with self.assertRaises(ValueError):
+            compare(a, pair, None)
