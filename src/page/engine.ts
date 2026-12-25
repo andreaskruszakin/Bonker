@@ -154,6 +154,9 @@ const inView = (element: Element) => new Promise<number>((resolve) => {
   real().requestAnimationFrame(() => {})
 })
 
+/** WebKit scrolls to what was focused from a timer of its own. One of ours, set after it, fires once that scroll has landed. */
+const revealed = () => new Promise<void>((resolve) => { real().setTimeout(resolve, 0) })
+
 export type TargetOptions = {
   strict: boolean; timeout: number; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'
 }
@@ -515,14 +518,17 @@ class Engine {
       return { done: chosen.map((option) => option.value) }
     }))
   }
-  focus(steps: Step[], handles: Element[], timeout: number, clear = false) {
-    return this.settle(() => until(timeout, () => {
+  async focus(steps: Step[], handles: Element[], timeout: number, clear = false) {
+    let moved = false
+    const result = await this.settle(() => until(timeout, () => {
       const element = one(steps, handles, true) as HTMLElement | undefined
       if (!element) return { wait: '' }
       // Focusing what is focused would be a no-op, but typing must start in a live document.
-      if (!clear && deepActive() !== element) element.focus()
+      if (!clear && deepActive() !== element) { element.focus(); moved = true }
       return { done: true }
     }))
+    if (moved) await revealed()
+    return result
   }
   blur(steps: Step[], handles: Element[], timeout: number) { return this.settle(() => until(timeout, () => { const element = one(steps, handles, true) as HTMLElement | undefined; if (!element) return { wait: '' }; element.blur(); return { done: true } })) }
   async scroll(steps: Step[], handles: Element[], timeout: number) {

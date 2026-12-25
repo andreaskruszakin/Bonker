@@ -70,3 +70,13 @@ test('the next look after a resize or a wheel sees what the page did about it', 
   await page.mouse.wheel(0, 200)
   expect(await page.locator('p').textContent()).toBe('wheeled')
 })
+test('focusing something off screen is over once the page has scrolled to it', async ({ page }) => {
+  await page.setContent(`<main style="height:400px;overflow:auto"><button>Top</button><div style="height:3000px"></div><button>Far</button></main>`)
+  const top = () => page.evaluate(() => document.querySelector('main')!.scrollTop)
+  for (let turn = 0; turn < 20; turn++) {
+    await page.getByRole('button', { name: 'Far' }).focus()
+    expect(await top()).toBeGreaterThan(2000)
+    await page.getByRole('button', { name: 'Top' }).focus()
+    expect(await top()).toBe(0)
+  }
+})
