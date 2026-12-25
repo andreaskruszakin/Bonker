@@ -1,5 +1,6 @@
 """Measure a retained tab independently of releasing the whole browser."""
 
+import argparse
 import ctypes as c
 import hashlib
 import json
@@ -30,7 +31,7 @@ def cpu_sample(pid):
     return sample
 
 
-def trial(executable, folder):
+def trial(executable, folder, *, settled=False):
     scene = Path("film/index.html").resolve()
     command = [executable, "session", scene, "--width", "1920", "--height", "1080", "--scale", "2"]
     proc = subprocess.Popen(
@@ -46,7 +47,7 @@ def trial(executable, folder):
         return reply["result"]
 
     def capture(name):
-        return ask(op="capture", instant=True, path=str(folder / name))
+        return ask(op="capture", instant=not settled, path=str(folder / name))
 
     try:
         ask()
@@ -102,13 +103,21 @@ def trial(executable, folder):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--settled", action="store_true", help="check the default verified capture path"
+    )
+    args = parser.parse_args()
     builds = {"current": "cruncher", "baseline": os.environ["CRUNCHER_BASELINE"]}
     with tempfile.TemporaryDirectory() as directory:
         reference = None
         for index in range(ROUNDS):
             for name in builds if index % 2 else reversed(builds):
-                result = trial(builds[name], Path(directory))
+                result = trial(builds[name], Path(directory), settled=args.settled)
                 reference = reference or result["rgb_sha256"]
                 if result["rgb_sha256"] != reference:
                     raise ValueError("Baseline and current screenshots differ")
-                print(json.dumps({"trial": index, "build": name, **result}), flush=True)
+                print(
+                    json.dumps({"trial": index, "build": name, "settled": args.settled, **result}),
+                    flush=True,
+                )

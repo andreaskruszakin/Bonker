@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="4K repeat capture measurements">
+<rect width="800" height="340" fill="#fafafa" rx="18"/>
+<g font-family="Inter,system-ui,sans-serif" font-size="17" fill="#222">
+<text x="26" y="38" font-size="21" font-weight="600">480 matching settled 4K screenshots</text>
+<text x="26" y="89">Active memory</text>
+<rect x="194" y="65" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="77" text-anchor="end">479.9 MiB</text>
+<rect x="194" y="88" width="355.11" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="100" text-anchor="end">448.4 MiB</text>
+<text x="770" y="89" text-anchor="end">-6.6%</text>
+<text x="26" y="153">Repeat capture</text>
+<rect x="194" y="129" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="141" text-anchor="end">230.5 ms</text>
+<rect x="194" y="152" width="363.57" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="164" text-anchor="end">220.5 ms</text>
+<text x="770" y="153" text-anchor="end">-4.3%</text>
+<text x="26" y="217">Process CPU</text>
+<rect x="194" y="193" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="205" text-anchor="end">198.4 ms</text>
+<rect x="194" y="216" width="375.94" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="228" text-anchor="end">196.3 ms</text>
+<text x="770" y="217" text-anchor="end">-1.1%</text>
+<text x="26" y="281">First after park</text>
+<rect x="194" y="257" width="380.00" height="12" fill="#a8adb6" rx="3"/>
+<text x="680" y="269" text-anchor="end">224.0 ms</text>
+<rect x="194" y="280" width="379.31" height="12" fill="#1859de" rx="3"/>
+<text x="680" y="292" text-anchor="end">223.6 ms</text>
+<text x="770" y="281" text-anchor="end">-0.2%</text>
+<text x="26" y="320">Gray: copied frame. Blue: retained WebKit frame. Shorter bars are better.</text>
+</g></svg>

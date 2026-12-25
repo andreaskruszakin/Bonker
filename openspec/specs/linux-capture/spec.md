@@ -105,6 +105,11 @@ Settled capture MUST sample the visible crop in device pixels after finite motio
 - **WHEN** the viewport has a solid colour and no elements take up height
 - **THEN** a full capture shows the painted background at the requested resolution
 
+#### Scenario: A full screenshot falls between incremental updates
+
+- **WHEN** the agent takes a settled screenshot after the counter advances
+- **THEN** the next incremental update still uses the last patch as its base and reports the changed pixels
+
 #### Scenario: A panel slides 300 CSS pixels
 
 - **WHEN** the agent captures a 50 by 50 square in the panel at scale two

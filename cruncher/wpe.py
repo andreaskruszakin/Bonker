@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from functools import cache
 from typing import TypeVar
+from weakref import finalize
 
 T = TypeVar("T")
 
@@ -50,7 +51,7 @@ _Tick = c.CFUNCTYPE(_int, _ptr)
 # Return type, then argument types. GLib resolves through WebKit's own handle,
 # so both sides share one copy of it.
 _SIGNATURES = {
-    "memcmp": (_int, _ptr, _str, c.c_size_t),
+    "memcmp": (_int, _ptr, _ptr, c.c_size_t),
     "g_object_new": (_ptr, c.c_size_t, _str, _ptr, _str, _ptr, _ptr),
     "g_object_unref": (None, _ptr),
     "g_signal_connect_data": (c.c_ulong, _ptr, _str, _ptr, _ptr, _ptr, _int),
@@ -59,6 +60,7 @@ _SIGNATURES = {
     "g_timeout_add": (_uint, _uint, _Tick, _ptr),
     "g_source_remove": (_int, _uint),
     "g_bytes_get_data": (_ptr, _ptr, c.POINTER(c.c_size_t)),
+    "g_bytes_ref": (_ptr, _ptr),
     "g_bytes_unref": (None, _ptr),
     "g_error_free": (None, _error),
     "jsc_value_to_string_as_bytes": (_ptr, _ptr),
@@ -295,7 +297,9 @@ class View:
                     raise
         return self._load_started
 
-    def snapshot(self, write=None, *, previous: bytes | None = None, encode=None) -> bytes:
+    def snapshot(
+        self, write=None, *, previous: bytes | c.Array | None = None, encode=None, retain=False
+    ) -> bytes | c.Array:
         """Paint now. Writers and encoders must finish before WebKit releases the image."""
 
         def consume(pixels):
@@ -308,7 +312,7 @@ class View:
         def start(request: int) -> None:
             self._lib.webkit_web_view_get_snapshot(self._view, 0, 0, None, self._ready, request)
 
-        def finish(result: int, error: c._Pointer) -> bytes | None:
+        def finish(result: int, error: c._Pointer) -> bytes | c.Array | None:
             image = self._lib.webkit_web_view_get_snapshot_finish(self._view, result, error)
             if not image:
                 return None
@@ -322,7 +326,7 @@ class View:
                 data = self._lib.webkit_image_as_bytes(image)
                 stride = self._lib.webkit_image_get_stride(image)
                 if write is None and encode is None:
-                    return self._copy(data, stride, previous)
+                    return self._copy(data, stride, previous, retain=retain)
                 width, height = size
                 if stride != width * 4:
                     return consume(self._copy(data, stride))
@@ -456,8 +460,10 @@ class View:
             if not self._lib.g_main_context_iteration(None, 0):
                 return
 
-    def _copy(self, data: int, stride: int, previous: bytes | None = None) -> bytes:
-        """Copy a GBytes image into tightly packed rows."""
+    def _copy(
+        self, data: int, stride: int, previous: bytes | c.Array | None = None, *, retain=False
+    ) -> bytes | c.Array:
+        """Read tightly packed rows. Padded images always need a copy."""
         width, height = self._pixels
         row, size = width * 4, c.c_size_t()
         start = self._lib.g_bytes_get_data(data, c.byref(size))
@@ -475,6 +481,12 @@ class View:
                 and self._lib.memcmp(start, previous, length) == 0
             ):
                 return previous
+            if retain:
+                # webkit_image_as_bytes is transfer-none. Keep a reference
+                # through the comparison, then drop it with the last reader.
+                pixels = (c.c_ubyte * length).from_address(start)
+                finalize(pixels, self._lib.g_bytes_unref, self._lib.g_bytes_ref(data))
+                return pixels
             return c.string_at(start, length)
         return b"".join(c.string_at(start + y * stride, row) for y in range(height))
 

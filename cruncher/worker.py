@@ -50,7 +50,7 @@ class Browser:
             raise ValueError("Region outside viewport.")
         return bounds
 
-    def image(self, selector, instant):
+    def image(self, selector, instant, *, retain=False):
         if instant:
             if selector:
                 raise ValueError("Instant capture requires the full viewport.")
@@ -59,7 +59,7 @@ class Browser:
         deadline = time.monotonic() + self.timeout
         box = self.region(selector, ready=True)
         view = self.view
-        last = view.snapshot(previous=self.previous)
+        last = view.snapshot(previous=self.previous, retain=retain)
         initial = view.presentations
         ticks = 0
         stable = 0
@@ -81,7 +81,7 @@ class Browser:
             # needs consecutive matches to rule out two-frame cycles.
             if ticks == 1 and initial == view.presentations:
                 continue
-            current = view.snapshot(previous=last)
+            current = view.snapshot(previous=last, retain=retain)
             same = current == last
             if selector and not same:
                 stride = self.size[0] * 4
@@ -169,7 +169,9 @@ class Browser:
                 box = (0, 0, *self.size)
                 data = self.view.snapshot(encode=lambda raw: png.encode(raw, self.size, box))
             else:
-                pixels, box = self.image(selector, instant)
+                # A full export only needs the native frame until encoding.
+                # Patches and moving crops continue to use owned byte strings.
+                pixels, box = self.image(selector, instant, retain=not selector)
                 data = png.encode(pixels, self.size, box)
             if op == "capture":
                 with media.output(args["path"], ".png") as tmp:

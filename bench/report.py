@@ -136,16 +136,20 @@ def encoder_chart():
     return "\n".join([*parts, "</g></svg>", ""])
 
 
-def idle_chart():
-    samples = rows("idle-precise")
+def idle_chart(*, settled=False):
+    samples = rows("settled-memory" if settled else "idle-precise")
     groups = [[s for s in samples if s["build"] == k] for k in ("baseline", "current")]
     if any(len(group) != 10 for group in groups) or len({s["rgb_sha256"] for s in samples}) != 1:
         raise ValueError("Expected ten pairs with matching 4K pixels")
+    if any(s.get("settled", False) != settled for s in samples):
+        raise ValueError("Mixed capture modes")
+    heading = "480 matching settled 4K screenshots" if settled else "480 matching 4K screenshots"
+    method = "retained WebKit frame" if settled else "direct encoding"
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" role="img" aria-label="4K repeat capture measurements">',
         '<rect width="800" height="340" fill="#fafafa" rx="18"/>',
         '<g font-family="Inter,system-ui,sans-serif" font-size="17" fill="#222">',
-        '<text x="26" y="38" font-size="21" font-weight="600">480 matching 4K screenshots</text>',
+        f'<text x="26" y="38" font-size="21" font-weight="600">{heading}</text>',
     ]
     for i, (key, title, unit) in enumerate(
         [
@@ -169,7 +173,7 @@ def idle_chart():
             f'<text x="770" y="{top + 12}" text-anchor="end">{after / before - 1:+.1%}</text>'
         )
     parts.append(
-        '<text x="26" y="320">Gray: copied frame. Blue: direct encoding. Shorter bars are better.</text>'
+        f'<text x="26" y="320">Gray: copied frame. Blue: {method}. Shorter bars are better.</text>'
     )
     return "\n".join([*parts, "</g></svg>", ""])
 
@@ -227,4 +231,5 @@ if __name__ == "__main__":
     Path("assets/benchmarks.svg").write_text(draw())
     Path("assets/encoder.svg").write_text(encoder_chart())
     Path("assets/idle.svg").write_text(idle_chart())
+    Path("assets/settled-memory.svg").write_text(idle_chart(settled=True))
     Path("assets/switches.svg").write_text(live_chart())

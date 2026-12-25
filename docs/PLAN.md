@@ -53,3 +53,11 @@ The latest dashboard still spends time reordering BGRA bytes before PNG compress
 Compare CPU dispatch with a forced scalar build, including odd row widths and native
 fallback. Require identical PNG bytes and matching decoded pixels across the whole
 ten-step sequence. Discard cached output when it costs extra resident memory.
+
+## Settled frame memory
+
+Check whether a GLib reference to the first immutable snapshot saves a full
+allocation during the next comparison. Test the last pixel, stride padding,
+truncation and final release. Compare normal and reduced motion with the same
+page and pixel references. Leave cache and tile settings alone unless they
+improve the repeated workload. Keep an owned baseline for changed rectangles.

@@ -36,7 +36,7 @@ Across [12 pairs](agent.jsonl) on the devbox, tool discovery fell from 74 to 25 
 
 With the earlier executable in `CRUNCHER_BASELINE`, run `python bench/idle.py`. The [initial run](idle.jsonl) used six alternating pairs of fresh sessions on the first frame of the launch film. Each session wrote an initial instant PNG, six timed repeats and one after `park`. All 96 decoded images matched the same RGB reference at 3840 × 2160.
 
-Direct encoding lowered median active process-tree PSS from 478.5 to 447.0 MiB. It avoids a second full BGRA allocation by finishing PNG encoding before WebKit releases the buffer. Settled captures and patches still own the pixels needed for comparison.
+Direct encoding lowered median active process-tree PSS from 478.5 to 447.0 MiB. It avoids a second full BGRA allocation by finishing PNG encoding before WebKit releases the buffer.
 
 Repeat time went from 108.5 to 104.7 ms. Sampled CPU per capture went from 111.7 to 113.3 ms. The first resumed image took 101.1 ms against 104.3 ms. These are samples on a shared host. A separate trial returning free heap pages to Linux at each pause made the next capture slower, so `park` keeps those allocations available.
 
@@ -45,6 +45,14 @@ The initial CPU difference was one 10 ms accounting tick over six screenshots. T
 In the [longer run](idle-precise.jsonl), all 480 images matched. Per capture, elapsed time fell from 105.7 to 100.2 ms and CPU time fell from 106.0 to 100.5 ms. Both fell in all ten pairs. Active memory fell from 478.3 to 446.6 MiB. The earlier increase in sampled CPU did not repeat. Both batch length and accounting changed, so the measurements cannot tell us how much each contributed.
 
 ![4K active memory, repeat and resume time, and CPU measured with Linux process clocks](../assets/idle.svg)
+
+### Settled full-screen captures
+
+Run `python bench/idle.py --settled` with the previous executable in `CRUNCHER_BASELINE`. This time each request waits for two matching exports. The worker holds a reference to WebKit's immutable pixels through comparison and encoding. Padded rows, cropped captures and patch baselines still use owned copies. Every new screenshot samples WebKit again.
+
+Across [ten pairs](settled-memory.jsonl) against `9061b72`, all 480 PNGs decoded to the same pixels. Memory fell in every pair, from 479.9 to 448.4 MiB in the median. Repeat time fell from 230.5 to 220.5 ms. CPU time fell from 198.4 to 196.3 ms. Median resume time differed by less than half a millisecond and varied in both directions.
+
+![Retained memory, repeat time, CPU time and first capture after parking for 480 settled screenshots](../assets/settled-memory.svg)
 
 ## Layout accuracy
 
