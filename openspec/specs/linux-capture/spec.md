@@ -18,13 +18,13 @@ The `bonker-linux` distribution MUST expose the `bonker` command and Python clie
 #### Scenario: The launch film compares warm screenshots
 
 - **WHEN** the announcement is rebuilt from the stored dashboard measurements
-- **THEN** the displayed speed ratio and PNG reduction use the medians for Bonker and standard Playwright Chromium across twelve complete rounds
+- **THEN** the displayed speed ratio uses the medians for Bonker and standard Playwright Chromium across twelve complete rounds
 
-#### Scenario: The launch film compares a live app workflow
+#### Scenario: The launch film compares a whole checkout
 
-- **WHEN** the film reports CPU and elapsed time for eight checked switches with screenshots
-- **THEN** both reductions use five complete runs of default Bonker and tuned Chromium, with startup included only in elapsed time
-- **AND** the film keeps the original checkout timing and identifies the live comparison separately from the warm dashboard test
+- **WHEN** the film reports time and CPU for the checkout test
+- **THEN** both reductions compare instant Bonker with ordinary Playwright Chromium over twenty complete rounds, from launch to exit
+- **AND** the film keeps the original checkout timing and shows this comparison apart from the warm dashboard test
 
 ### Requirement: Each session starts with fresh storage
 

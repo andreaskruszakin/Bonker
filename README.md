@@ -37,11 +37,19 @@ Bonker is a browser driver. You install it as a development tool, and your agent
 
 **Linux alpha.** Use it on trusted apps and fixtures. Bonker drives [WPE WebKit](https://wpewebkit.org/) directly. Playwright supplies the engine, a separate download of about 300 MB once unpacked. Each session owns a fresh browser view and discards its storage on exit.
 
-## What the launch numbers mean
+## How fast is it?
 
-- **6.2× faster warm screenshots, 33% smaller PNGs.** One static [1600 × 900 dashboard](bench/README.md#bonker-announcement), instant capture against standard Playwright Chromium. Against tuned Chromium the speed ratio was 3.0×. This excludes launch and motion checks.
-- **48% less CPU time, 7% less elapsed time.** On a [live documentation site](bench/README.md#live-app-comparison), default Bonker checked eight page switches and saved eight settled screenshots against tuned Chromium. CPU time excludes startup. Elapsed time includes it. These are medians of five runs on one Linux host.
-- **Where to keep Chromium.** WebKit draws some pages differently. Test Chromium-specific behaviour in Chromium. Sharing one Chromium browser across isolated contexts can use less RAM than running several Bonker workers. The [low-memory option](docs/LINUX.md#low-memory-sessions) helps state checks but can slow frequent screenshots.
+[`bench/job.py`](bench/README.md#whole-jobs) times a whole job from launch to exit. Playwright runs the way its docs show: a click, a wait and `page.screenshot()`. Both check the same text before saving a picture. The drivers took turns on one busy Linux host.
+
+![Time and CPU for a checkout, ten counter steps and a real documentation app](assets/jobs.svg)
+
+- **Instant mode took 44% less time on the checkout, 64% on ten steps and 27% on a real app.** It finished first in every round. Like Playwright, it saves the page as it is once the check passes.
+- **The default waits for motion to end.** On the docs app, where every page change animates, 71 of Playwright's 80 pictures show a transition halfway. None of Bonker's 80 do. Waiting costs time. That job took 62% longer than Playwright, while the two still pages took 26% and 33% less.
+- **CPU time was 47% lower on the checkout and about the same on the docs app**, both in instant mode.
+- **Memory is a draw for one agent.** Bonker used 256 to 408 MiB and Chromium 273 to 388. For several agents at once, [one shared Chromium uses less](docs/LINUX.md#when-three-agents-work-together).
+- **Warm screenshots are 5.6× faster.** 26 ms against 146 ms on one open [dashboard](bench/README.md#bonker-announcement), in instant mode. This leaves out launch and motion checks.
+
+WebKit draws some pages differently, so keep a Chromium test for anything that is specific to Chromium.
 
 ## Architecture
 
@@ -78,7 +86,12 @@ flowchart LR
 
 ## Try a checkout
 
-Start in the repository root. CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ with `python3-venv`, and Node 20+. Install Git LFS before cloning if you want the [Bonker announcement](exports/bonker-15s.mp4).
+```sh
+git clone https://github.com/andreaskruszakin/Bonker
+cd Bonker
+```
+
+CI tests installed wheels on Ubuntu 24.04 and Debian 12 on x86-64. This setup requires Python 3.10+ with `python3-venv`, and Node 20+. Install Git LFS before cloning if you want the [Bonker announcement](exports/bonker-15s.mp4).
 
 ```sh
 python3 -m venv .venv
@@ -89,8 +102,6 @@ bonker doctor
 bonker inspect examples/checkout.html
 bonker test examples/checkout.html examples/checkout.json
 ```
-
-Upgrading from Cruncher? Install `bonker-linux` from this checkout in a fresh virtual environment. Existing `cruncher` commands and `from cruncher import Session, CrunchError` still work. Use `bonker`, `from bonker import Session, BonkError` and `BONKER_WPE` for new jobs. The old runtime variable `CRUNCHER_WPE` still works when the new one is unset.
 
 The [checkout flow](examples/checkout.json) fills in Alex's name, clicks Place order and checks that "Paid by Alex" and "$12" appear together as the receipt settles. A failed check leaves the previous `out/receipt.png` intact. The demo rejects synthetic clicks.
 
@@ -190,11 +201,11 @@ bonker record examples/counter.html --width 1920 --height 1080 --frames 120 --fp
 
 The [Bonker launch film](film/index.html) uses this API. Install Inter and run `bash film/render.sh` to rebuild the 15-second 4K master and GIF. The checkout plays at its original speed, as in the [12-second cut](exports/bonker-12s.mp4). The [faster nine-second cut](exports/bonker-9s.mp4) is still available. The [original eight-second scene](film/reference.html) and its [master](exports/cruncher-8s.mp4) remain the fixed inputs for the [recording comparisons](bench/README.md#production-film).
 
-## What gets faster?
+## More measurements
 
-Start with the [real app comparison](docs/LINUX.md) if you're choosing a runner. It includes startup, checked interactions and the cost of waiting for two matching screenshots. For a Chromium-specific regression, keep a Chromium test.
+The [Linux guide](docs/LINUX.md) compares longer runs on a real app, low-memory sessions and three agents at once. In those runs every driver has to prove that the picture has settled, and Chromium runs with and without extra flags.
 
-On the [1600 × 900 dashboard](bench/README.md#bonker-announcement), Bonker captured a warm PNG in 16.4 ms against 101.3 ms in Playwright Chromium and 50.0 ms in tuned Chromium. The PNG was 33% smaller than standard Chromium's. This measures instant capture on a static page. The default settled capture took 66.7 ms in Bonker.
+On the [1600 × 900 dashboard](bench/README.md#bonker-announcement), Bonker captured a warm PNG in 26.1 ms against 145.9 ms in Playwright Chromium and 69.1 ms in tuned Chromium. This is instant capture on a static page. The default settled capture took 67.8 ms. Image size depends on the page. This flat dashboard came out 33% smaller than Chromium's, and the docs app 6% larger.
 
 On a ten-click counter, sending changed rectangles cut PNG data by 75%. We reconstructed 100 images and checked every pixel against a second run. In a separate 48-frame film test, skipping PNG compression and decompression cut render time by 39%. Both paths produced identical decoded video frames.
 
@@ -209,6 +220,8 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 python -m unittest discover -s bench -v
 ```
+
+Upgrading from Cruncher? Install `bonker-linux` from this checkout in a fresh virtual environment. Existing `cruncher` commands and `from cruncher import Session, CrunchError` still work. Use `bonker`, `from bonker import Session, BonkError` and `BONKER_WPE` for new jobs. The old runtime variable `CRUNCHER_WPE` still works when the new one is unset.
 
 [Behaviour spec](openspec/specs/linux-capture/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
 
