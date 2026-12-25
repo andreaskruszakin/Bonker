@@ -28,7 +28,7 @@ The [announcement run](launch.jsonl) used the installed Bonker 0.1.0 Linux wheel
 
 The 6.2× speed ratio and 33% PNG reduction use unrounded medians against **standard Playwright Chromium**. Against tuned Chromium, the speed ratio is 3.0×. These figures exclude startup and waiting for motion. Every repeat matched its own driver's initial pixels. Different engines draw different pixels. See [screenshot fidelity](#screenshot-fidelity) before using one to validate another.
 
-The nine-second announcement uses the original checkout as an illustration. The measured page is `bench/dashboard.html`. The [film benchmark](#production-film) still uses `film/reference.html`, the unmodified eight-second animation. Historical logs retain the engine key `cruncher`.
+The 12-second announcement shows the original checkout at normal speed as an illustration. The measured page is `bench/dashboard.html`. The [film benchmark](#production-film) still uses `film/reference.html`, the unmodified eight-second animation. Historical logs retain the engine key `cruncher`.
 
 ## Add the Linux Scene reference
 
