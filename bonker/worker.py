@@ -279,7 +279,11 @@ def main():
         try:
             send(result=True)
             with sock.makefile("rb") as reader:
-                for line in reader:
+                while True:
+                    browser.view.run_until_readable(sock.fileno())
+                    line = reader.readline()
+                    if not line:
+                        break
                     op, args = json.loads(line)
                     try:
                         result = browser.handle(op, args, lambda index: send(progress=index))

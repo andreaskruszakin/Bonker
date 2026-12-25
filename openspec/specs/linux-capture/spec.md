@@ -35,6 +35,15 @@ The browser MUST run without a desktop and keep storage private to the session.
 - **WHEN** one job saves a value in session storage
 - **THEN** the other job starts without that value
 
+### Requirement: The page keeps running between commands
+
+Timers, animations and navigation MUST continue while the client is idle, until it parks or releases the view.
+
+#### Scenario: An agent thinks for a second after a click
+
+- **WHEN** the click started a short slide and the agent takes an instant screenshot later
+- **THEN** the picture shows the panel where it came to rest
+
 ### Requirement: Agents can choose a lower-memory browser session
 
 The CLI, Python and MCP server MUST offer a per-session low-memory option without changing the default. It MUST keep the requested resolution, motion preference, browser input and state checks. If the engine cannot apply the option, startup MUST report that failure.

@@ -195,6 +195,18 @@ class FlowTests(unittest.TestCase):
         with self.assertRaises(BonkError):
             self.page.fill("input[type=number]", "many")
 
+    def test_motion_goes_on_while_the_agent_thinks(self):
+        self.html("""<style>#box{width:80px;height:80px;background:red;transition:margin .1s}
+        #box.go{margin-left:200px}</style><div id=box></div>
+        <button onclick="box.className='go'" style="height:40px">Go</button>""")
+        self.page.click("button")
+        time.sleep(0.6)
+        path = self.root / "moved.png"
+        self.page.capture(path, instant=True)
+        with Image.open(path) as image:
+            self.assertEqual(image.getpixel((240, 40)), (255, 0, 0))
+            self.assertEqual(image.getpixel((40, 40)), (255, 255, 255))
+
     def test_wait_skips_a_hidden_duplicate(self):
         self.html("<nav hidden>Menu</nav><nav>Menu</nav>")
         self.page.wait("nav", "Menu")

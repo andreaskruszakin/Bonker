@@ -159,7 +159,7 @@ Add Bonker to your agent's MCP settings with the full path to the installed comm
 
 To try it on the sample checkout, run `bonker mcp examples/checkout.html` from the repository root. Connecting, listing tools and pinging the server start no browser. The first page action loads the configured source. The client can `inspect`, `click`, `scroll`, `fill`, `wait`, `wait_all`, `capture` and request `changes`. Images come back inline. The server exposes no arbitrary script or output path tool.
 
-- `park` pauses presentation and keeps the page. Use it between actions.
+- `park` pauses presentation and keeps the page. An open page runs between actions, as it would in a window, so park one that animates while the agent works on something else.
 - `reopen` returns to the configured source in the same session, for example after a failed link. It takes no URL.
 - `release` closes the browser and discards its storage while the MCP connection stays open. The next page action starts a fresh session. Inspect again before using control IDs.
 

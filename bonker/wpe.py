@@ -25,6 +25,7 @@ BUTTON1_HELD = 1 << 8
 LOAD_STARTED, LOAD_COMMITTED, LOAD_FINISHED = 0, 2, 3
 DIALOGS = {0: "alert", 1: "confirm", 2: "prompt"}
 LEAVE_PAGE = 3
+READABLE = 1 | 8 | 16  # data, error or hang-up
 NETWORK_ERROR_CANCELLED, POLICY_ERROR_INTERRUPTED = 302, 102
 
 _ptr, _int, _uint, _str, _double = c.c_void_p, c.c_int, c.c_uint, c.c_char_p, c.c_double
@@ -56,6 +57,7 @@ _ScriptDialog = c.CFUNCTYPE(_int, _ptr, _ptr, _ptr)
 _Create = c.CFUNCTYPE(_ptr, _ptr, _ptr, _ptr)
 _AsyncReady = c.CFUNCTYPE(None, _ptr, _ptr, _ptr)
 _Tick = c.CFUNCTYPE(_int, _ptr)
+_Readable = c.CFUNCTYPE(_int, _int, _int, _ptr)
 
 # Return type, then argument types. GLib resolves through WebKit's own handle,
 # so both sides share one copy of it.
@@ -68,6 +70,7 @@ _SIGNATURES = {
     "g_main_context_iteration": (_int, _ptr, _int),
     "g_timeout_add": (_uint, _uint, _Tick, _ptr),
     "g_source_remove": (_int, _uint),
+    "g_unix_fd_add": (_uint, _int, _int, _Readable, _ptr),
     "g_bytes_get_data": (_ptr, _ptr, c.POINTER(c.c_size_t)),
     "g_bytes_ref": (_ptr, _ptr),
     "g_bytes_unref": (None, _ptr),
@@ -530,6 +533,24 @@ class View:
                 self._lib.g_main_context_iteration(None, 1)
         finally:
             self._lib.g_source_remove(timer)
+
+    def run_until_readable(self, fd: int) -> None:
+        """Keep the page running until `fd` has something to read.
+
+        WebKit waits for this loop before it draws the next frame. Without it,
+        animations stop between two commands and a later screenshot shows a
+        moment that has long passed.
+        """
+        ready = []
+
+        @_Readable
+        def notice(_fd: int, _condition: int, _data: None) -> int:
+            ready.append(True)
+            return 0  # removes the source
+
+        self._lib.g_unix_fd_add(fd, READABLE, notice, None)
+        while not ready:
+            self._lib.g_main_context_iteration(None, 1)
 
     def _drain(self) -> None:
         """Handle what has already arrived, bounded in case a page never goes quiet."""
