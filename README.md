@@ -118,9 +118,9 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 Both tools run [the same script](bench/flows.mjs) in the same browser build, and took turns for 15 rounds. A job starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **The checkout takes 47% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
-- **Ten clicks with ten pictures take 23% less time in Chromium and 3% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
-- **In Chromium the checkout uses 52% less CPU and 35% less memory.** WebKit needs 22% less memory. Its ten-click job costs 14% more CPU than Playwright's.
+- **The checkout takes 39% less time in Chromium and 28% less in WebKit.** Fill, click, check, one picture.
+- **Ten clicks with ten pictures take 17% less time in Chromium and 4% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
+- **In Chromium the checkout uses 49% less CPU and 35% less memory.** WebKit needs 22% less memory. Its ten-click job costs 15% more CPU than Playwright's.
 - **A design system's own suite, 700 tests: 6 min 27 s against 8 min 40 s, 26% less.** Its files import `@playwright/test`, and not one line changed. Three runs each, all of them listed in `bench/suites.json`.
 - **Our parity file, 54 tests: 7.2 s against 15.6 s, 54% less.** Two workers each. You can [run this one yourself](bench/README.md#real-test-suites).
 

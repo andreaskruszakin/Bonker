@@ -3,18 +3,18 @@
   "checkout": {
    "chromium": {
     "bonker": {
-     "ms": 385,
-     "cpu": 478,
-     "memory": 154
+     "ms": 362,
+     "cpu": 436,
+     "memory": 155
     },
     "playwright": {
-     "ms": 724,
-     "cpu": 991,
+     "ms": 598,
+     "cpu": 849,
      "memory": 238
     },
     "less": {
-     "ms": 47,
-     "cpu": 52,
+     "ms": 39,
+     "cpu": 49,
      "memory": 35
     },
     "won": 15,
@@ -22,39 +22,39 @@
    },
    "webkit": {
     "bonker": {
-     "ms": 768,
-     "cpu": 1130,
+     "ms": 606,
+     "cpu": 1056,
      "memory": 292
     },
     "playwright": {
-     "ms": 1045,
-     "cpu": 1678,
-     "memory": 375
+     "ms": 845,
+     "cpu": 1448,
+     "memory": 376
     },
     "less": {
-     "ms": 27,
-     "cpu": 33,
+     "ms": 28,
+     "cpu": 27,
      "memory": 22
     },
-    "won": 14,
+    "won": 15,
     "of": 15
    }
   },
   "counter": {
    "chromium": {
     "bonker": {
-     "ms": 1470,
-     "cpu": 1188,
+     "ms": 1554,
+     "cpu": 1281,
      "memory": 152
     },
     "playwright": {
-     "ms": 1921,
-     "cpu": 2006,
+     "ms": 1870,
+     "cpu": 1992,
      "memory": 238
     },
     "less": {
-     "ms": 23,
-     "cpu": 41,
+     "ms": 17,
+     "cpu": 36,
      "memory": 36
     },
     "won": 15,
@@ -62,21 +62,21 @@
    },
    "webkit": {
     "bonker": {
-     "ms": 2428,
-     "cpu": 3162,
+     "ms": 2054,
+     "cpu": 2801,
      "memory": 282
     },
     "playwright": {
-     "ms": 2493,
-     "cpu": 2772,
+     "ms": 2146,
+     "cpu": 2444,
      "memory": 371
     },
     "less": {
-     "ms": 3,
-     "cpu": -14,
+     "ms": 4,
+     "cpu": -15,
      "memory": 24
     },
-    "won": 12,
+    "won": 14,
     "of": 15
    }
   }
