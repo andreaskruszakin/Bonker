@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { test, expect } from '@playwright/test'
 
 test('fills a field and clicks a button', async ({ page }) => {
@@ -79,4 +80,45 @@ test('focusing something off screen is over once the page has scrolled to it', a
     await page.getByRole('button', { name: 'Top' }).focus()
     expect(await top()).toBe(0)
   }
+})
+test('a goto that shows no page ends at once, and the next one works', async ({ page }) => {
+  const server = createServer((request, response) => {
+    if (request.url === '/file') response.setHeader('content-disposition', 'attachment; filename="report.txt"')
+    else response.setHeader('content-type', 'text/html')
+    response.end('<title>Next</title>')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  page.setDefaultNavigationTimeout(5000)
+  // A browser refuses port 1 before it asks for anything, and nothing listens on the second one.
+  for (const url of [`${base}/file`, 'http://localhost:1/', 'http://127.0.0.1:9999/', 'http://nowhere.invalid/']) {
+    const error: Error = await page.goto(url).then(() => new Error('it went through'), (error: Error) => error)
+    expect(error.message).toMatch(/^page\.goto: (?!Timeout)/)
+    await page.goto(`${base}/next`)
+    await expect(page).toHaveTitle('Next')
+  }
+  server.closeAllConnections()
+  server.close()
+})
+test('a tab icon is not one of the page\'s requests', async ({ page }) => {
+  const seen: string[] = []
+  page.on('request', (request) => seen.push(new URL(request.url()).pathname))
+  const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end('<title>Icon</title>') })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/`)
+  await page.evaluate(() => fetch('/later').then((response) => response.text()))
+  expect(seen).toEqual(['/', '/later'])
+  server.closeAllConnections()
+  server.close()
+})
+test('a page without JavaScript can be read and pressed', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'firefox', 'goto and click hang in Chromium and WebKit when JavaScript is off')
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto('data:text/html,<noscript>No script</noscript><label><input type="checkbox">Agree</label><script>document.body.append("ran")</script>')
+  expect(await page.locator('body').innerText()).toContain('No script')
+  await page.getByLabel('Agree').click()
+  await expect(page.getByLabel('Agree')).toBeChecked()
+  expect(await page.locator('body').innerText()).not.toContain('ran')
+  await context.close()
 })

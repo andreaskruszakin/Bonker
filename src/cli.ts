@@ -21,7 +21,7 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   -u, --update-snapshots        save new pictures
   --list                        print the tests, run nothing
   --shard <n/total>             one part of the suite
-  --browser <name>              chromium or webkit, without a config
+  --browser <name>              chromium, webkit or firefox, without a config
   --headed                      show the browser
 `
 function parseTest(args: string[]): Options {
@@ -66,7 +66,7 @@ function parseTest(args: string[]): Options {
   return options
 }
 
-const help = `Bonker drives a real browser: Chromium, or the WebKit in Safari.
+const help = `Bonker drives a real browser: Chromium, the WebKit in Safari, or Firefox.
 
 Open a page, act on it, prove it. The browser stays open between commands.
 
@@ -116,17 +116,17 @@ Every action answers with what changed, console errors and failed requests.
 
 async function doctor() {
   const { findBrowser } = await import('./engine/launch.ts')
-  const { chromium, webkit } = await import('./api/browser.ts')
+  const { chromium, firefox, webkit } = await import('./api/browser.ts')
   const { ffmpegPath } = await import('./api/video.ts')
   let bad = 0
-  for (const type of [chromium, webkit]) {
+  for (const type of [chromium, webkit, firefox]) {
     const began = performance.now()
     try {
       const browser = await type.launch({ timeout: 20_000 })
       const page = await browser.newPage()
       await page.setContent('<h1>ok</h1>')
       await browser.close()
-      process.stdout.write(`${type.name()}: ready in ${Math.round(performance.now() - began)} ms, ${findBrowser(type.name() as 'chromium')}\n`)
+      process.stdout.write(`${type.name()}: ready in ${Math.round(performance.now() - began)} ms, ${findBrowser(type.name())}\n`)
     } catch (error) {
       bad++
       const [message = ''] = (error as Error).message.split('\n')
@@ -137,7 +137,7 @@ async function doctor() {
   }
   const { spawnSync } = await import('node:child_process')
   process.stdout.write(spawnSync(ffmpegPath(), ['-version']).status === 0 ? `ffmpeg: ${ffmpegPath()}\n` : 'ffmpeg: missing, only films need it\n')
-  return bad === 2 ? 1 : 0
+  return bad === 3 ? 1 : 0
 }
 
 async function version() { const { readFile } = await import('node:fs/promises'); return JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version as string }

@@ -203,10 +203,8 @@ export class Page extends LocatorOwner implements PageHost {
     if (from) {
       request._from = from
       from._to = request
-      from._finished = true
-      from._settle()
-      frame?._inflight.delete(info.id)
-      this.emit('requestfinished', from)
+      // Firefox has already said so by itself.
+      if (!from._finished) { from._finished = true; from._settle(); frame?._inflight.delete(info.id); this.emit('requestfinished', from) }
     }
     this.requests.set(info.id, request)
     if (info.documentId) this._documents.set(info.documentId, { request })
@@ -243,7 +241,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!request) return
     this.announce(request)
     request._failure = error
-    if (!/ERR_ABORTED|cancel/i.test(error)) this.note('request', `${request.method()} ${request.url()} failed: ${error}`)
+    if (!/ERR_ABORTED|BINDING_ABORTED|cancel/i.test(error)) this.note('request', `${request.method()} ${request.url()} failed: ${error}`)
     this.done(request, id)
     if (request.isNavigationRequest()) { const frame = this.frameMap.get(request._info.frameId ?? ''); if (frame?._leaving && frame._loaderId !== request._info.documentId) { frame._leaving = undefined; frame._changed() } }
     this.emit('requestfailed', request)

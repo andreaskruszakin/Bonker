@@ -5,4 +5,9 @@ src/runner/devices.json is the device table from Playwright
 (https://github.com/microsoft/playwright), copyright (c) Microsoft Corporation,
 used under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0).
 
+src/engine/firefox.ts speaks Juggler, the protocol inside Playwright's Firefox build.
+Its tables for request types and permissions, and the way it maps messages to events,
+follow Playwright's own Firefox client (packages/playwright-core/src/server/firefox),
+copyright (c) Microsoft Corporation and Google Inc., used under the Apache License 2.0.
+
 The browsers themselves are not part of this package.

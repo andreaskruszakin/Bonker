@@ -1,4 +1,4 @@
-import { chromium, webkit, request as requestType, type Browser } from '../api/browser.ts'
+import { chromium, firefox, webkit, request as requestType, type Browser } from '../api/browser.ts'
 import { ambient } from '../api/ambient.ts'
 import { TimeoutError } from '../api/util.ts'
 import type { BrowserContext, ContextOptions } from '../api/context.ts'
@@ -45,7 +45,6 @@ const contextDefaults: ContextOptions = { acceptDownloads: true, bypassCSP: fals
 export const selectors = { register: async () => { throw new Error('Custom selector engines are not supported') }, setTestIdAttribute: (name: string) => setTestId(name) }
 let setTestId: (name: string) => void = () => {}
 export const useTestId = (set: (name: string) => void) => { setTestId = set }
-export const firefox = { name: () => 'firefox', executablePath: () => '', launch: async () => { throw new Error('Bonker drives Chromium and WebKit. Firefox is not supported.') } }
 export const errors = { TimeoutError }
 export const playwright = { chromium, webkit, firefox, request: requestType, devices, selectors, errors }
 
@@ -68,7 +67,7 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
   screenshot: ['off', { scope: 'worker', option: true }], video: ['off', { scope: 'worker', option: true }], trace: ['off', { scope: 'worker', option: true }],
   _launch: [async ({ launchOptions, headless, channel }: any, use: Uses) => { ambient.launchOptions = { ...launchOptions, headless, channel }; await use(ambient.launchOptions); ambient.launchOptions = undefined }, { scope: 'worker', auto: true, deps: ['launchOptions', 'headless', 'channel'] }],
   browser: [async ({ browserName }: any, use: Uses) => {
-    const type = browserName === 'webkit' ? webkit : browserName === 'chromium' ? chromium : (firefox as unknown as typeof chromium)
+    const type = browserName === 'webkit' ? webkit : browserName === 'chromium' ? chromium : firefox
     const browser = await type.launch()
     await use(browser)
     dropSpare()

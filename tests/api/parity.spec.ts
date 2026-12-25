@@ -103,6 +103,15 @@ test('downloads', async ({ page }) => {
   expect(download.suggestedFilename()).toBe('report.txt')
   expect(await readFile((await download.path())!, 'utf8')).toBe('forty-two')
 })
+test('extra headers of a context are replaced as a whole', async ({ browser }) => {
+  const context = await browser.newContext({ extraHTTPHeaders: { 'x-first': '1' } })
+  const page = await context.newPage()
+  const sent = async () => { const response = await page.goto(`${base}/next`); const headers = await response!.request().allHeaders(); return [headers['x-first'], headers['x-second']] }
+  expect(await sent()).toEqual(['1', undefined])
+  await context.setExtraHTTPHeaders({ 'x-second': '2' })
+  expect(await sent()).toEqual([undefined, '2'])
+  await context.close()
+})
 test('answers dialogs, inside a click handler too', async ({ page }) => {
   await page.setContent('<button onclick="this.textContent = confirm(\'Sure?\') ? prompt(\'Name?\', \'x\') : \'no\'">Ask</button>')
   const seen: string[] = []
@@ -200,6 +209,20 @@ test('mouse: drag, wheel, right click and double click', async ({ page }) => {
   await page.mouse.wheel(0, 400)
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(400)
 })
+test('a click scrolls only what has to move, and puts the target in the middle of it', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 400 })
+  await page.setContent(`<!doctype html><style>body{margin:0;height:3000px}button{display:block;height:20px;margin:0;padding:0;border:0}#list{position:absolute;top:100px;height:200px;width:200px;overflow:auto}</style>
+    <button>Here</button><div id="list"><div style="height:600px"></div><button>Row</button><div style="height:600px"></div></div><button style="position:absolute;top:1500px">Below</button>`)
+  const at = () => page.evaluate(() => [scrollY, document.getElementById('list')!.scrollTop])
+  await page.getByText('Here').click()
+  expect(await at()).toEqual([0, 0])
+  await page.getByText('Row').click()
+  expect(await at()).toEqual([0, 510])
+  await page.getByText('Row').click()
+  expect(await at()).toEqual([0, 510])
+  await page.getByText('Below').click()
+  expect(await at()).toEqual([1310, 510])
+})
 test('HTML drag and drop', async ({ page }) => {
   await page.setContent(`<div id="a" draggable="true" style="width:80px;height:40px;background:#aaa">Card</div><div id="b" style="margin-top:60px;width:160px;height:80px;background:#ddd">Drop here</div><script>
     a.ondragstart = (event) => event.dataTransfer.setData('text', 'card'); b.ondragover = (event) => event.preventDefault(); b.ondrop = (event) => { event.preventDefault(); b.textContent = 'got ' + event.dataTransfer.getData('text') }</script>`)
@@ -268,7 +291,8 @@ test('pictures: window, whole page, element, clip and format', async ({ page }) 
   expect((await page.screenshot({ type: 'jpeg', quality: 60 })).subarray(0, 2).toString('hex')).toBe('ffd8')
 })
 test('web assertions wait, and can be turned round', async ({ page }) => {
-  await page.setContent('<p class="a b" data-x="1" style="color: rgb(1, 2, 3)">Hello <b>there</b></p><input aria-label="Email" disabled><script>setTimeout(() => { document.querySelector("p").textContent = "Later"; document.querySelector("p").classList.add("done") }, 200)</script>')
+  // The first look has to beat the change, and a busy machine needs up to half a second for it.
+  await page.setContent('<p class="a b" data-x="1" style="color: rgb(1, 2, 3)">Hello <b>there</b></p><input aria-label="Email" disabled><script>setTimeout(() => { document.querySelector("p").textContent = "Later"; document.querySelector("p").classList.add("done") }, 1000)</script>')
   const line = page.locator('p')
   await expect(line).toHaveText('Hello there')
   await expect(line).toHaveAttribute('data-x', '1')

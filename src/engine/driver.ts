@@ -127,6 +127,8 @@ export interface ContextHost {
 
 export interface ContextDriver {
   host: ContextHost
+  /** What pages opened later start with. Only for an engine that can't hold a new page still until it is set up. */
+  preparePages?(setup: { scripts: string[]; binding?: string; routing: boolean; headers?: Record<string, string> }): Promise<void>
   newPage(): Promise<PageDriver>
   cookies(): Promise<Cookie[]>
   setCookies(cookies: Cookie[]): Promise<void>
