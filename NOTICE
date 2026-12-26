@@ -10,4 +10,9 @@ Its tables for request types and permissions, and the way it maps messages to ev
 follow Playwright's own Firefox client (packages/playwright-core/src/server/firefox),
 copyright (c) Microsoft Corporation and Google Inc., used under the Apache License 2.0.
 
+bench/suites is the benchmark of Flashwright (https://github.com/xcodebeast/flashwright), a fork of Playwright,
+used under the Apache License 2.0, with Bonker added and the runners changed. Every script that comes from there says so.
+The two example apps in bench/suites/apps, todomvc and svgomg, carry their own licenses and a list of where every file
+comes from. None of this is in the package on npm.
+
 The browsers themselves are not part of this package.

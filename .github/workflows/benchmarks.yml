@@ -1,0 +1,85 @@
+name: Benchmarks
+
+# Runs every benchmark of the README on GitHub's own machines, so nobody has to take our word for it.
+# Fork the repository, press "Run workflow", and the page of the run shows your tables.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: How often each tool runs each suite
+        default: '15'
+  push:
+    branches: [feat/benchmarks]
+
+permissions:
+  contents: read
+
+env:
+  ROUNDS: ${{ inputs.rounds || '3' }}
+
+jobs:
+  # Within a job the tools take turns on one machine. Two jobs can get two different machines.
+  matrix:
+    name: ${{ matrix.scenarios.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        scenarios:
+          - { name: examples, list: 'todomvc,svgomg' }
+          - { name: apps, list: 'shop,inventory' }
+          - { name: small, list: 'workload:noop,workload:interaction,workload:assertion,workload:navigation,workload:setup,workload:backend' }
+          - { name: failing, list: 'workload:failure,workload:broken' }
+          - { name: pictures, list: 'workload:screenshot,workload:capture' }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/build.mjs --fast
+      - run: sh bench/suites/setup.sh engines
+      - run: node bench/suites/matrix.mjs "$ROUNDS" 1,4 '${{ matrix.scenarios.list }}'
+        env: { BENCH_OUT: 'matrix-${{ matrix.scenarios.name }}.json' }
+      - uses: actions/upload-artifact@v4
+        with: { name: 'matrix-${{ matrix.scenarios.name }}', path: 'matrix-*.json' }
+
+  frameworks:
+    name: ten tools, ${{ matrix.layout }}, ${{ matrix.workers }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [grouped, files]
+        workers: [1, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/build.mjs --fast
+      - run: sh bench/suites/setup.sh
+      - run: node bench/suites/frameworks/run.mjs ${{ matrix.workers }} "$ROUNDS"
+        env: { LAYOUT: '${{ matrix.layout }}', BENCH_OUT: 'frameworks-${{ matrix.layout }}-${{ matrix.workers }}.json', BENCH_VERBOSE: '1' }
+      - uses: actions/upload-artifact@v4
+        with: { name: 'frameworks-${{ matrix.layout }}-${{ matrix.workers }}', path: 'frameworks-*.json' }
+
+  tables:
+    needs: [matrix, frameworks]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { path: parts }
+      - run: node bench/suites/tables.mjs parts | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: results, path: 'bench/suites/*.json' }

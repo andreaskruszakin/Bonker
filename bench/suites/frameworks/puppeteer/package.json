@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "dependencies": {
+    "jest": "30.5.2",
+    "jest-puppeteer": "11.0.0",
+    "puppeteer": "26.3.0"
+  }
+}
