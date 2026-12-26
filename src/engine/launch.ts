@@ -3,7 +3,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Pipe } from './pipe.ts'
 
-export type EngineName = 'chromium' | 'webkit'
+export type EngineName = 'chromium' | 'webkit' | 'firefox'
 export type LaunchOptions = {
   headless?: boolean
   args?: string[]
@@ -17,6 +17,7 @@ export type LaunchOptions = {
   downloadsPath?: string
   tracesDir?: string
   devtools?: boolean
+  firefoxUserPrefs?: Record<string, string | number | boolean>
   chromiumSandbox?: boolean
   handleSIGINT?: boolean
   handleSIGTERM?: boolean
@@ -55,17 +56,18 @@ const full = ['chrome-linux64/chrome', 'chrome-linux/chrome', 'chrome-mac-arm64/
 /** Finds a browser that is already on the machine. Bonker never downloads one by itself. */
 export function findBrowser(engine: EngineName, options: LaunchOptions = {}): string {
   if (options.executablePath) return options.executablePath
-  const fromEnv = process.env[engine === 'chromium' ? 'BONKER_CHROMIUM' : 'BONKER_WEBKIT']
+  const fromEnv = process.env[`BONKER_${engine.toUpperCase()}`]
   if (fromEnv) return fromEnv
   let found: string | undefined
   if (engine === 'webkit') found = newest('webkit', ['pw_run.sh'])
+  else if (engine === 'firefox') found = newest('firefox', ['firefox/firefox', 'firefox/Nightly.app/Contents/MacOS/firefox', 'firefox/firefox.exe'])
   else if (options.channel?.startsWith('chrome')) found = systemChrome()
   else {
     const wantsFull = options.headless === false || options.channel === 'chromium'
     found = wantsFull ? newest('chromium', full) : newest('chromium_headless_shell', shell) ?? newest('chromium', full)
     found ??= systemChrome()
   }
-  if (!found) throw new Error(`No ${engine === 'webkit' ? 'WebKit' : 'Chromium'} build found on this machine.\nInstall one with: npx playwright install ${engine}`)
+  if (!found) throw new Error(`No ${{ chromium: 'Chromium', webkit: 'WebKit', firefox: 'Firefox' }[engine]} build found on this machine.\nInstall one with: npx playwright install ${engine}`)
   return found
 }
 
@@ -95,12 +97,17 @@ export function start(engine: EngineName, options: StartOptions = {}) {
   if (engine === 'chromium') {
     args = [...chromiumArgs(options), `--user-data-dir=${options.profile || scratch}`]
     if (options.proxy) args.push(`--proxy-server=${options.proxy.server}`, `--proxy-bypass-list=${['<-loopback>', options.proxy.bypass].filter(Boolean).join(';')}`)
+  } else if (engine === 'firefox') {
+    // A snap's own variables make Firefox look for its profile inside that snap.
+    delete env.SNAP_NAME
+    delete env.SNAP_INSTANCE_NAME
+    args = ['-no-remote', ...(options.headless === false ? ['-wait-for-browser', '-foreground'] : ['-headless']), '-profile', scratch, '-juggler-pipe', '-silent']
   } else {
     env.CURL_COOKIE_JAR_PATH ??= join(scratch, 'cookiejar.db')
     args = ['--inspector-pipe', '--no-startup-window', ...(options.headless === false ? [] : ['--headless']), ...(process.platform === 'darwin' ? [`--user-data-dir=${scratch}`] : [])]
   }
   const drop = options.ignoreDefaultArgs
-  if (drop === true) args = args.filter((arg) => /pipe|user-data-dir/.test(arg))
+  if (drop === true) args = args.filter((arg) => /pipe|profile|user-data-dir/.test(arg) || arg === scratch)
   else if (drop) args = args.filter((arg) => !drop.includes(arg))
   args.push(...(options.args ?? []))
   const pipe = command.endsWith('.sh') ? new Pipe('/bin/bash', [command, ...args], env) : new Pipe(command, args, env)

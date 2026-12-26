@@ -1,12 +1,12 @@
 # Bonker
 
-A browser driver for agents and tests, in one TypeScript package. It drives Chromium and WebKit
-over a private pipe, runs Playwright test files unchanged, and has commands an agent types in a shell.
+A browser driver for agents and tests, in one TypeScript package. It drives Chromium, WebKit
+and Firefox over a private pipe, runs Playwright test files unchanged, and has commands an agent types in a shell.
 
 ## Run
 
 - `pnpm install`, then `pnpm build` (types included) or `node scripts/build.mjs --fast` while you work.
-- `pnpm typecheck`, then `pnpm test`: Bonker tests itself, in both engines.
+- `pnpm typecheck`, then `pnpm test`: Bonker tests itself, in all three engines.
 - `pnpm exec playwright test -c tests/playwright.config.ts` runs every `*parity.spec.ts` on Playwright.
   What those files expect has to be true there first, so a new Playwright feature starts as a test in one.
 - `node scripts/compare-playwright.mjs` after a change to the API. It rewrites [the list of what is
@@ -19,7 +19,7 @@ over a private pipe, runs Playwright test files unchanged, and has commands an a
 
 | Folder | What it holds |
 | --- | --- |
-| `src/engine/` | The pipe and the two protocols. `driver.ts` is the contract both engines meet |
+| `src/engine/` | The pipe and the three protocols. `driver.ts` is the contract every engine meets |
 | `src/page/` | Code that runs inside the page: finding, waiting, roles and names, the clock |
 | `src/api/` | `Page`, `Locator`, `Frame` and the rest, with Playwright's names and behaviour. `motion.ts` is ours |
 | `src/runner/` | `bonker test`: config, fixtures, workers, `expect`, reporters |

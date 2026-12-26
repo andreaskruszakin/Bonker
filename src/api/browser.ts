@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { ChromiumBrowser } from '../engine/chromium.ts'
 import { WebKitBrowser } from '../engine/webkit.ts'
+import { FirefoxBrowser } from '../engine/firefox.ts'
 import { Line } from '../engine/attach.ts'
 import { findBrowser, start, type EngineName, type LaunchOptions } from '../engine/launch.ts'
 import type { BrowserDriver } from '../engine/driver.ts'
@@ -105,7 +106,7 @@ export class BrowserType {
     const { pipe } = start(this.engine, options)
     let timer: NodeJS.Timeout | undefined
     try {
-      const open: Promise<BrowserDriver> = this.engine === 'chromium' ? ChromiumBrowser.open(pipe) : WebKitBrowser.open(pipe)
+      const open: Promise<BrowserDriver> = this.engine === 'chromium' ? ChromiumBrowser.open(pipe) : this.engine === 'firefox' ? FirefoxBrowser.open(pipe, options) : WebKitBrowser.open(pipe)
       const limit = options.timeout ?? 180_000
       const driver = await (limit ? Promise.race([open, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`browserType.launch: Timeout ${limit}ms exceeded.`)), limit) })]) : open)
       const browser = new Browser(driver, this)
@@ -197,6 +198,7 @@ export class BrowserServer extends Emitter {
 }
 export const chromium = new BrowserType('chromium')
 export const webkit = new BrowserType('webkit')
+export const firefox = new BrowserType('firefox')
 /** Requests without a browser. */
 export const request = { newContext: async (options: RequestContextOptions = {}) => {
   refuse('request.newContext', gapsOf('APIRequest', 'newContext'), [options])

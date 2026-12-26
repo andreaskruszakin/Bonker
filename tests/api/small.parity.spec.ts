@@ -17,7 +17,7 @@ test.beforeAll(async () => {
     if (pathname === '/slow') return void setTimeout(() => response.end('slow'), 300)
     if (pathname === '/endless') { response.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename=big.bin' }); return void response.write('x'.repeat(5000)) }
     response.writeHead(200, { 'content-type': 'text/html' })
-    response.end(`<title>${pathname}</title><h1>Hello</h1>`)
+    response.end(`<!doctype html><title>${pathname}</title><h1>Hello</h1>`)
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`

@@ -92,8 +92,15 @@ people run Bonker without it.
 
 ## No browser download of its own
 
-Bonker uses the Chromium and WebKit builds that `npx playwright install` puts on the machine. They are
+Bonker uses the Chromium, WebKit and Firefox builds that `npx playwright install` puts on the machine. They are
 patched, tested builds, and most people who try Bonker already have them.
+
+## Firefox speaks Juggler, 26 December 2026
+
+Playwright's Firefox build has Juggler compiled in, and Playwright itself drives Firefox that way. It uses
+the same two descriptors and the same zero-terminated JSON as our other engines, so `src/engine/firefox.ts`
+meets `driver.ts` without a second transport. The cost is that Bonker can't drive the Firefox a person
+installed themselves, because that one has no Juggler inside.
 
 ## The cache stays on while a test routes
 
