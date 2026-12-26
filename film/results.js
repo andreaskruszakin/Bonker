@@ -158,14 +158,14 @@ const results = {
  },
  "steps": {
   "seconds": {
-   "bonker": 0.486,
-   "playwright": 3.262
+   "bonker": 0.401,
+   "playwright": 3.524
   },
   "read": {
    "bonker": 613,
    "playwright": 1733
   },
-  "less": 85
+  "less": 89
  },
  "mistakes": {
   "tests": 12,
