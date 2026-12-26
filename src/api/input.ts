@@ -59,7 +59,13 @@ export class Keyboard {
     this.pressed.delete(entry.code)
     await this.page.driver.key({ type: 'up', ...entry, modifiers: this.modifiers(), repeat: false })
   }
-  async press(combo: string, options: { delay?: number } = {}) { await this.page.beforeInput(); await this.strike(combo, options); await this.page.afterInput() }
+  async press(combo: string, options: { delay?: number } = {}) {
+    await this.page.beforeInput()
+    // Typing is as fast as you like. Tab, an arrow or a shortcut goes to whatever has the focus, and the last input may still be moving that.
+    if (combo.length > 1) await this.page.answered()
+    await this.strike(combo, options)
+    await this.page.afterInput()
+  }
   private async strike(combo: string, options: { delay?: number }) {
     const parts: string[] = []
     let part = ''

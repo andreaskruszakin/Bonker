@@ -41,8 +41,12 @@ Waiting less than Playwright broke real tests, so these rules hold:
   lost 10 to 25% of them without this rule and none of 720 with it.
 - After a click or a key, the next read happens inside the page's next frame, once the page's own frame
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
-  Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
+  Text typed in one go waits once. Waiting for a finished frame was too late: two of our tests read
   a short animation right after the click, and WebKit missed it in 27% of the runs.
+- Tab, an arrow or a shortcut waits until the page has drawn a frame since the last input. A dialog's focus
+  trap puts the focus back one frame after Tab has left it. Bonker sent the next Tab a millisecond later, and
+  the focus walked out of the dialog in 42 of 90 runs on a busy machine. Playwright takes a few milliseconds
+  per key, so it fell into the same gap in 7 of 90. With this rule it is 0 of 90.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.
@@ -161,10 +165,10 @@ because an option that is ignored without a word turns a test into one that prov
 Playwright's `--only-changed` follows imports, and no browser test imports the app it opens. Change a
 button and it runs nothing. Vite's development server sends every source file on its own, so the address a page
 asks for names the file. Bonker writes down what each test's pages asked a local server for, in
-`test-results/.loaded.json`, and reads it back on the next run. Asking for the addresses costs nothing, because
-the engine reports every request anyway.
+`test-results/.loaded.json`, and reads it back on the next run. The addresses were there already, because the
+engine reports every request.
 
 A changed file belongs to an address when its path ends with it. In a repo with two apps that can pick the tests of
-both, and never too few. What it can't see: code a bundler has joined into one file, code that runs only on the
+both. What it can't see: code a bundler has joined into one file, code that runs only on the
 server, and a login that one test does for the others. The first two are named in the output. So this is for
 the loop while you work, and the whole suite still runs before a merge.

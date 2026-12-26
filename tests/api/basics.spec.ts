@@ -62,6 +62,17 @@ test('a press counts when the page draws over the spot as it goes down', async (
   await page.getByRole('button', { name: 'Pick' }).click({ timeout: 2000 })
   expect(await page.title()).toBe('1')
 })
+test('Tab waits until the page has dealt with the last one', async ({ page }) => {
+  // A dialog's focus trap: a guard sits past the last field, and a frame later the page moves the focus back to the first.
+  await page.setContent(`<!doctype html><input id="before"><div role="dialog"><input id="first"><input id="last"><span id="guard" tabindex="0"></span></div><input id="after">
+    <script>guard.onfocus = () => { guard.blur(); requestAnimationFrame(() => first.focus()) }</script>`)
+  await page.locator('#first').focus()
+  for (let lap = 0; lap < 10; lap++) {
+    for (let step = 0; step < 3; step++) await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe('first')
+  }
+})
 test('the next look after a resize or a wheel sees what the page did about it', async ({ page }) => {
   await page.setContent(`<body style="height:4000px"><p>wide</p><script>
     addEventListener('resize', () => requestAnimationFrame(() => { document.querySelector('p').textContent = innerWidth < 500 ? 'narrow' : 'wide' }))

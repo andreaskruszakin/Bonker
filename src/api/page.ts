@@ -465,6 +465,15 @@ export class Page extends LocatorOwner implements PageHost {
     this._stale = Math.max(this._stale, most)
     if (this._slowMo) await sleep(this._slowMo)
   }
+  /** The page has drawn a frame since the last input, so what it does there has happened. A dialog's focus
+   *  trap puts the focus back one frame after Tab has left it, and a second Tab inside that frame walks
+   *  out of the dialog. No person is that fast.
+   *  @internal */
+  async answered() {
+    if (!this._stale || this._dialogs || this.isGone || this.main._leaving) return
+    this._stale = 0
+    await this.main._drawn(500)
+  }
   /** How long the next look may wait for a frame, in milliseconds. @internal */ _stale = 0
   private answering = 0
   /** The test has asked for another page, and this is still the old one. @internal */ _goingTo = false
