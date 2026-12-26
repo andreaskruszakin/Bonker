@@ -39,10 +39,12 @@ Waiting less than Playwright broke real tests, so these rules hold:
   this wrong. One judged by the clock, and a busy machine always waited the full second. The other
   waited for two painted frames, which cost WebKit 100 ms on every page. A page that adds one piece per
   painted frame can still be read too early when its frames are more than 20 ms apart.
-- The first press on a new page with a frame in it waits until the page has been painted and two frames in a row
-  came less than 40 ms apart, at most a second. Until then a browser can drop a click that lands in an iframe: we lost
-  10 to 25% of them without this rule and none of 720 with it. A page without a frame lost none of 1,800 in any
-  engine, so there the press goes out at once. A browser with a window, or one somebody else started, always waits.
+- The first press into a frame waits until the page and the frame have been painted and two frames in a row
+  came less than 40 ms apart, at most a second. A frame from another site runs in a process of its own, and until then
+  Chromium can drop a click that lands in it: without this rule we lost 34 to 69 of every 100, and with it none of 1,800.
+  What goes to the page around the frame doesn't wait. None of 1,500 clicks and keys got lost there. A press by
+  coordinates always waits, because nobody has looked where it lands, and so does a browser with a window or one
+  somebody else started.
 - After a click or a key, the next read happens inside the page's next frame, once the page's own frame
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
   Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
@@ -182,7 +184,8 @@ It has to be sure that the end of the movement is the end of the matter, so it w
   can be one animation, and at its end the button is gone.
 - it has more than a second to go.
 - the page has a timer, a request or a frame of its own that is due before it ends. Such a page may be
-  counting on the time the movement takes.
+  counting on the time the movement takes. A scroll doesn't count here. A panel that slides in changes how far the box
+  around it can scroll, and Chromium reports that as a scroll in every frame, so SVGOMG's settings cost 330 ms a click.
 - somebody is watching: a window, a video, a browser Bonker didn't start.
 
 `waitForAnimations: true` in the config's `use` turns it off, and so does `--patient`. The switch has the name Flashwright gave
