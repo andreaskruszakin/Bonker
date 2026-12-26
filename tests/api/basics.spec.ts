@@ -89,3 +89,13 @@ for (const [how, next] of [['in slices, the way React does', `const { port1, por
     expect(await page.locator('main').evaluate((main) => main.querySelector('h2')?.textContent)).toBe('Last')
   })
 }
+test('moving on from a page that still loads is not an error in it', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route('http://busy.test/**', async (route) => {
+    if (route.request().url().endsWith('.js')) return
+    await route.fulfill({ contentType: 'text/html', body: `<h1>${new URL(route.request().url()).pathname}</h1><script>import('/never.js'); fetch('/never-either.js')</script>` })
+  })
+  for (const path of ['/a', '/b', '/c']) { await page.goto(`http://busy.test${path}`, { waitUntil: 'domcontentloaded' }); await expect(page.locator('h1')).toHaveText(path) }
+  expect(errors).toEqual([])
+})

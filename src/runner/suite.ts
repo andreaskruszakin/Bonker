@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { expect } from './expect.ts'
 import type { Annotation, Status, TestInfoImpl } from './info.ts'
 import { state } from './state.ts'
+import { gapsOf, refuse } from '../api/refuse.ts'
 
 export type Location = { file: string; line: number; column: number }
 export type FixtureOptions = { scope?: 'test' | 'worker'; auto?: boolean | string; option?: boolean; timeout?: number; title?: string; box?: unknown; deps?: string[] }
@@ -85,7 +86,9 @@ export class TestTypeImpl {
     test.use = (options: FixtureTable) => { here('test.use()').use.push(options) }
     test.extend = (...tables: FixtureTable[]) => new TestTypeImpl([...this.tables, ...tables]).test
     test.info = () => { if (!state.info) throw new Error('test.info() can only be called while test is running'); return state.info }
-    test.step = async (title: string, body: (step: any) => unknown, options: { timeout?: number } = {}) => {
+    test.step = async (title: string, body: (step: any) => unknown, options: { timeout?: number; box?: boolean } = {}) => {
+      refuse('test.step', gapsOf('TestType', 'step'), [title, body, options])
+      const { stack: from = '' } = new Error()
       const done = state.info?._startStep(title)
       const step = { skip: () => { throw new StepSkip() }, attach: (...args: [string, any]) => state.info?.attach(...args) }
       try {
@@ -94,7 +97,13 @@ export class TestTypeImpl {
         const result = await (options.timeout ? Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Step timeout of ${options.timeout}ms exceeded.`)), options.timeout) })]).finally(() => clearTimeout(timer)) : work)
         done?.()
         return result
-      } catch (error) { if (error instanceof StepSkip) { done?.(); return undefined } done?.(error as Error); throw error }
+      } catch (error) {
+        if (error instanceof StepSkip) { done?.(); return undefined }
+        // A boxed step is one thing to whoever reads the report, so its error points at the line that called it.
+        if (options.box && error instanceof Error) error.stack = `${error.name}: ${error.message}\n${from.split('\n').slice(2).join('\n')}`
+        done?.(error as Error)
+        throw error
+      }
     }
     test.step.skip = async () => {}
     test.describe = this.describe('none')
@@ -116,6 +125,7 @@ export class TestTypeImpl {
   }
   private add(kind: 'test' | 'only' | 'skip' | 'fixme' | 'fail', title: string, details: Details | Function, fn?: Function): TestCase {
     const parent = here('test()')
+    refuse('test', gapsOf('TestType', 'only'), [title, details])
     const body = (typeof details === 'function' ? details : fn) ?? (() => {})
     const test = new TestCase(title, body, callSite(), parent, this)
     if (typeof details === 'object') { test.own = list(details.tag); test.annotations.push(...list(details.annotation)) }
@@ -141,6 +151,7 @@ export class TestTypeImpl {
   private describe(mode: Suite['mode'], { only, mark }: { only?: boolean; mark?: string } = {}) {
     return (title: string | Function, details?: Details | Function, fn?: Function) => {
       const parent = here('test.describe()')
+      refuse('test.describe', gapsOf('TestType', 'describe'), [title, details])
       const body = [title, details, fn].find((value) => typeof value === 'function') as Function
       const group = new Suite(typeof title === 'string' ? title : '', 'describe', callSite(), parent)
       group.mode = mode
