@@ -18,6 +18,9 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --timeout <ms>                limit per test
   -x, --max-failures <n>        stop early (-x stops at the first)
   --last-failed                 only the tests that failed last time
+  --warm                        leave the config's web servers up for the next run (bonker servers)
+  --hold                        leave the first failed test open, for bonker look, click and the rest
+  --patient                     wait the full time for an element, also on a page where nothing happens
   --reporter <name>             list, line, dot, json, junit, github, html
   --trace <mode>                record a trace: on, off, retain-on-failure, on-first-retry,
                                 on-all-retries, retain-on-first-failure
@@ -26,6 +29,7 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --shard <n/total>             one part of the suite
   --browser <name>              chromium or webkit, without a config
   --headed                      show the browser
+  --tsconfig <file>             read import paths from this file, for every import
 `
 function parseTest(args: string[]): Options {
   const options: Options = { files: [], projects: [] }
@@ -60,7 +64,11 @@ function parseTest(args: string[]): Options {
       case '--pass-with-no-tests': options.passWithNoTests = true; break
       case '--no-deps': options.noDeps = true; break
       case '--trace': options.trace = readTrace(value())?.mode ?? 'off'; break
-      case '--tsconfig': case '--ui-host': case '--ui-port': value(); break
+      case '--tsconfig': options.tsconfig = value(); break
+      case '--warm': options.warm = true; break
+      case '--hold': options.hold = true; break
+      case '--patient': process.env.BONKER_PATIENT = '1'; break
+      case '--ui-host': case '--ui-port': value(); break
       case '--debug': case '--ui': throw new Error(`${arg} is not available in Bonker. A failed test leaves error-context.md with the page, console and requests in it.`)
       default:
         if (arg.startsWith('-')) throw new Error(`unknown option '${arg}'\n\n${testHelp}`)
@@ -74,10 +82,12 @@ const help = `Bonker drives a real browser: Chromium, or the WebKit in Safari.
 
 Open a page, act on it, prove it. The browser stays open between commands.
 
-  bonker open <url>                 a fresh browser on this page, and its outline
+  bonker open <url>                 a fresh browser on this page, and its outline. Waits for a server that
+                                    is still starting, 10 s or --wait 60s
       --size 390x844  --phone  --device "Pixel 7"  --browser webkit
       --scale 1                 pictures and films are 2x without it
       --dark  --reduced-motion  --login login.json  --headed
+      --attach http://127.0.0.1:9222    a tab in a browser that is already open, logins included
   bonker look [target]              the page as an outline. e12 is a ref you can act on
   bonker click <target>             also dblclick, tap, hover, focus, check, uncheck
       --accept ["text"]             say OK to the confirm or prompt it opens
@@ -112,6 +122,8 @@ Every action answers with what changed, console errors and failed requests.
 
   bonker test [files...]            run a project's tests, Playwright files included. bonker test --help
   bonker trace <trace.zip>          what a recorded test did and where it failed, as text
+  bonker flaky <file:line>          why a test only sometimes passes: alone, on a slow machine, next to others
+  bonker servers [stop]             test servers that bonker test --warm left up
   bonker mcp                        the same commands as MCP tools on stdio
   bonker doctor                     what is installed
 
@@ -150,7 +162,7 @@ async function version() { const { readFile } = await import('node:fs/promises')
 async function agent(argv: string[]): Promise<number> {
   const { parse, words, Session } = await import('./agent/session.ts')
   const { send, serve, sessionName, sessions } = await import('./agent/remote.ts')
-  if (argv[0] === '__serve') { await serve(argv[1]!); return -1 }
+  if (argv[0] === '__serve') { await serve(argv[1]!); process.stdout.write('ready\n'); return -1 }
   const first = parse(argv)
   const name = typeof first.flags.session === 'string' ? first.flags.session : undefined
   const on = typeof first.flags.on === 'string' ? first.flags.on : undefined
@@ -190,6 +202,19 @@ async function main() {
   if (command === 'mcp') { const { mcp } = await import('./agent/mcp.ts'); await mcp(await version()); return 0 }
   if (command === 'doctor') return doctor()
   if (command === 'trace') { const { readableTrace } = await import('./trace/read.ts'); process.stdout.write(readableTrace(rest)); return 0 }
+  if (command === '__keep') { const { keep } = await import('./runner/warm.ts'); await keep(rest[0]!, rest[1]!); return 0 }
+  if (command === 'flaky') {
+    const { flaky } = await import('./runner/flaky.ts')
+    const at = rest.indexOf('--times')
+    const times = at < 0 ? 10 : Number(rest.splice(at, 2)[1])
+    return flaky(rest, times)
+  }
+  if (command === 'servers') {
+    const { servers, stopServers } = await import('./runner/warm.ts')
+    const all = rest[0] === 'stop' ? await stopServers() : servers()
+    process.stdout.write(all.length ? all.map((one) => `${rest[0] === 'stop' ? 'stopped  ' : ''}${one.where}  ${one.command}  in ${one.cwd}\n`).join('') : 'no test server is being kept\n')
+    return 0
+  }
   return agent([command, ...rest])
 }
 process.stdout.on('error', () => process.exit(1))

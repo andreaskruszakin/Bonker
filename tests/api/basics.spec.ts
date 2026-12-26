@@ -82,7 +82,6 @@ test('focusing something off screen is over once the page has scrolled to it', a
     expect(await top()).toBe(0)
   }
 })
-
 test('a service worker starts in every one of many new contexts', async ({ browser }) => {
   test.skip(browser.browserType().name() !== 'chromium', 'only Chromium holds a new worker until we let it go')
   const server = createServer((request, response) => {
@@ -104,4 +103,23 @@ test('a service worker starts in every one of many new contexts', async ({ brows
     await Promise.all(contexts.map((context) => context.close()))
     server.closeAllConnections(); server.close()
   }
+})
+for (const [how, next] of [['in slices, the way React does', `const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { const end = performance.now() + 5; while (performance.now() < end); grow() }; const next = () => port2.postMessage(0)`], ['on a timer', `const next = () => setTimeout(grow, 4)`]]) {
+  test(`the first read of an element waits until the page has built itself ${how}`, async ({ page }) => {
+    await page.route('http://slow.test/**', (route) => route.fulfill(route.request().url().endsWith('.js')
+      ? { contentType: 'text/javascript', body: `let left = 15; const main = document.querySelector('main'); ${next}; const grow = () => { main.append(document.createElement('p')); if (--left) next(); else main.insertAdjacentHTML('beforeend', '<h2>Last</h2>') }; next()` }
+      : { contentType: 'text/html', body: `<main></main><script type="module">import('/lazy.js')</script>` }))
+    await page.goto('http://slow.test/')
+    expect(await page.locator('main').evaluate((main) => main.querySelector('h2')?.textContent)).toBe('Last')
+  })
+}
+test('moving on from a page that still loads is not an error in it', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route('http://busy.test/**', async (route) => {
+    if (route.request().url().endsWith('.js')) return
+    await route.fulfill({ contentType: 'text/html', body: `<h1>${new URL(route.request().url()).pathname}</h1><script>import('/never.js'); fetch('/never-either.js')</script>` })
+  })
+  for (const path of ['/a', '/b', '/c']) { await page.goto(`http://busy.test${path}`, { waitUntil: 'domcontentloaded' }); await expect(page.locator('h1')).toHaveText(path) }
+  expect(errors).toEqual([])
 })

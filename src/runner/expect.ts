@@ -1,11 +1,13 @@
 import { APIResponse } from '../api/network.ts'
 import { Locator } from '../api/locator.ts'
 import { Page } from '../api/page.ts'
-import { isRegExp, sleep, urlMatches, resolveUrl } from '../api/util.ts'
+import { deadline, isRegExp, sleep, urlMatches, resolveUrl } from '../api/util.ts'
 import type { Expectation } from '../page/engine.ts'
 import { Asymmetric, diff, equals, show } from './equal.ts'
 import { matchAria, matchScreenshot, matchSnapshot } from './snapshots.ts'
 import { state } from './state.ts'
+import { gapsOf, refuse } from '../api/refuse.ts'
+import type { ScreenshotOptions } from '../api/page.ts'
 
 type Result = { pass: boolean; message: () => string }
 type Config = { timeout?: number; soft?: boolean; message?: string }
@@ -83,6 +85,8 @@ async function onLocator(meta: Meta, locator: Locator, name: string, query: Omit
   try { answer = await locator._expect({ ...query, isNot: meta.isNot }, timeout) } catch (error) { if ((error as Error).message !== 'hung') throw error; answer = { failed: 'timeout', log: 'the page did not answer' } }
   if (answer.done) return { pass: !meta.isNot, message: () => '' }
   const last = answer.last
+  const absent = !meta.isNot && answer.failed === 'timeout' && !answer.log && (last?.missing || (last?.received === 0 && query.kind === 'count'))
+  const near = absent && timeout >= 1000 ? await locator._nearest() : ''
   return {
     pass: meta.isNot,
     message: () => {
@@ -95,6 +99,7 @@ async function onLocator(meta: Meta, locator: Locator, name: string, query: Omit
         else lines.push(`Expected: ${meta.isNot ? 'not ' : ''}${expected === undefined ? words[query.kind] ?? query.kind : show(expected)}`, `Received: ${typeof received === 'string' && (expected === undefined || last?.missing) ? received : show(received)}`)
         lines.push(`Timeout: ${timeout}ms`, '', 'Call log:', `  - Expect "${name}" with timeout ${timeout}ms`, `  - waiting for ${locator}`)
         if (answer.log) lines.push(...answer.log.split('\n').map((line) => `  - ${line}`))
+        if (near) lines.push('', near)
       }
       return lines.join('\n')
     },
@@ -134,12 +139,12 @@ const web: Record<string, Web> = {
     const base = page._baseURL()
     const wanted = typeof expected === 'string' ? resolveUrl(base, expected) : expected
     const test = () => (typeof expected === 'string' ? (options?.ignoreCase ? page.url().toLowerCase() === (wanted as string).toLowerCase() || urlMatches(base, page.url(), expected) : page.url() === wanted || urlMatches(base, page.url(), expected)) : urlMatches(base, page.url(), options?.ignoreCase && isRegExp(expected) ? new RegExp(expected.source, `${expected.flags.replace('i', '')}i`) : expected))
-    const pass = await page.mainFrame()._until(() => test() !== this.isNot, { limit: timeout, end: performance.now() + timeout, left: () => Math.max(1, timeout), over: () => false }, () => 'late').then(() => !this.isNot, (error) => { if (error.message !== 'late') throw error; return this.isNot })
+    const pass = await page.mainFrame()._until(() => test() !== this.isNot, deadline(Math.max(1, timeout), 0), () => 'late').then(() => !this.isNot, (error) => { if (error.message !== 'late') throw error; return this.isNot })
     return { pass, message: () => `expect(page)${this.isNot ? '.not' : ''}.toHaveURL(expected) failed\n\nExpected: ${this.isNot ? 'not ' : ''}${show(typeof expected === 'string' ? wanted : expected)}\nReceived: ${show(page.url())}\nTimeout: ${timeout}ms` }
   },
   async toHaveTitle(page: Page, expected, options) {
     const timeout = timeoutOf(this, options)
-    const answer = await page.mainFrame()._ask<any>('expect', [], () => [{ kind: 'title', expected: pattern(expected), isNot: this.isNot, timeout: timeout || 0.001 }])
+    const answer = await page.mainFrame()._ask<any>('expect', [], () => [{ kind: 'title', expected: pattern(expected), isNot: this.isNot, timeout: timeout || 0.001 }], { now: true })
     return { pass: answer.done ? !this.isNot : this.isNot, message: () => `expect(page)${this.isNot ? '.not' : ''}.toHaveTitle(expected) failed\n\nExpected: ${this.isNot ? 'not ' : ''}${show(expected)}\nReceived: ${show(answer.last?.received)}\nTimeout: ${timeout}ms` }
   },
   async toBeOK(response: APIResponse) { return { pass: response.ok(), message: () => `expect(response)${this.isNot ? '.not' : ''}.toBeOK() failed\n\nReceived: ${response.status()} ${response.statusText()} from ${response.url()}` } },
@@ -188,6 +193,7 @@ function matchers(received: any, config: Config, isNot: boolean, poll?: { timeou
     return function call(...args: any[]) {
       const trace = new Error()
       Error.captureStackTrace(trace, call)
+      if (!custom[name]) { const kind = received instanceof Locator ? 'LocatorAssertions' : received instanceof Page ? 'PageAssertions' : 'GenericAssertions'; refuse(`expect.${name}`, gapsOf(kind, name), args) }
       if (poll) {
         const step = state.info?._startStep(`Expect "${isNot ? 'not ' : ''}poll ${name}"`, 'expect')
         const work = () => pollFor(received, name, matcher as Plain, args, meta, poll, trace)
@@ -271,7 +277,8 @@ function create(base: Config): Expect {
     poll: (fn: () => unknown, options: Message & { timeout?: number; intervals?: number[] } | string = {}) => matchers(fn, { ...base, message: messageOf(options) ?? base.message }, false, typeof options === 'string' ? {} : options),
     extend: (more: Record<string, any>) => { Object.assign(custom, more); return create(base) },
     configure: (more: Config) => create({ ...base, ...more }),
-    getState: () => ({ currentTestName: state.info?.title }), setState() {}, assertions() {}, hasAssertions() {},
+    getState: () => ({ currentTestName: state.info?.title }),
+    ...Object.fromEntries(['setState', 'assertions', 'hasAssertions'].map((name) => [name, () => { throw new Error(`expect.${name} comes from Jest. Neither Playwright nor Bonker has it`) }])),
   }) as unknown as Expect
 }
 
@@ -279,14 +286,17 @@ function create(base: Config): Expect {
 
 type TextOptions = { ignoreCase?: boolean; timeout?: number; useInnerText?: boolean }
 type Wait = { timeout?: number }
+type Difference = { threshold?: number; maxDiffPixels?: number; maxDiffPixelRatio?: number }
+type PictureOptions = Wait & Difference & Pick<ScreenshotOptions, 'animations' | 'caret' | 'mask' | 'maskColor' | 'omitBackground' | 'scale'> & { stylePath?: string | string[] }
 type Text = string | RegExp
 export interface GenericAssertions<R> {
   not: GenericAssertions<R>
+  resolves: GenericAssertions<Promise<void>>; rejects: GenericAssertions<Promise<void>>
   toBe(expected: unknown): R; toEqual(expected: unknown): R; toStrictEqual(expected: unknown): R; toMatchObject(expected: Record<string, unknown> | unknown[] | object): R
   toBeGreaterThan(expected: number | bigint): R; toBeGreaterThanOrEqual(expected: number | bigint): R; toBeLessThan(expected: number | bigint): R; toBeLessThanOrEqual(expected: number | bigint): R
   toBeTruthy(): R; toBeFalsy(): R; toBeNull(): R; toBeUndefined(): R; toBeDefined(): R; toBeNaN(): R; toBeInstanceOf(expected: Function): R; toBeCloseTo(expected: number, digits?: number): R
   toContain(expected: unknown): R; toContainEqual(expected: unknown): R; toHaveLength(expected: number): R; toHaveProperty(path: string | string[], value?: unknown): R; toMatch(expected: Text): R
-  toThrow(expected?: unknown): R; toThrowError(expected?: unknown): R; toMatchSnapshot(...args: any[]): R
+  toThrow(expected?: unknown): R; toThrowError(expected?: unknown): R; toMatchSnapshot(name: string | readonly string[], options?: Difference): R; toMatchSnapshot(options?: Difference & { name?: string | readonly string[] }): R
 }
 export interface LocatorAssertions {
   not: LocatorAssertions
@@ -296,14 +306,14 @@ export interface LocatorAssertions {
   toHaveAttribute(name: string, value?: Text | Wait, options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveClass(expected: Text | readonly Text[], options?: Wait): Promise<void>; toContainClass(expected: string | readonly string[], options?: Wait): Promise<void>
   toHaveCSS(name: string, value: Text, options?: Wait & { pseudo?: string }): Promise<void>; toHaveId(id: Text, options?: Wait): Promise<void>; toHaveValue(value: Text, options?: Wait): Promise<void>; toHaveValues(values: readonly Text[], options?: Wait): Promise<void>; toHaveJSProperty(name: string, value: unknown, options?: Wait): Promise<void>
   toHaveRole(role: string, options?: Wait): Promise<void>; toHaveAccessibleName(name: Text, options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveAccessibleDescription(text: Text, options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveAccessibleErrorMessage(text: Text, options?: Wait & { ignoreCase?: boolean }): Promise<void>
-  toHaveScreenshot(...args: any[]): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
+  toHaveScreenshot(name: string | readonly string[], options?: PictureOptions): Promise<void>; toHaveScreenshot(options?: PictureOptions): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
 }
 export interface PageAssertions {
   not: PageAssertions
-  toHaveURL(url: Text | ((url: URL) => boolean), options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveTitle(title: Text, options?: Wait): Promise<void>; toHaveScreenshot(...args: any[]): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
+  toHaveURL(url: Text | ((url: URL) => boolean), options?: Wait & { ignoreCase?: boolean }): Promise<void>; toHaveTitle(title: Text, options?: Wait): Promise<void>; toHaveScreenshot(name: string | readonly string[], options?: PictureOptions & Pick<ScreenshotOptions, 'clip' | 'fullPage'>): Promise<void>; toHaveScreenshot(options?: PictureOptions & Pick<ScreenshotOptions, 'clip' | 'fullPage'>): Promise<void>; toMatchAriaSnapshot(expected: string, options?: Wait): Promise<void>
 }
 type FunctionAssertions = { toPass(options?: { timeout?: number; intervals?: number[] }): Promise<void> }
-type For<T> = T extends Page ? PageAssertions & Omit<GenericAssertions<void>, 'not'> : T extends Locator ? LocatorAssertions & Omit<GenericAssertions<void>, 'not'> : T extends APIResponse ? GenericAssertions<void> & { toBeOK(): Promise<void>; not: { toBeOK(): Promise<void> } } : GenericAssertions<void> & (T extends (...args: any[]) => any ? FunctionAssertions : unknown) & { resolves: GenericAssertions<Promise<void>>; rejects: GenericAssertions<Promise<void>> }
+type For<T> = T extends Page ? PageAssertions & Omit<GenericAssertions<void>, 'not'> : T extends Locator ? LocatorAssertions & Omit<GenericAssertions<void>, 'not'> : T extends APIResponse ? GenericAssertions<void> & { toBeOK(): Promise<void>; not: { toBeOK(): Promise<void> } } : GenericAssertions<void> & (T extends (...args: any[]) => any ? FunctionAssertions : unknown)
 type Samples = ReturnType<typeof asymmetric>
 type AnySamples = { [K in keyof Samples]: (...args: Parameters<Samples[K]>) => any }
 export type Expect = AnySamples & {
@@ -313,5 +323,6 @@ export type Expect = AnySamples & {
   poll<T>(fn: () => T | Promise<T>, options?: string | { message?: string; timeout?: number; intervals?: number[] }): GenericAssertions<Promise<void>>
   extend(matchers: Record<string, (this: any, received: any, ...args: any[]) => any>): any
   configure(config: Config): Expect
+  getState(): { currentTestName?: string }
 }
 export const expect: Expect = create({})

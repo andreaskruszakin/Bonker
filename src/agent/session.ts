@@ -75,6 +75,8 @@ export class Session {
   private write(...lines: string[]) { this.script.push(...lines.map((line) => (this.who === 'page' ? line : line.replace(/\bpage(?=[.)])/g, this.who)))) }
   private answer: { accept: boolean; text?: string } | undefined
   opened = false
+  /** The browser is somebody's own, so only our tabs in it get closed. */
+  private attached = false
 
   // ---- opening
 
@@ -82,8 +84,11 @@ export class Session {
     const { args, flags, cwd } = call
     if (!args[0]) throw new Error('open needs a page: bonker open localhost:3000')
     const { use, code, engine } = settings(flags, cwd)
-    if (!this.browser || this.browser.browserType() !== engine) { await this.browser?.close(); this.browser = await engine.launch({ headless: !flags.headed }) } else await this.context?.close()
-    this.context = await this.browser.newContext(use)
+    const attach = typeof flags.attach === 'string' ? flags.attach : undefined
+    if (flags.attach && (!attach || engine !== chromium || code.length > (flags.size ? 1 : 0))) throw new Error(attach ? '--attach uses the browser as it is. Only --size goes with it' : '--attach needs the browser\'s address, such as http://127.0.0.1:9222')
+    if (attach || this.attached || !this.browser || this.browser.browserType() !== engine) { await this.close(); this.browser = await (attach ? chromium.connectOverCDP(attach) : engine.launch({ headless: !flags.headed })) } else await this.context?.close()
+    this.attached = Boolean(attach)
+    this.context = attach ? this.browser.contexts()[0]! : await this.browser.newContext(use)
     this.useCode = code
     this.pages = []
     this.script = []
@@ -91,13 +96,25 @@ export class Session {
     this.notes = []
     this.outline = ''
     this.shownUrl = ''
-    this.context.on('page', (page: Page) => { this.adopt(page); if (this.opened && this.pages.length > 1) this.notes.push(`a new tab opened: ${page.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
+    // In somebody's own browser only our tab and what it opens are ours.
+    this.context.on('page', async (page: Page) => { if (attach && !page.driver.ours && !this.pages.includes((await page.opener())!)) return; this.adopt(page); if (this.opened && this.pages.length > 1) this.notes.push(`a new tab opened: ${page.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
     this.opened = false
     this.page = await this.context.newPage()
     if (!this.pages.includes(this.page)) this.adopt(this.page)
+    if (attach) await this.page.setViewportSize(use.viewport!)
     await armMotion(this.page)
     this.opened = true
     return this.travel(args[0], cwd, flags)
+  }
+  /** Takes over the page a test was on, just as the test left it. */
+  async takeOver(page: Page) {
+    this.page = page
+    this.context = page.context()
+    this.browser = this.context.browser()!
+    for (const open of this.context.pages()) this.adopt(open)
+    this.context.on('page', (next: Page) => { this.adopt(next); this.notes.push(`a new tab opened: ${next.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
+    this.opened = true
+    await armMotion(page).catch(() => {})
   }
   private adopt(page: Page) {
     this.pages.push(page)
@@ -118,8 +135,15 @@ export class Session {
   }
   private async travel(to: string, cwd: string, flags: Flags): Promise<Reply> {
     const url = address(to, cwd)
-    const response = await this.page.goto(url, { timeout: milliseconds(flags.timeout, 30_000) }).catch((error: Error) => { throw new Error(`Could not open ${url}: ${error.message.split('\n')[0]!.replace(/^page\.goto: /, '')}`) })
-    this.write(`await page.goto(${js(/^file:/.test(url) ? url : url)})`)
+    const go = () => this.page.goto(url, { timeout: milliseconds(flags.timeout, 30_000) })
+    // A dev server that was only just started doesn't answer yet. Waiting here saves the caller a guess.
+    const from = Date.now()
+    const patience = milliseconds(flags.wait, 10_000)
+    const own = /^https?:\/\/(localhost|127\.|\[::1\]|0\.0\.0\.0)/.test(url)
+    let waited = false
+    const response = await (async () => { for (;;) try { return await go() } catch (error) { if (!own || !/CONNECTION_REFUSED|Could not connect|Connection refused/i.test((error as Error).message) || Date.now() - from > patience) throw error; waited = true; await sleep(100) } })().catch((error: Error) => { throw new Error(`Could not open ${url}: ${error.message.split('\n')[0]!.replace(/^page\.goto: /, '')}`) })
+    if (waited) this.notes.push(`waited ${((Date.now() - from) / 1000).toFixed(1)} s for the server to answer`)
+    this.write(`await page.goto(${js(url)})`)
     await this.quiet()
     const status = response && response.status() >= 400 ? ` (answered ${response.status()})` : ''
     return this.report(`opened ${this.page.url()}${status}`, flags, true)
@@ -128,7 +152,11 @@ export class Session {
   // ---- reading
 
   /** The page's own work after an action: requests in flight, then a drawn frame. */
-  private async quiet(most = 1500) { if (!this.page.isClosed()) await this.page.mainFrame()._calm(most).catch(() => {}) }
+  private async quiet(most = 1500) {
+    if (this.page.isClosed()) return
+    await this.page.mainFrame()._calm(most)
+    await this.page.mainFrame()._drawn(50)
+  }
   /** An app that builds itself in the browser is still blank when the browser calls the page loaded.
    *  An outline or a picture of that moment says nothing, so wait until there is something to see. */
   private async arrived(most = 5000) {
@@ -441,7 +469,7 @@ export class Session {
     await writeFile(path, text)
     return { text: `saved ${path}\nrun it with: bonker test ${args[0]}\n\n${text}` }
   }
-  async close() { await this.browser?.close() }
+  async close() { if (this.attached) await Promise.all(this.pages.map((page) => page.close())); await this.browser?.close() }
 }
 
 /** Lines that went (-) and lines that came (+), in page order. */

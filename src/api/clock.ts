@@ -32,7 +32,7 @@ export class Clock {
     change(state)
     state.at = Date.now()
     await this.context._setClock(this._script()!)
-    await Promise.all(this.context.pages().flatMap((page) => page.frames()).map((frame) => frame.evaluate(`${CLOCK};${fresh ? `window.__bonkerClock.install(${JSON.stringify(call ? before : state)});` : ''}${call ?? (fresh ? '' : `window.__bonkerClock.install(${JSON.stringify(state)})`)}`).catch((error) => { if (!/closed|destroyed|detached|navigat/i.test(error.message)) throw error })))
+    await Promise.all(this.context.pages().flatMap((page) => page.frames()).map((frame) => frame._now(`${CLOCK};${fresh ? `window.__bonkerClock.install(${JSON.stringify(call ? before : state)});` : ''}${call ?? (fresh ? '' : `window.__bonkerClock.install(${JSON.stringify(state)})`)}`).catch((error) => { if (!/closed|destroyed|detached|navigat/i.test(error.message)) throw error })))
   }
   async install({ time }: { time?: number | string | Date } = {}) { await this.apply((state) => { if (time !== undefined) state.epoch = moment(time); state.running = true }) }
   async fastForward(value: number | string) { const ms = ticks(value); await this.apply((state) => { state.epoch += ms }, `window.__bonkerClock.fastForward(${ms})`) }

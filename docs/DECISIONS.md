@@ -25,12 +25,44 @@ and answers once it is there, still and uncovered. Polling from outside would ad
 
 Waiting less than Playwright broke real tests, so these rules hold:
 
-- `goto` waits for the scripts and requests that are running when the page loads, for at most 150 ms.
-- The first click or key on a new page waits until the page has stopped building itself: two frames
-  in a row without a new element, and a main thread that answers. At most 500 ms.
-- After a click or a key, the next look at the page waits for one drawn frame. Ten key presses in a
-  row wait once.
-- An assertion that had to wait answers after a drawn frame, so the next line sees what a person would.
+- `goto` waits for the scripts and requests that are running when the page loads, then gives the page
+  20 turns to run them. A turn is one message the page posts to itself. At most 300 ms.
+- The first click, key or read of one element on a new page waits until the page has stopped building
+  itself: 30 turns in a row changed no element, and nothing changed in the last 20 ms either. At most a
+  second. Playwright asks again every so often and arrives late by itself. Bonker is told the moment an
+  element appears, which can be before the app has filled it in. `count`, `isVisible` and
+  `page.evaluate` still answer at once.
+- Turns count work, so a slow machine has no more to wait for than a fast one. Two earlier rules got
+  this wrong. One judged by the clock, and a busy machine always waited the full second. The other
+  waited for two painted frames, which cost WebKit 100 ms on every page. A page that adds one piece per
+  painted frame can still be read too early when its frames are more than 20 ms apart.
+- The first press on a new page waits until the page has been painted and two frames in a row came less
+  than 40 ms apart, at most a second. Until then a browser can drop a click that lands in an iframe: we
+  lost 10 to 25% of them without this rule and none of 720 with it.
+- After a click or a key, the next read happens inside the page's next frame, once the page's own frame
+  callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
+  Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
+  a short animation right after the click, and WebKit missed it in 27% of the runs.
+- An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
+- WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
+  is the test leaving, so it is no page error.
+
+## Stop when nothing can change any more
+
+Most failed runs we looked at were a wrong name for something that was on the page all along, and each
+one waited 30 seconds to say so. When nobody chose a timeout, a wait now ends once the page has been
+still for 5 seconds: no change to an element, no request, no running animation, no `aria-busy`. The
+error names what comes closest. A timer longer than 5 seconds that shows nothing meanwhile is the case
+this gets wrong, so a timeout in the test or the config is always kept in full, and `--patient` turns
+the early stop off.
+
+## Warm servers go away by themselves
+
+Starting the dev server was the longest part of a run with one test in it. `--warm` leaves it up, in a
+small process of its own that counts the quiet time and stops it after 10 minutes. It starts over when
+the config, `package.json`, the lockfile or an `.env` file changes. A command with `build` in it is
+never kept, because its output would be old. It's a switch and not the default, since a server that
+outlives its command surprises people.
 
 ## Motion gets its own clock
 
@@ -62,3 +94,57 @@ people run Bonker without it.
 
 Bonker uses the Chromium and WebKit builds that `npx playwright install` puts on the machine. They are
 patched, tested builds, and most people who try Bonker already have them.
+
+## The cache stays on while a test routes
+
+Playwright turns the browser's cache off as soon as one route exists, and Bonker did the same. A second
+visit then downloads everything again. With 60 scripts from a server that takes 25 ms to answer
+(`bench/routing.mjs`, Chromium, median of 12 visits):
+
+| Route | Playwright 1.63 | Bonker before | Bonker now |
+| --- | --- | --- | --- |
+| none | 89 ms | 72 ms | 50 ms |
+| `**/api/**` | 395 ms | 417 ms | 50 ms |
+| `**/*` | 454 ms | 333 ms | 99 ms |
+
+A route still has to see every request it matches, and Chromium has two caches. The one on disk sits
+behind interception, so a request answered from disk reaches the route first and can stay on. The page's
+own memory sits in front: a script, stylesheet, picture or font found there is never asked for again.
+So Bonker does three things:
+
+- The browser gets patterns made from the routes, and stops only the requests that fit one. A pattern may
+  cover more than the route, never less. A regular expression or a function becomes `*`.
+- A script, stylesheet, picture or font that a route let through or answered reaches the page with
+  `cache-control: no-store`, so it stays out of memory. `response.headers()` shows what the server sent.
+  Calls the page makes itself are left alone, because they always ask and the page may read that header.
+- Adding a route empties the memory, for files that were there before it.
+
+The cache still goes off in two cases where a file could slip past: a page with its own routes in a
+context that has had more than one page, since those can share memory, and after a routed file answered
+with a redirect. In WebKit the cache is still off while a route exists.
+
+## A browser somebody else started stays theirs
+
+`connectOverCDP` and `bonker open --attach` join a Chromium that is already open. Closing the result hangs
+up, and never ends the browser or a tab. A tab keeps its window size, its colours, its downloads folder and
+its dialogs until a test acts on it, where Playwright sets those on every tab when it connects. The agent
+commands open a tab of their own and close only that one. A tab that sleeps to save memory is left out
+until it wakes up, so one of those can't hold up the rest.
+
+That browser puts a frame from another site in a process of its own, which the Chromium Bonker starts for
+tests does not. Each such frame then has its own connection, and Bonker sends every question about a frame
+to the connection that holds it. A frame outside the window gets no drawing turns there, so waiting inside
+one falls back to a 100 ms timer.
+
+## Saved state comes from every site the test visited
+
+`storageState` writes Playwright's file format, databases and private files included, so a login saved by
+one tool opens in the other. Storage can only be read from a page on the same site, so Bonker opens a hidden
+tab, answers its requests with an empty page and reads each site the test has been to. In a joined browser
+it opens no tab of its own and reads the sites that are open.
+
+## What is missing is a checked list
+
+`scripts/compare-playwright.mjs` reads Playwright's type files and writes `docs/PLAYWRIGHT.md`. A test
+fails when the list and the code disagree. Using something on the list throws one sentence that names it,
+because an option that is ignored without a word turns a test into one that proves less than it says.

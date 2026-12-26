@@ -89,7 +89,7 @@ const rows: [object, string, Row[]][] = [
   ]],
 ]
 /** The object each class reaches its page and context through. */
-const pageOf = (self: any): Page | undefined => (self instanceof Page ? self : self instanceof Locator ? self.page() : self instanceof Frame ? self._page : self instanceof JSHandle ? self._frame._page : self instanceof BrowserContext ? undefined : self.page)
+const pageOf = (self: any): Page | undefined => (self instanceof Page ? self : self instanceof Locator ? self.page() : self instanceof Frame ? self._page : self instanceof JSHandle ? pageOf(self['realm']) : self instanceof BrowserContext ? undefined : self.page)
 
 /** One call, from the moment a test makes it until it answers. */
 class Call {

@@ -3,6 +3,7 @@ import { ambient } from '../api/ambient.ts'
 import { TimeoutError } from '../api/util.ts'
 import type { BrowserContext, ContextOptions } from '../api/context.ts'
 import type { Page } from '../api/page.ts'
+import { selectors } from '../api/selectors.ts'
 import { devices } from './devices.ts'
 import type { TestInfoImpl } from './info.ts'
 import { readFixture, type FixtureOptions, type FixtureTable, type TestTypeImpl } from './suite.ts'
@@ -42,9 +43,7 @@ export function wants(fn: Function): string[] {
 
 const contextKeys = ['acceptDownloads', 'bypassCSP', 'colorScheme', 'contrast', 'deviceScaleFactor', 'extraHTTPHeaders', 'forcedColors', 'geolocation', 'hasTouch', 'httpCredentials', 'ignoreHTTPSErrors', 'isMobile', 'javaScriptEnabled', 'locale', 'offline', 'permissions', 'proxy', 'reducedMotion', 'screen', 'serviceWorkers', 'storageState', 'timezoneId', 'userAgent', 'viewport', 'clientCertificates', 'recordHar', 'strictSelectors'] as const
 const contextDefaults: ContextOptions = { acceptDownloads: true, bypassCSP: false, colorScheme: 'light', contrast: 'no-preference', forcedColors: 'none', hasTouch: false, ignoreHTTPSErrors: false, isMobile: false, javaScriptEnabled: true, locale: 'en-US', offline: false, reducedMotion: 'no-preference', serviceWorkers: 'allow', viewport: { width: 1280, height: 720 } }
-export const selectors = { register: async () => { throw new Error('Custom selector engines are not supported') }, setTestIdAttribute: (name: string) => setTestId(name) }
-let setTestId: (name: string) => void = () => {}
-export const useTestId = (set: (name: string) => void) => { setTestId = set }
+export { selectors }
 export const firefox = { name: () => 'firefox', executablePath: () => '', launch: async () => { throw new Error('Bonker drives Chromium and WebKit. Firefox is not supported.') } }
 export const errors = { TimeoutError }
 export const playwright = { chromium, webkit, firefox, request: requestType, devices, selectors, errors }
@@ -67,13 +66,13 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
   connectOptions: [undefined, { scope: 'worker', option: true }],
   screenshot: ['off', { scope: 'worker', option: true }], video: ['off', { scope: 'worker', option: true }], trace: ['off', { scope: 'worker', option: true }],
   _launch: [async ({ launchOptions, headless, channel }: any, use: Uses) => { ambient.launchOptions = { ...launchOptions, headless, channel }; await use(ambient.launchOptions); ambient.launchOptions = undefined }, { scope: 'worker', auto: true, deps: ['launchOptions', 'headless', 'channel'] }],
-  browser: [async ({ browserName }: any, use: Uses) => {
+  browser: [async ({ browserName, connectOptions }: any, use: Uses) => {
     const type = browserName === 'webkit' ? webkit : browserName === 'chromium' ? chromium : (firefox as unknown as typeof chromium)
-    const browser = await type.launch()
+    const browser = await (connectOptions ? type.connect(connectOptions) : type.launch())
     await use(browser)
     dropSpare()
     await browser.close()
-  }, { scope: 'worker', deps: ['browserName', '_launch'] }],
+  }, { scope: 'worker', deps: ['browserName', 'connectOptions', '_launch'] }],
   actionTimeout: [0, { option: true }], navigationTimeout: [0, { option: true }], testIdAttribute: ['data-testid', { option: true }],
   baseURL: [async (_: any, use: Uses) => use(process.env.PLAYWRIGHT_TEST_BASE_URL), { option: true }],
   contextOptions: [{}, { option: true }],
@@ -81,7 +80,7 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
   _options: [async (given: any, use: Uses, info: TestInfoImpl) => {
     const options: any = { ...given.contextOptions }
     for (const key of [...contextKeys, 'baseURL'] as const) if (given[key] !== undefined) options[key] = given[key]
-    setTestId(given.testIdAttribute)
+    selectors.setTestIdAttribute(given.testIdAttribute)
     ambient.contextOptions = options
     ambient.opened = (context) => { context.setDefaultTimeout(given.actionTimeout || 0); context.setDefaultNavigationTimeout(given.navigationTimeout || given.actionTimeout || 0); context._reportError = (error) => { info._softErrors.push(error) } }
     await use(options)
@@ -95,18 +94,20 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
     if (record) context = await browser.newContext({ recordVideo: { dir: info.outputPath('video'), size: video?.size } })
     else {
       const key = keyOf(_options)
-      if (spare.ready && spare.key === key) { const ready = await spare.ready.catch(() => undefined); if (ready && browser.isConnected()) { context = ready.context; first = ready.page; ambient.opened?.(context) } } else dropSpare()
+      if (spare.ready && spare.key === key) { const ready = await spare.ready.catch(() => undefined); if (ready && browser.isConnected()) { context = browser._claim(ready.context); first = ready.page } } else dropSpare()
       spare.ready = spare.key = undefined
       context ??= await browser.newContext()
       if (canSpare(_options)) {
         spare.key = key
-        const prepare = () => browser.newContext(_options).then(async (next) => ({ context: next, page: await next.newPage() }))
+        const prepare = () => browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() }))
         // The next test's page is no part of this one's trace.
         spare.ready = info._trace ? info._trace.quietly(prepare) : prepare()
         spare.ready.catch(() => {})
       }
     }
     await use({ context, first })
+    // A recording is written as the context closes, so whoever reads it next has to find it whole.
+    if (!record && context._recorders.size) return context.close()
     if (!record) { void context.close().catch(() => {}); return }
     const videos = context.pages().map((page) => page.video())
     await context.close()

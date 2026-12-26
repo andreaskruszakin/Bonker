@@ -6,12 +6,18 @@ export class TimeoutError extends Error { constructor(message: string) { super(m
 /** Text a locator, an assertion or a URL filter can be given. */
 export type Pattern = string | RegExp
 
-export const deadline = (timeout: number | undefined, fallback: number) => {
+/** How long the page may stay still before a wait that nobody chose a limit for gives up. */
+export const patience = { ms: process.env.BONKER_PATIENT ? 0 : 5000 }
+/** `chosen` is false when the limit is only the default. Such a wait ends early on a page where nothing is happening. */
+export const deadline = (timeout: number | undefined, fallback: number, chosen = true) => {
   let limit = timeout ?? fallback
   // Inside a test, a wait without a limit ends just before the test does, with its own explanation.
   if (!limit && ambient.left) { const left = ambient.left(); if (left !== Infinity) limit = Math.max(1, Math.round(left - 50)) }
   const end = limit > 0 ? performance.now() + limit : Infinity
-  return { limit, end, left: () => (end === Infinity ? 0 : Math.max(1, end - performance.now())), over: () => performance.now() >= end }
+  const left = () => (end === Infinity ? 0 : Math.max(1, end - performance.now()))
+  const still = timeout === undefined && !chosen ? patience.ms : 0
+  const start = performance.now()
+  return { limit, end, left, over: () => performance.now() >= end, spent: () => performance.now() - start, /** The limit as the page understands it. */ page: () => (still ? { most: left(), still } : left()) }
 }
 export type Deadline = ReturnType<typeof deadline>
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -24,9 +30,14 @@ export async function within<T>(work: Promise<T>, limit: Deadline, message: () =
   try { return await Promise.race([work, late]) } finally { clearTimeout(timer!) }
 }
 
+/** What to wait for: a test on the event, a limit, or both. */
+export type EventOptions = ((payload: any) => boolean | Promise<boolean>) | { predicate?: (payload: any) => boolean | Promise<boolean>; timeout?: number }
+
 type Handler = (...args: any[]) => any
 /** Event emitter with the names test code expects from a page or a context. */
 export class Emitter {
+  /** Handlers that returned a promise and have not finished, by event. */
+  private readonly running = new Map<string, Set<{ work: Promise<unknown>; quiet: boolean }>>()
   private readonly listeners = new Map<string, { handler: Handler; once: boolean }[]>()
   on(name: string, handler: Handler): this { const list = this.listeners.get(name); if (list) list.push({ handler, once: false }); else this.listeners.set(name, [{ handler, once: false }]); return this }
   addListener(name: string, handler: Handler): this { return this.on(name, handler) }
@@ -34,14 +45,28 @@ export class Emitter {
   once(name: string, handler: Handler): this { this.on(name, handler); this.listeners.get(name)!.at(-1)!.once = true; return this }
   off(name: string, handler: Handler): this { const list = this.listeners.get(name); if (list) this.listeners.set(name, list.filter((entry) => entry.handler !== handler)); return this }
   removeListener(name: string, handler: Handler): this { return this.off(name, handler) }
-  async removeAllListeners(name?: string) { if (name) this.listeners.delete(name); else this.listeners.clear() }
+  /** `wait` also waits for the handlers that are still busy, and `ignoreErrors` lets them fail without a word. */
+  async removeAllListeners(name?: string, { behavior }: { behavior?: 'wait' | 'ignoreErrors' | 'default' } = {}) {
+    if (name) this.listeners.delete(name); else this.listeners.clear()
+    if (!behavior || behavior === 'default') return
+    const busy = name ? [...(this.running.get(name) ?? [])] : [...this.running.values()].flatMap((set) => [...set])
+    if (behavior === 'ignoreErrors') for (const entry of busy) entry.quiet = true
+    else await Promise.all(busy.map((entry) => entry.work))
+  }
+  private follow(name: string, promise: Promise<unknown>) {
+    const all = this.running.get(name) ?? new Set()
+    this.running.set(name, all)
+    const entry = { quiet: false, work: promise.then(() => { all.delete(entry) }, (error) => { all.delete(entry); if (!entry.quiet) throw error }) }
+    all.add(entry)
+  }
   listenerCount(name: string) { return this.listeners.get(name)?.length ?? 0 }
   emit(name: string, ...args: any[]): boolean {
     const list = this.listeners.get(name)
     if (!list?.length) return false
     for (const entry of [...list]) {
       if (entry.once) this.off(name, entry.handler)
-      entry.handler(...args)
+      const answer = entry.handler(...args)
+      if (typeof answer?.then === 'function') this.follow(name, answer)
     }
     return true
   }
@@ -74,15 +99,19 @@ export function urlMatches(baseURL: string | undefined, url: string, match: UrlM
   if (match instanceof RegExp) return new RegExp(match.source, match.flags.replace(/[gy]/g, '')).test(url)
   if (typeof match === 'function') { try { return Boolean(match(new URL(url))) } catch { return false } }
   if (typeof match === 'object') return match.test(url)
-  if (match === url) return true
-  let glob = match
-  if (!glob.startsWith('*')) {
-    // Resolve like a link would, with the wildcards kept out of the URL parser's way.
-    const kept: string[] = []
-    const safe = glob.replace(/[*{}?\\]+/g, (text) => (text === '?' ? '?' : `bonkerglob${kept.push(text) - 1}x`))
-    try { glob = new URL(safe, baseURL).href.replace(/bonkerglob(\d+)x/g, (_, index) => kept[Number(index)]!) } catch { /* a pattern that is no URL matches as written */ }
-  }
-  return globToRegExp(glob).test(url)
+  return match === url || globToRegExp(fullGlob(baseURL, match)).test(url)
+}
+function fullGlob(baseURL: string | undefined, glob: string) {
+  if (glob.startsWith('*')) return glob
+  // Resolve like a link would, with the wildcards kept out of the URL parser's way.
+  const kept: string[] = []
+  const safe = glob.replace(/[*{}?\\]+/g, (text) => (text === '?' ? '?' : `bonkerglob${kept.push(text) - 1}x`))
+  try { return new URL(safe, baseURL).href.replace(/bonkerglob(\d+)x/g, (_, index) => kept[Number(index)]!) } catch { return glob /* a pattern that is no URL matches as written */ }
+}
+/** `match` as text with `*` for anything, which covers every address `urlMatches` accepts and maybe more. */
+export function broadPattern(baseURL: string | undefined, match: UrlMatch | undefined): string {
+  if (typeof match !== 'string' || !match) return '*'
+  return fullGlob(baseURL, match).split('#')[0]!.replace(/\{[^}]*\}?|\\.?|[*?}]+/g, '*').replace(/\*+/g, '*') + (match.includes('#') ? '*' : '')
 }
 export const resolveUrl = (baseURL: string | undefined, url: string) => { try { return new URL(url, baseURL).href } catch { return url } }
 

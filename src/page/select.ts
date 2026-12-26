@@ -10,7 +10,7 @@ export type RoleQuery = {
 }
 export type Step =
   | { css: string } | { xpath: string } | { text: TextMatch; own?: boolean } | { label: TextMatch } | { attribute: string; value: TextMatch } | { role: string; query: RoleQuery }
-  | { nth: number } | { hasText: TextMatch } | { hasNotText: TextMatch } | { has: Step[] } | { hasNot: Step[] } | { visible: boolean } | { and: Step[] } | { or: Step[] } | { ref: string } | { handle: number }
+  | { nth: number } | { hasText: TextMatch } | { hasNotText: TextMatch } | { has: Step[] } | { hasNot: Step[] } | { visible: boolean } | { and: Step[] } | { or: Step[] } | { ref: string } | { handle: number } | { custom: string; body: string }
 
 type Root = Document | Element | ShadowRoot
 
@@ -71,8 +71,9 @@ function inOrder(elements: Element[]) {
 
 type Extra = { name: string; body: string }
 type Compound = { css: string; extras: Extra[]; scope: boolean; joint: ' ' | '>' | '+' | '~' }
-const extraNames = ['has-text', 'text-is', 'text-matches', 'text', 'visible', 'nth-match', 'light']
-const usesExtras = /:(?:has-text|text-is|text-matches|text|visible|nth-match|light)\b/
+const layouts = ['near', 'left-of', 'right-of', 'above', 'below']
+const extraNames = [...layouts, 'has-text', 'text-is', 'text-matches', 'text', 'visible', 'nth-match', 'light']
+const usesExtras = /:(?:near|left-of|right-of|above|below|has-text|text-is|text-matches|text|visible|nth-match|light)\b/
 
 /** Reads to the matching bracket or quote, so commas and spaces inside them stay put. */
 function skip(css: string, start: number): number {
@@ -139,17 +140,44 @@ function parseCss(css: string): Compound[][] {
 }
 const unquote = (text: string) => { const trimmed = text.trim(); return /^(["']).*\1$/s.test(trimmed) ? trimmed.slice(1, -1).replace(/\\(.)/g, '$1') : trimmed }
 
+/** How far `box` lies from `other` in the asked direction, or nothing when it lies elsewhere. */
+function apart(name: string, box: DOMRect, other: DOMRect, limit?: number): number | undefined {
+  const gaps: Record<string, number> = { 'right-of': box.left - other.right, 'left-of': other.left - box.right, above: other.top - box.bottom, below: box.top - other.bottom }
+  if (name === 'near') { const total = Object.values(gaps).reduce((sum, gap) => sum + Math.max(gap, 0), 0); return total > (limit ?? 50) ? undefined : total }
+  const gap = gaps[name]!
+  if (gap < 0 || (limit !== undefined && gap > limit)) return
+  // An element that sits level with the other one beats one that is as close but off to the side.
+  return gap + (name.endsWith('-of') ? Math.max(other.bottom - box.bottom, 0) + Math.max(box.top - other.top, 0) : Math.max(box.left - other.left, 0) + Math.max(other.right - box.right, 0))
+}
+/** What the running query knows about distance: the closest matches come first. */
+let nearby: { score: Map<Element, number>; anchors: Map<string, { found: Element[]; limit?: number }> } | undefined
+function placed(element: Element, name: string, body: string, base: Root) {
+  let anchor = nearby!.anchors.get(body)
+  if (!anchor) {
+    const parts = splitTop(body, ',')
+    const limit = parts.length > 1 && /^[\d.]+$/.test(parts.at(-1)!) ? Number(parts.pop()) : undefined
+    if (!parts[0]) throw new Error(`"${name}" engine expects a selector list and optional maximum distance in pixels`)
+    nearby!.anchors.set(body, (anchor = { found: queryCss(base, parts.join(', ')), limit }))
+  }
+  const box = element.getBoundingClientRect()
+  const scores = anchor.found.filter((other) => other !== element).map((other) => apart(name, box, other.getBoundingClientRect(), anchor.limit)).filter((score) => score !== undefined)
+  if (!scores.length) return false
+  nearby!.score.set(element, Math.min(...scores))
+  return true
+}
+
 function matchesCompound(element: Element, { css, extras, scope }: Compound, base: Root): boolean {
   if (scope && element !== (base.nodeType === 9 ? (base as Document).documentElement : base)) return false
   if (css !== '*' && !element.matches(css)) return false
   return extras.every(({ name, body }) => {
+    if (layouts.includes(name)) return placed(element, name, body, base)
     switch (name) {
       case 'visible': return isVisible(element)
       case 'has-text': return !skipText(element) && textMatcher({ text: unquote(body) })(textOf(element))
       case 'text': return smallest(element, textMatcher({ text: unquote(body) }))
       case 'text-is': return smallest(element, textMatcher({ text: unquote(body), exact: true }, true))
       case 'text-matches': { const [source, flags] = splitTop(body, ',').map(unquote); return smallest(element, textMatcher({ source: source!, flags: flags ?? '' })) }
-      case 'light': return element.matches(body)
+      case 'light': return element.matches(body) && element.getRootNode() === base.getRootNode()
       case 'nth-match': { const [selector, index] = [body.slice(0, body.lastIndexOf(',')), body.slice(body.lastIndexOf(',') + 1)]; return queryCss(base, selector)[Number(index) - 1] === element }
       case 'has': return queryCss(element, body).length > 0
       case 'not': return !parseCss(body).some((compounds) => matchesComplex(element, compounds, base))
@@ -184,7 +212,15 @@ export function queryCss(root: Root, given: string): Element[] {
   }
   const selectors = parseCss(css)
   const found = new Set<Element>()
-  for (const compounds of selectors) for (const element of all(root, compounds.at(-1)!.css, shadows)) if (!found.has(element) && matchesComplex(element, compounds, root)) found.add(element)
+  for (const compounds of selectors) {
+    const outer = nearby
+    const mine = (nearby = { score: new Map(), anchors: new Map() })
+    try {
+      const matches = all(root, compounds.at(-1)!.css, shadows).filter((element) => matchesComplex(element, compounds, root))
+      if (mine.score.size) matches.sort((a, b) => (mine.score.get(a) ?? Infinity) - (mine.score.get(b) ?? Infinity) || 0)
+      for (const element of matches) found.add(element)
+    } finally { nearby = outer }
+  }
   return selectors.length > 1 ? inOrder([...found]) : [...found]
 }
 
@@ -231,6 +267,15 @@ export function refOf(element: Element) {
   return ref
 }
 
+type CustomEngine = { query?(root: Root, body: string): Element | null | undefined; queryAll(root: Root, body: string): Iterable<Element> }
+/** Engines a test registered, by name. They are put here before the page asks for anything. */
+export const customEngines: Record<string, CustomEngine> = {}
+function byCustom(root: Root, name: string, body: string) {
+  const engine = customEngines[name]
+  if (!engine) throw new Error(`The page was open before the selector engine "${name}" was registered. Register it before creating the page.`)
+  return [...engine.queryAll(root, body)]
+}
+
 export function query(steps: Step[], base: Root = document, handles: Element[] = []): Element[] {
   let matches: Element[] | undefined
   const roots = (): Root[] => matches ?? [base]
@@ -248,6 +293,7 @@ export function query(steps: Step[], base: Root = document, handles: Element[] =
     else if ('label' in step) { const matcher = textMatcher(step.label); descend((root) => all(root, '*').filter((element) => labelsOf(element).some(matcher))) }
     else if ('attribute' in step) { const matcher = valueMatcher(step.value); descend((root) => all(root, `[${step.attribute}]`).filter((element) => matcher(element.getAttribute(step.attribute)!))) }
     else if ('xpath' in step) descend((root) => queryXPath(root, step.xpath))
+    else if ('custom' in step) descend((root) => byCustom(root, step.custom, step.body))
     else if ('ref' in step) { const element = refs.get(step.ref)?.deref(); matches = element?.isConnected ? [element] : [] }
     else if ('handle' in step) matches = [handles[step.handle]!]
     else if ('nth' in step) { const list: Element[] = matches ?? []; const picked = step.nth < 0 ? list[list.length + step.nth] : list[step.nth]; matches = picked ? [picked] : [] }

@@ -26,9 +26,11 @@ function place(args: any[], extension: string) {
 function store(path: string, data: Buffer) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, data) }
 
 export async function matchScreenshot(target: Page | Locator, args: any[], isNot: boolean, timeout: number): Promise<Result> {
+  if (state.expect.ignoreSnapshots) return { pass: !isNot, message: () => '' }
   const { options, path, info } = place(args, '.png')
-  const settings = { animations: 'disabled', caret: 'hide', scale: 'css', compact: true, ...state.expect.toHaveScreenshot, ...options }
+  const settings: Record<string, any> = { animations: 'disabled', caret: 'hide', scale: 'css', compact: true, ...state.expect.toHaveScreenshot, ...options }
   delete settings.path
+  if (settings.stylePath) settings.style = [settings.stylePath].flat().map((file: string) => readFileSync(file, 'utf8')).join('\n')
   const end = performance.now() + (timeout || 5000)
   const shoot = () => (target as Page).screenshot(settings)
   // The picture counts once two in a row agree, so a page that is still settling is never judged.
@@ -59,6 +61,7 @@ export async function matchScreenshot(target: Page | Locator, args: any[], isNot
 }
 
 export function matchSnapshot(received: Buffer | string, args: any[], isNot: boolean): Result {
+  if (state.expect.ignoreSnapshots) return { pass: !isNot, message: () => '' }
   const image = Buffer.isBuffer(received) && received.toString('latin1', 1, 4) === 'PNG'
   const { options, path, info } = place(args, image ? '.png' : '.txt')
   const data = Buffer.from(received as string)
@@ -70,7 +73,7 @@ export function matchSnapshot(received: Buffer | string, args: any[], isNot: boo
     return { pass: !isNot, message: () => '' }
   }
   const saved = readFileSync(path)
-  const verdict = image ? comparePng(decodePng(saved), decodePng(data), options) : { pass: saved.equals(data), reason: diff(saved.toString(), data.toString()) ?? `Expected: ${saved}\nReceived: ${data}` }
+  const verdict = image ? comparePng(decodePng(saved), decodePng(data), { ...state.expect.toMatchSnapshot, ...options }) : { pass: saved.equals(data), reason: diff(saved.toString(), data.toString()) ?? `Expected: ${saved}\nReceived: ${data}` }
   if (!verdict.pass && info._updateSnapshots === 'changed') { store(path, data); return { pass: !isNot, message: () => '' } }
   return { pass: verdict.pass, message: () => `expect(value)${isNot ? '.not' : ''}.toMatchSnapshot(expected) failed\n\n${verdict.reason}\n\nExpected: ${path}` }
 }

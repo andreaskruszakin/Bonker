@@ -7,8 +7,10 @@ over a private pipe, runs Playwright test files unchanged, and has commands an a
 
 - `pnpm install`, then `pnpm build` (types included) or `node scripts/build.mjs --fast` while you work.
 - `pnpm typecheck`, then `pnpm test`: Bonker tests itself, in both engines.
-- `pnpm exec playwright test -c tests/playwright.config.ts` runs `tests/api/parity.spec.ts` on Playwright.
-  What that file expects has to be true there first, so a new Playwright feature starts as a test in it.
+- `pnpm exec playwright test -c tests/playwright.config.ts` runs every `*parity.spec.ts` on Playwright.
+  What those files expect has to be true there first, so a new Playwright feature starts as a test in one.
+- `node scripts/compare-playwright.mjs` after a change to the API. It rewrites [the list of what is
+  missing](docs/PLAYWRIGHT.md), which a test checks against the code. Build again after it.
 - `bash scripts/try-package.sh` packs Bonker, installs it in an empty folder and follows the README.
 - The [spec](openspec/specs/bonker/spec.md) passes
   `npx --yes @fission-ai/openspec@1.14.3 validate --specs --strict`.

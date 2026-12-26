@@ -2,7 +2,7 @@
 // never reads a file. Types come from tsc.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, rmSync } from 'node:fs'
+import { chmodSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
 const injected = {
@@ -20,7 +20,7 @@ if (!process.argv.includes('--fast')) rmSync('dist', { recursive: true, force: t
 await build({
   entryPoints: { index: 'src/index.ts', shim: 'src/shim.ts', cli: 'src/cli.ts', worker: 'src/runner/worker.ts', register: 'src/runner/register.ts' },
   outdir: 'dist', bundle: true, splitting: true, format: 'esm', platform: 'node', target: 'node22', plugins: [injected],
-  banner: { js: '' }, logLevel: 'warning', chunkNames: 'chunk-[hash]', external: ['esbuild'],
+  define: { BONKER_VERSION: JSON.stringify(JSON.parse(readFileSync('package.json', 'utf8')).version) }, logLevel: 'warning', chunkNames: 'chunk-[hash]', external: ['esbuild'],
 })
 chmodSync('dist/cli.js', 0o755)
 if (!process.argv.includes('--fast')) {
