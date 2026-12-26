@@ -448,7 +448,7 @@ class Engine extends Values {
         })
         if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !this.atRest() && !quiet(20) && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
+        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting()) && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         if (options.scroll !== 'none') bring(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
@@ -493,6 +493,12 @@ class Engine extends Values {
     for (const name of names) window.addEventListener(name, listen, { capture: true, passive: false })
     this.guard = guard
     dialogs = document.querySelectorAll('dialog[open]').length
+  }
+  /** Whether the page has nothing left to do that could move something. The answer that has just put an element
+   *  there counts as dealt with a few turns later, which is sooner than the two frames of looking at it. */
+  private async resting() {
+    for (let round = 0; round < 4 && !quiet(20); round++) { if (!work || document.getAnimations().some(moving)) return false; await this.turns(20) }
+    return quiet(20)
   }
   /** Notes the page's work from here on, in an empty page that no script of ours has run in. */
   adopt(script: string) { this.evaluateText(script, null, []); work = (window as any).__bonkerWork }

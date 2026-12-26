@@ -15,12 +15,15 @@ export const squash = (text: string) => text.replace(/[\u200b\u00ad]/g, '').trim
 // One check reads the same styles and names many times. The cache lives for one synchronous pass.
 let styles = new Map<Element, CSSStyleDeclaration>()
 let hidden = new Map<Element, boolean>()
+let silent = new Map<Element, boolean>()
 let texts = new Map<Node, Name>()
 let roles = new Map<Element, string | null>()
 let around = new Map<Element, { '::before'?: string; '::after'?: string }>()
+let styled: { by?: Set<Element> } | undefined
+let labelled: Map<Element, HTMLLabelElement[]> | undefined
 let depth = 0
 export function cached<T>(work: () => T): T {
-  if (depth++ === 0) { styles = new Map(); hidden = new Map(); texts = new Map(); roles = new Map(); around = new Map() }
+  if (depth++ === 0) { styles = new Map(); hidden = new Map(); silent = new Map(); texts = new Map(); roles = new Map(); around = new Map(); styled = labelled = undefined }
   try { return work() } finally { depth-- }
 }
 export const styleOf = (element: Element) => {
@@ -110,7 +113,18 @@ export function isAriaHidden(element: Element): boolean {
   }
   const option = element.nodeName === 'OPTION' && element.closest('select')
   if (!option && !slot && !styleVisible(element, style)) return true
+  // What is drawn has nothing around it that isn't, so only what the page says to a screen reader is left.
+  if (!isWebKit && !option && !slot && element.getRootNode() === document) return silenced(element)
   return hiddenByTree(element)
+}
+function silenced(element: Element): boolean {
+  let known = depth ? silent.get(element) : undefined
+  if (known === undefined) {
+    const { parentElement } = element
+    known = element.getAttribute('aria-hidden') === 'true' || Boolean(parentElement && ((parentElement.shadowRoot && !element.assignedSlot) || silenced(parentElement)))
+    if (depth) silent.set(element, known)
+  }
+  return known
 }
 function hiddenByTree(element: Element): boolean {
   let known = hidden.get(element)
@@ -235,7 +249,63 @@ export function labelledBy(element: Element): Element[] | null {
   const found = byIds(element, ids)
   return found.length ? found : null
 }
+const labelable = /^(?:BUTTON|INPUT|METER|OUTPUT|PROGRESS|SELECT|TEXTAREA)$/
+/** The `<label>` elements of a control. The browser searches the whole page each time it is asked for one
+ *  control's labels, so within one check the labels are asked for their controls instead. */
+export function labelElements(element: Element): ArrayLike<HTMLLabelElement> & Iterable<HTMLLabelElement> | undefined {
+  const own = () => (element as HTMLInputElement).labels ?? undefined
+  if (!depth || !labelable.test(element.nodeName) || element.getRootNode() !== document) return own()
+  if (!labelled) {
+    labelled = new Map()
+    for (const label of document.querySelectorAll('label')) {
+      const { control } = label
+      if (control) labelled.set(control, [...(labelled.get(control) ?? []), label])
+    }
+  }
+  return labelled.get(element)
+}
 const flat = (text: string) => text.split('\u00a0').map((part) => part.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ')).join('\u00a0').trim()
+
+/** For each style sheet, the elements it writes text for, or null when that can't be told. */
+const sheets = new WeakMap<CSSStyleSheet, { count: number; last?: CSSRule; selectors: string[] | null }>()
+const writes = (style?: CSSStyleDeclaration) => Boolean(style?.content && style.content !== 'none' && style.content !== 'normal')
+/** Collects the selectors of all rules that write text. False when one is there that this can't place. */
+function collect(rules: CSSRuleList, into: string[], nested = false): boolean {
+  for (const rule of rules as Iterable<CSSRule & { style?: CSSStyleDeclaration; selectorText?: string; cssRules?: CSSRuleList; styleSheet?: CSSStyleSheet | null }>) {
+    if (rule.type === 7) continue
+    if (rule.type === 3) { if (!rule.styleSheet || !collect(rule.styleSheet.cssRules, into)) return false; continue }
+    if (writes(rule.style)) {
+      const { selectorText = '&' } = rule
+      if (nested || /&|:host|:scope|::slotted|::part/.test(selectorText)) return false
+      into.push(selectorText.replace(/(^|[\s,>+~])::?(?:before|after)\b/g, '$1*').replace(/::?(?:before|after)\b/g, ''))
+    }
+    if (rule.cssRules?.length && !collect(rule.cssRules, into, nested || rule.type === 1)) return false
+  }
+  return true
+}
+/** The elements that a style sheet may write text before, after or into, or nothing when that can't be told.
+ *  Asking the browser for the style of `::before` and `::after` of every element is most of what a name costs. */
+export function writers(element: Element): Set<Element> | undefined {
+  if (!depth || element.getRootNode() !== document) return
+  if (!styled) {
+    styled = {}
+    try {
+      const selectors = ['[style^="content:"]', '[style*=" content:"]', '[style*=";content:"]']
+      for (const sheet of [...document.styleSheets, ...(document.adoptedStyleSheets ?? [])]) {
+        const { cssRules } = sheet
+        const last = cssRules[cssRules.length - 1]
+        let known = sheets.get(sheet)
+        if (!known || known.count !== cssRules.length || known.last !== last) { const found: string[] = []; sheets.set(sheet, (known = { count: cssRules.length, last, selectors: collect(cssRules, found) ? found : null })) }
+        if (!known.selectors) return
+        selectors.push(...known.selectors)
+      }
+      // An icon font has a rule for every icon it could draw, and trying them all is slower than asking.
+      if (selectors.length < 300) styled.by = new Set(document.querySelectorAll(selectors.join()))
+    } catch { /* A sheet from another site can't be read. */ }
+  }
+  return styled.by
+}
+const writesNothing = {}
 
 function cssContent(element: Element, pseudo?: '::before' | '::after') {
   const style = pseudo ? getComputedStyle(element, pseudo) : styleOf(element)
@@ -277,7 +347,7 @@ function nameStep(element: Element, trip: Trip): string {
 
   const role = roleOf(element) ?? ''
   const name = tag(element)
-  const labels = (element as HTMLInputElement).labels
+  const labels = labelElements(element)
   // A control inside a label contributes its value, not its own name.
   if ((trip.label || trip.labelledBy || trip.place === 'inside') && !references?.includes(element)) {
     if (role === 'textbox') {
@@ -378,7 +448,8 @@ const owned = (element: Element, selector: string) => {
 }
 /** What a stylesheet writes before and after an element. A row, its cells and their buttons all have names, so
  *  the same one is asked for several times in a pass. */
-function written(element: Element) {
+export function written(element: Element): { '::before'?: string; '::after'?: string } {
+  if (writers(element)?.has(element) === false) return writesNothing
   let known = depth ? around.get(element) : undefined
   if (!known) { known = { '::before': cssContent(element, '::before'), '::after': cssContent(element, '::after') }; if (depth) around.set(element, known) }
   return known
@@ -395,7 +466,7 @@ function contents(element: Element, trip: Trip) {
       parts.push(inline ? text : ` ${text} `)
     }
   }
-  const replaced = cssContent(element)
+  const replaced = writers(element)?.has(element) === false ? undefined : cssContent(element)
   if (replaced !== undefined) parts.push(replaced)
   else {
     const slotted = element.nodeName === 'SLOT' ? (element as HTMLSlotElement).assignedNodes() : []
@@ -428,7 +499,7 @@ export function labelsOf(element: Element): Name[] {
   const label = element.getAttribute('aria-label')
   if (label?.trim()) return [{ full: label, normalized: squash(label), immediate: [label] }]
   const control = ['BUTTON', 'METER', 'OUTPUT', 'PROGRESS', 'SELECT', 'TEXTAREA'].includes(element.nodeName) || (element.nodeName === 'INPUT' && (element as HTMLInputElement).type !== 'hidden')
-  return control ? [...((element as HTMLInputElement).labels ?? [])].map(textOf) : []
+  return control ? [...(labelElements(element) ?? [])].map(textOf) : []
 }
 
 // ---- states

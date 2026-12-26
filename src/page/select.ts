@@ -1,8 +1,9 @@
 // Finds elements. A locator arrives as a list of steps; each step narrows or descends from the
 // matches of the one before it.
 import {
-  carriers, checkedState, descriptionOf, expandedState, isAriaHidden, isDisabled, isVisible, labelsOf, levelOf, nameOf, parentOf, pressedState, roleOf, selectedState, skipText, squash, textOf, type Name,
+  cached, carriers, checkedState, descriptionOf, expandedState, isAriaHidden, isDisabled, isVisible, labelsOf, levelOf, nameOf, parentOf, pressedState, roleOf, selectedState, skipText, squash, textOf, type Name,
 } from './dom.ts'
+import { literalOf, mayBeNamed, needleOf } from './rule-out.ts'
 
 export type TextMatch = { text: string; exact?: boolean } | { source: string; flags: string }
 export type RoleQuery = {
@@ -234,16 +235,29 @@ function smallest(element: Element, matches: (name: Name) => boolean) {
 }
 
 /** The innermost elements that contain a text. Text that isn't in an element isn't in anything inside it either,
- *  so only the branches that have it are walked. */
+ *  so only the branches that have it are walked. The browser's own `textContent` says so far quicker than
+ *  `textOf`, which is asked once the innermost ones are found. */
 function containing(root: Root, text: string): Element[] {
   const lower = text.toLowerCase()
-  const has = (node: Element | ShadowRoot) => textOf(node).normalized.toLowerCase().includes(lower)
+  const has = (element: Element) => textOf(element).normalized.toLowerCase().includes(lower)
+  const words = lower.split(' ')
+  // What `textContent` has and `textOf` leaves out can stand between two halves of a word, and buttons made of an
+  // input say something it lacks.
+  const odd = new Set<Node>()
+  for (const element of root.querySelectorAll('script,style,noscript,input')) for (let node: Node | null = element; node && !odd.has(node); node = node.parentNode) odd.add(node)
+  const may = (element: Element) => {
+    if (odd.has(element)) return true
+    const raw = element.textContent!.toLowerCase()
+    return words.every((word) => raw.includes(word)) || /[\u200b\u00ad]/.test(raw)
+  }
   const found: Element[] = []
   const walk = (element: Element) => {
-    if (skipText(element) || !has(element)) return false
+    if (skipText(element) || !may(element)) return false
     let deeper = false
     for (const child of element.children) deeper = walk(child) || deeper
-    if (!deeper) found.push(element)
+    if (deeper) return true
+    if (!has(element)) return false
+    found.push(element)
     return true
   }
   for (const element of root.nodeType === 1 ? [root as Element] : root.children) walk(element)
@@ -261,6 +275,7 @@ function queryXPath(root: Root, xpath: string): Element[] {
 
 function byRole(root: Root, role: string, query: RoleQuery): Element[] {
   const name = query.name && nameMatcher(query.name)
+  const needle = query.name && ('source' in query.name ? literalOf(query.name) : needleOf(query.name.text, !query.name.exact))
   const description = query.description && nameMatcher(query.description)
   return all(root, carriers(role) ?? '*').filter((element) => {
     if (roleOf(element) !== role) return false
@@ -270,9 +285,10 @@ function byRole(root: Root, role: string, query: RoleQuery): Element[] {
     if (query.expanded !== undefined && expandedState(element) !== query.expanded) return false
     if (query.level !== undefined && levelOf(element) !== query.level) return false
     if (query.disabled !== undefined && isDisabled(element) !== query.disabled) return false
+    if (needle && !mayBeNamed(element, needle)) return false
     if (!query.includeHidden && isAriaHidden(element)) return false
-    if (name && !name(nameOf(element, query.includeHidden))) return false
-    return !description || description(descriptionOf(element, query.includeHidden))
+    if (name && !name(squash(nameOf(element, query.includeHidden)))) return false
+    return !description || description(squash(descriptionOf(element, query.includeHidden)))
   })
 }
 
@@ -295,7 +311,8 @@ function byCustom(root: Root, name: string, body: string) {
   return [...engine.queryAll(root, body)]
 }
 
-export function query(steps: Step[], base: Root = document, handles: Element[] = []): Element[] {
+export const query = (steps: Step[], base: Root = document, handles: Element[] = []): Element[] => cached(() => resolve(steps, base, handles))
+function resolve(steps: Step[], base: Root, handles: Element[]): Element[] {
   let matches: Element[] | undefined
   const roots = (): Root[] => matches ?? [base]
   const descend = (find: (root: Root) => Element[]) => {
