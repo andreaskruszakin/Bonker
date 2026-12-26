@@ -142,7 +142,7 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
   await send({ kind: 'begin', id: test.id, startTime: info.startTime })
   const suites = test.parent.chain()
   asked = new Set()
-  for (const context of askedByContext.keys()) if (context.isClosed()) askedByContext.delete(context)
+  for (const context of askedByContext.keys()) if (context._left || context.isClosed()) askedByContext.delete(context)
   const carried = [...askedByContext.values()]
   const pool = poolFor(test.type, project.use, suites.flatMap((suite) => suite.use))
   const opened: BrowserContext[] = []

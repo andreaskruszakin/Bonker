@@ -74,6 +74,9 @@ export class BrowserContext implements ContextHost {
   private timeout?: number
   private navigationTimeout?: number
   private closed = false
+  /** Its test is over, though the browser is still busy clearing it.
+   * @internal */
+  _left = false
   /** Errors thrown inside route handlers. The runner turns them into test failures.
    * @internal */
   _reportError: (error: Error) => void = (error) => { queueMicrotask(() => { throw error }) }
@@ -162,6 +165,7 @@ export class BrowserContext implements ContextHost {
    *  that can't be done for certain, or isn't done in time.
    * @internal */
   async _renew(): Promise<{ context: BrowserContext; page: Page } | undefined> {
+    this._left = true
     const old = this.pages()
     const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== 1 || old[0]!.isClosed() || old[0]!._dialogs ? 'tabs' : undefined)
     if (why) { await this.close(); return }
