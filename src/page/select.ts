@@ -11,6 +11,8 @@ export type RoleQuery = {
 export type Step =
   | { css: string } | { xpath: string } | { text: TextMatch; own?: boolean } | { label: TextMatch } | { attribute: string; value: TextMatch } | { role: string; query: RoleQuery }
   | { nth: number } | { hasText: TextMatch } | { hasNotText: TextMatch } | { has: Step[] } | { hasNot: Step[] } | { visible: boolean } | { and: Step[] } | { or: Step[] } | { ref: string } | { handle: number } | { custom: string; body: string }
+  /** A whole locator looked up apart inside each match, so its `nth` counts within one parent. */
+  | { inside: Step[] }
 
 type Root = Document | Element | ShadowRoot
 
@@ -293,6 +295,7 @@ export function query(steps: Step[], base: Root = document, handles: Element[] =
     else if ('label' in step) { const matcher = textMatcher(step.label); descend((root) => all(root, '*').filter((element) => labelsOf(element).some(matcher))) }
     else if ('attribute' in step) { const matcher = valueMatcher(step.value); descend((root) => all(root, `[${step.attribute}]`).filter((element) => matcher(element.getAttribute(step.attribute)!))) }
     else if ('xpath' in step) descend((root) => queryXPath(root, step.xpath))
+    else if ('inside' in step) descend((root) => query(step.inside, root, handles))
     else if ('custom' in step) descend((root) => byCustom(root, step.custom, step.body))
     else if ('ref' in step) { const element = refs.get(step.ref)?.deref(); matches = element?.isConnected ? [element] : [] }
     else if ('handle' in step) matches = [handles[step.handle]!]

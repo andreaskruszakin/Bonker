@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { expect } from './expect.ts'
-import type { Annotation, Status, TestInfoImpl } from './info.ts'
+import type { Annotation, Status, TestInfoImpl, TestStepInfo } from './info.ts'
 import { state } from './state.ts'
 import { gapsOf, refuse } from '../api/refuse.ts'
 
@@ -38,6 +38,7 @@ export class Suite {
   readonly modifiers: Modifier[] = []
   readonly annotations: Annotation[] = []
   tag: string[] = []
+  readonly lock: string[] = []
   mode: 'none' | 'default' | 'serial' | 'parallel' = 'none'
   retries?: number
   timeout?: number
@@ -54,9 +55,12 @@ export class TestCase {
   expectedStatus: Status = 'passed'
   readonly annotations: Annotation[] = []
   own: string[] = []
+  readonly lock: string[] = []
   id = ''
   constructor(readonly title: string, readonly fn: Function, readonly location: Location, readonly parent: Suite, readonly type: TestTypeImpl) {}
   titlePath() { return [...this.parent.titlePath(), this.title] }
+  /** Names of what this test needs for itself. Two tests that share one never run at the same time. */
+  locks() { return [...new Set([...this.parent.chain().flatMap((suite) => suite.lock), ...this.lock])] }
   tags() { return [...new Set([...this.titlePath().join(' ').matchAll(/(?:^|\s)(@\S+)/g)].map((match) => match[1]!).concat(this.parent.chain().flatMap((suite) => suite.tag), this.own))] }
 }
 
@@ -67,7 +71,7 @@ const here = (what: string) => {
   return reading.group
 }
 
-type Details = { tag?: string | string[]; annotation?: Annotation | Annotation[] }
+type Details = { tag?: string | string[]; annotation?: Annotation | Annotation[]; lock?: string | string[] }
 const list = <T>(value: T | T[] | undefined): T[] => (value === undefined ? [] : Array.isArray(value) ? value : [value])
 const isTuple = (value: unknown): value is [unknown, FixtureOptions] => Array.isArray(value) && value.length === 2 && typeof value[1] === 'object' && value[1] !== null && ['scope', 'auto', 'option', 'timeout', 'title', 'box', 'deps'].some((key) => key in value[1])
 export const readFixture = (value: unknown): { value: unknown; options?: FixtureOptions } => (isTuple(value) ? { value: value[0], options: value[1] } : { value })
@@ -86,11 +90,16 @@ export class TestTypeImpl {
     test.use = (options: FixtureTable) => { here('test.use()').use.push(options) }
     test.extend = (...tables: FixtureTable[]) => new TestTypeImpl([...this.tables, ...tables]).test
     test.info = () => { if (!state.info) throw new Error('test.info() can only be called while test is running'); return state.info }
-    test.step = async (title: string, body: (step: any) => unknown, options: { timeout?: number; box?: boolean } = {}) => {
+    test.step = async (title: string, body: (step: TestStepInfo) => unknown, options: { timeout?: number; box?: boolean } = {}) => {
       refuse('test.step', gapsOf('TestType', 'step'), [title, body, options])
       const { stack: from = '' } = new Error()
       const done = state.info?._startStep(title)
-      const step = { skip: () => { throw new StepSkip() }, attach: (...args: [string, any]) => state.info?.attach(...args) }
+      const annotations: Annotation[] = []
+      const step: TestStepInfo = {
+        annotations, titlePath: [...(state.info?.titlePath ?? []), ...(done?.above ?? []), title],
+        skip: (condition = true, description) => { if (!condition) return; annotations.push({ type: 'skip', description }); throw new StepSkip() },
+        attach: async (name, options) => { await state.info?.attach(name, options) },
+      }
       try {
         const work = Promise.resolve().then(() => (done ? done.run(() => body(step)) : body(step)))
         let timer: NodeJS.Timeout | undefined
@@ -114,11 +123,12 @@ export class TestTypeImpl {
     test.describe.serial.only = this.describe('serial', { only: true })
     test.describe.parallel = this.describe('parallel')
     test.describe.parallel.only = this.describe('parallel', { only: true })
-    test.describe.configure = (options: { mode?: Suite['mode']; retries?: number; timeout?: number }) => {
+    test.describe.configure = (options: { mode?: Suite['mode']; retries?: number; timeout?: number; lock?: string | string[] }) => {
       const group = here('test.describe.configure()')
       if (options.mode) group.mode = options.mode
       if (options.retries !== undefined) group.retries = options.retries
       if (options.timeout !== undefined) group.timeout = options.timeout
+      group.lock.push(...list(options.lock))
     }
     test.abort = (message = 'Aborted') => { throw new Error(message) }
     this.test = test
@@ -128,7 +138,7 @@ export class TestTypeImpl {
     refuse('test', gapsOf('TestType', 'only'), [title, details])
     const body = (typeof details === 'function' ? details : fn) ?? (() => {})
     const test = new TestCase(title, body, callSite(), parent, this)
-    if (typeof details === 'object') { test.own = list(details.tag); test.annotations.push(...list(details.annotation)) }
+    if (typeof details === 'object') { test.own = list(details.tag); test.annotations.push(...list(details.annotation)); test.lock.push(...list(details.lock)) }
     if (kind === 'only') test.only = true
     if (kind === 'skip' || kind === 'fixme') { test.expectedStatus = 'skipped'; test.annotations.push({ type: kind }) }
     if (kind === 'fail') { test.expectedStatus = 'failed'; test.annotations.push({ type: 'fail' }) }
@@ -157,7 +167,7 @@ export class TestTypeImpl {
       group.mode = mode
       if (only) group.only = true
       if (mark) group.annotations.push({ type: mark })
-      if (details && typeof details === 'object') { group.tag = list((details as Details).tag); group.annotations.push(...list((details as Details).annotation)) }
+      if (details && typeof details === 'object') { group.tag = list((details as Details).tag); group.annotations.push(...list((details as Details).annotation)); group.lock.push(...list((details as Details).lock)) }
       parent.entries.push(group)
       reading.group = group
       try { const result = body(); if (result && typeof result.then === 'function') throw new Error('test.describe() callback must not be async') } finally { reading.group = parent }

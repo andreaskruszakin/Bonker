@@ -410,6 +410,12 @@ export class Page extends LocatorOwner implements PageHost {
   /** @internal */ _resolve(url: string) { return resolveUrl(this._baseURL(), url) }
   /** @internal */ _frameById(id: string) { return this.frameMap.get(id) }
   /** @internal */ _locate(steps: Step[], text: string) { return new Locator(this.main, [], steps, text) }
+  /** The element an outline calls `e12`, or `f1e3` for one inside the page's first iframe. */
+  getByRef(ref: string): Locator {
+    const [, frame = '0', id] = /^(?:f(\d+))?(e\d+)$/.exec(ref) ?? []
+    if (!id) throw new Error(`page.getByRef: "${ref}" is not a ref. They look like e2 or f1e3 and come from page.ariaSnapshot({ mode: 'ai' }).`)
+    return new Locator(this.frames()[Number(frame)] ?? this.main, [], [{ ref: id }], `getByRef('${ref}')`)
+  }
   /** @internal */ _routing() { return this.routes.length > 0 || this._context._routes.length > 0 }
   hasTouch() { return Boolean(this._emulation.hasTouch) }
   /** Runs handlers added with addLocatorHandler when their overlay is in the way.
@@ -434,7 +440,15 @@ export class Page extends LocatorOwner implements PageHost {
     const patience = deadline(limit.end === Infinity ? 30_000 : limit.left(), 30_000)
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
-  /** @internal */ async beforeInput() { await this.driver.use?.(); await this.main._shown() }
+  /** @internal */ async beforeInput() {
+    await this.driver.use?.()
+    await this.main._shown()
+    if (this._unseen) { this._unseen = false; await this.main._drawn(50) }
+  }
+  /** An assertion has just waited for something to appear, and that may not be on the screen yet. The next
+   *  read or input waits for it, and a test that asserts something else or moves on doesn't.
+   *  @internal */
+  _unseen = false
   /** One element read once, such as its box or its text, has no second chance. Bonker hears of an
    *  element the moment it appears, often before the page has drawn what belongs beside it.
    *  @internal */
@@ -457,8 +471,9 @@ export class Page extends LocatorOwner implements PageHost {
   /** Whether the look that is about to happen has to wait for the page's next frame. Call the result once it has happened.
    *  @internal */
   _answering(): { most: number; done: () => void } | undefined {
-    const most = this._stale || (this.answering && 20)
+    const most = this._stale || (this._unseen ? 50 : this.answering && 20)
     this._stale = 0
+    this._unseen = false
     if (!most) return
     // A dialog or a navigation that the input opened stops the page from drawing.
     if (this._dialogs || this.isGone || this.main._leaving) return
@@ -518,7 +533,7 @@ export class Page extends LocatorOwner implements PageHost {
   }
   url() { return this.main._url }
   title() { return this.main.title() }
-  content() { return this.main.content() }
+  content(options?: { includeShadow?: boolean }) { return this.main.content(options) }
   setContent(html: string, options?: NavigateOptions) { return this.main.setContent(html, options) }
   goto(url: string, options?: NavigateOptions) { return this.main.goto(url, options) }
   private async travel(name: string, start: () => Promise<boolean>, options: NavigateOptions = {}): Promise<Response | null> {
@@ -528,7 +543,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!(await start())) return null
     const state = options.waitUntil ?? 'load'
     await this.main._until(() => this.main._moves !== before && (state === 'commit' || this.main._events.has(state)), limit, () => `page.${name}: Timeout ${limit.limit}ms exceeded.`)
-    if (state === 'load') await this.main._calm()
+    if (state === 'load') this.main._arrive()
     return this.main._loaderId === old ? null : this._documents.get(this.main._loaderId ?? '')?.request._response ?? null
   }
   reload(options?: NavigateOptions) { return this.travel('reload', async () => { await this.driver.reload(); return true }, options) }
@@ -577,7 +592,7 @@ export class Page extends LocatorOwner implements PageHost {
   dispatchEvent(selector: string, type: string, init?: Record<string, unknown>, options?: ReadOptions) { return this.main.dispatchEvent(selector, type, init, options) }
   dragAndDrop(source: string, target: string, options?: DragOptions) { return this.main.dragAndDrop(source, target, options) }
   /** The whole page as an outline of roles, names and states. With refs, `[ref=e5]` finds the element again. */
-  ariaSnapshot(options: { mode?: string; depth?: number; boxes?: boolean; timeout?: number } = {}): Promise<string> { return this.main._call('function(o) { return this.snapshot(o) }', [{ value: { refs: options.mode === 'ai', depth: options.depth, boxes: options.boxes } }], true, deadline(options.timeout, this._timeout())).then(({ value }) => value) }
+  async ariaSnapshot(options: { mode?: string; depth?: number; boxes?: boolean; timeout?: number } = {}): Promise<string> { await this.main._arrived(); return this.main._call('function(o) { return this.snapshot(o) }', [{ value: { refs: options.mode === 'ai', depth: options.depth, boxes: options.boxes } }], true, deadline(options.timeout, this._timeout())).then(({ value }) => value) }
 
   // ---- waiting for events
 
@@ -668,6 +683,7 @@ export class Page extends LocatorOwner implements PageHost {
 
   async screenshot(options: ScreenshotOptions = {}): Promise<Buffer> { return this._shoot(options, Boolean(options.fullPage)) }
   /** @internal */ async _shoot(options: ScreenshotOptions, wholePage: boolean): Promise<Buffer> {
+    await this.main._arrived()
     const type = options.type ?? (/\.jpe?g$/i.test(options.path ?? '') ? 'jpeg' : /\.webp$/i.test(options.path ?? '') ? 'webp' : 'png')
     const still = options.animations === 'disabled'
     const css = [options.caret === 'initial' ? '' : '*:not(#bonker-a#bonker-b){caret-color:transparent!important}', options.style ?? ''].join('\n')

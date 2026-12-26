@@ -35,8 +35,8 @@ test('tsconfig in the config is the one file import paths are read from', async 
 })
 test('a setting nothing reads is named once, and the tests still run', async ({}, info) => {
   const folder = info.outputPath('shop')
-  project(folder, { testDir: 'e2e', tsconfig: './tsconfig.test.json', preserveOutput: 'never' })
+  project(folder, { testDir: 'e2e', tsconfig: './tsconfig.test.json', captureGitInfo: { diff: true } })
   const { code, out } = await bonker(folder)
-  expect(out.match(/The config sets preserveOutput, which Bonker does not have yet/g)).toHaveLength(1)
+  expect(out.match(/The config sets captureGitInfo, which Bonker does not have yet/g)).toHaveLength(1)
   expect(code).toBe(0)
 })
