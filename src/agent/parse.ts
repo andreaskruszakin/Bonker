@@ -34,3 +34,5 @@ export function parse(argv: string[]): { name: string; args: string[]; flags: Fl
   }
   return { name: args.shift() ?? '', args, flags }
 }
+/** Which browser a command asks for. Safari and Chrome are what people call two of them. */
+export const engineOf = ({ browser }: Flags) => (browser === 'webkit' || browser === 'safari' ? 'webkit' : browser === 'firefox' ? 'firefox' : 'chromium')

@@ -3,8 +3,8 @@ import { createServer } from 'node:net'
 import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { windows } from '../engine/tree.ts'
-import type { Call } from './parse.ts'
-import { home, socketOf, type Answer } from './remote.ts'
+import { parse } from './parse.ts'
+import { heard, home, said, socketOf, type Answer } from './remote.ts'
 import { Session } from './session.ts'
 
 const idle = 20 * 60_000
@@ -26,17 +26,22 @@ export async function serve(name: string, session = new Session()) {
     socket.on('error', () => {})
     socket.on('data', (data) => {
       text += data
-      if (!text.endsWith('\n')) return
-      const call: Call = JSON.parse(text)
+      const typed = heard(text)
+      if (!typed) return
+      const { words, cwd } = typed
       last = Date.now()
       // Commands run one at a time, in the order they came.
       queue = queue.then(async () => {
         let answer: Answer
-        if (call.name === 'close') { socket.end(JSON.stringify({ text: 'closed' })); await stop(); return }
-        try { answer = await session.run(call) } catch (error) { answer = { failed: true, text: (error as Error).message } }
+        try {
+          const call = { ...parse(words), cwd }
+          delete call.flags.session
+          if (call.name === 'close') { socket.end(said({ failed: false, text: 'closed' })); await stop(); return }
+          answer = { failed: false, text: (await session.run(call)).text }
+        } catch (error) { answer = { failed: true, text: (error as Error).message } }
         last = Date.now()
-        writeFileSync(note, JSON.stringify({ pid: process.pid, cwd: call.cwd, last: call.name, at: new Date().toISOString() }))
-        socket.end(JSON.stringify(answer))
+        writeFileSync(note, JSON.stringify({ pid: process.pid, cwd, last: words[0], at: new Date().toISOString() }))
+        socket.end(said(answer))
         await session.ready()
       })
     })

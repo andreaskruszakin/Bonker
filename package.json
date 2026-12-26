@@ -14,7 +14,7 @@
     "node": ">=22.15"
   },
   "bin": {
-    "bonker": "dist/cli.js"
+    "bonker": "bin/bonker"
   },
   "main": "./dist/index.js",
   "types": "./dist/types/index.d.ts",
@@ -31,7 +31,9 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "bin",
     "dist",
+    "scripts/install.mjs",
     "README.md",
     "LICENSE",
     "NOTICE"
@@ -40,7 +42,8 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node dist/cli.js test",
-    "prepack": "node scripts/build.mjs"
+    "postinstall": "node scripts/install.mjs",
+    "prepack": "node scripts/build.mjs --release"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",

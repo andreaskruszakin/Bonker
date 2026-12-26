@@ -1,16 +1,22 @@
 import { execFile } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bonker-browser'
 import { decodePng } from '../../src/media/png.ts'
 
-// What an agent types. Each test has its own session, so they can run side by side.
+// What an agent types, through the program it starts on this system. Each test has its own session, so they
+// can run side by side.
 const cli = fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
-const shell = (cwd: string, session: string) => (...args: string[]) => new Promise<{ code: number; text: string }>((resolve) => {
-  execFile(process.execPath, [cli, ...args], { cwd, env: { ...process.env, BONKER_SESSION: session } }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr }))
+const starter = fileURLToPath(new URL(`../../dist/bonker-${process.platform}-${process.arch}`, import.meta.url))
+const ways = { node: [process.execPath, cli], ...(existsSync(starter) && { starter: [starter] }) }
+type Env = Record<string, string | undefined>
+const type = ([program, ...before]: string[], cwd: string, args: string[], env: Env) => new Promise<{ code: number; text: string }>((resolve) => {
+  execFile(program!, [...before, ...args], { cwd, env: { ...process.env, ...env } as NodeJS.ProcessEnv }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr }))
 })
+const shell = (cwd: string, session: string) => (...args: string[]) => type(ways.starter ?? ways.node, cwd, args, { BONKER_SESSION: session })
 
 // An app that builds itself in the browser: blank when it loads, and full 400 ms later.
 let colour = '#fff'
@@ -136,4 +142,38 @@ test('proof compares finished pages, and never calls two blank ones proof', asyn
   const { text } = await bonker('proof', 'after', '--out', 'empty')
   expect(text).toContain('both pictures are blank')
   expect(text).toContain('the page is still blank 1 s after it loaded')
+})
+
+// The two find a session by the same name and say the same to it, or an agent's commands would end up in two browsers.
+test('the compiled starter and Node reach the same page and answer alike', async ({}, info) => {
+  test.skip(!ways.starter, 'Windows starts through Node')
+  const none = { BONKER_SESSION: undefined, CLAUDE_CODE_SESSION_ID: undefined, CODEX_SESSION_ID: undefined, T3CODE_THREAD_ID: undefined }
+  const folder = info.outputPath('Zażółć gęślą')
+  await mkdir(folder, { recursive: true })
+  const both = async (env: Env, ...args: string[]) => {
+    const [node, starter] = [await type(ways.node, folder, args, { ...none, ...env }), await type(ways.starter!, folder, args, { ...none, ...env })]
+    expect(starter, args.join(' ')).toEqual(node)
+    return node
+  }
+  // By the folder, by the conversation, and by a name in the environment or in the command.
+  for (const env of [{}, { CLAUDE_CODE_SESSION_ID: `one ${process.pid}` }, { BONKER_SESSION: `named-${process.pid}` }] as Env[]) try {
+    expect(await both(env, 'look')).toEqual({ code: 1, text: 'No page is open. Start with: bonker open <url>\n' })
+    expect((await type(ways.starter!, folder, ['open', home], { ...none, ...env })).text).toContain('heading "Orders"')
+    await type(ways.starter!, folder, ['fill', 'Name', 'Zoë "two"\nlines'], { ...none, ...env })
+    await both(env, 'fill', 'Name', 'Zoë "two"\nlines')
+    expect((await both(env, 'eval', "document.querySelector('input').value")).text).toBe('Zoë "two" lines\n')
+    expect((await both(env, 'eval', "'ł'.repeat(200000)")).text).toHaveLength(200_001)
+    expect((await both(env, 'click', 'Nowhere')).code).toBe(1)
+    expect((await both(env, 'fill', '--session')).text).toContain('--session needs a value')
+    expect((await both(env, 'eval', '')).code).toBe((await both(env, 'eval', '')).code)
+    await both(env, 'do', 'expect Name', "eval '1 + 1'")
+  } finally { await type(ways.starter!, folder, ['close'], { ...none, ...env }) }
+  const named = `flag-${process.pid}`
+  try {
+    await type(ways.node, folder, ['open', home, '--session', named], none)
+    await both({}, 'look', '--session', named)
+    await both({}, 'look', `--session=${named}`)
+  } finally { await type(ways.starter!, folder, ['close', '--session', named], none) }
+  await both({}, 'look', '--session', 'a/b')
+  for (const args of [[], ['--version'], ['help', 'click'], ['click', '--help'], ['sessions'], ['nonsense']]) await both({}, ...args)
 })
