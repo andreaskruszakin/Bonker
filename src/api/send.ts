@@ -1,10 +1,10 @@
 // One HTTP request from Node, through a proxy and with a client certificate when it needs them.
-import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
-import { request as httpsRequest } from 'node:https'
+import type { ClientRequest, IncomingMessage } from 'node:http'
 import type { Socket } from 'node:net'
-import { connect as secure, type TLSSocket } from 'node:tls'
+import type { TLSSocket } from 'node:tls'
 import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from 'node:zlib'
 import type { Certificate, Header } from '../engine/driver.ts'
+import { http, https, tls } from './builtin.ts'
 
 export type Proxy = { server: string; bypass?: string; username?: string; password?: string }
 export type Identity = { cert?: Buffer; key?: Buffer; pfx?: Buffer; passphrase?: string }
@@ -23,7 +23,7 @@ const login = ({ username, password }: Proxy): Record<string, string> => (userna
 function tunnel(url: URL, proxy: URL, headers: Record<string, string>, signal: AbortSignal | undefined) {
   return new Promise<Socket>((resolve, reject) => {
     const host = `${url.hostname}:${url.port || 443}`
-    const ask = (proxy.protocol === 'https:' ? httpsRequest : httpRequest)({ host: proxy.hostname, port: proxy.port || (proxy.protocol === 'https:' ? 443 : 80), method: 'CONNECT', path: host, headers: { host, ...headers }, signal })
+    const ask = (proxy.protocol === 'https:' ? https() : http()).request({ host: proxy.hostname, port: proxy.port || (proxy.protocol === 'https:' ? 443 : 80), method: 'CONNECT', path: host, headers: { host, ...headers }, signal })
     ask.on('connect', ({ statusCode }, socket) => { if (statusCode === 200) resolve(socket); else { socket.destroy(); reject(new Error(`The proxy answered ${statusCode} for ${host}`)) } })
     ask.on('error', reject)
     ask.end()
@@ -72,9 +72,9 @@ export async function send(url: URL, { method, headers, body, insecure, proxy, i
       })
     }
     let request: ClientRequest
-    if (line) request = httpsRequest(url, { method, headers, signal, agent: false, createConnection: () => secure({ socket: line, servername: url.hostname, ...trust }) }, answer)
-    else if (through) request = (through.protocol === 'https:' ? httpsRequest : httpRequest)({ host: through.hostname, port: through.port || (through.protocol === 'https:' ? 443 : 80), method, path: url.href, headers: { host: url.host, ...headers, ...login(proxy!) }, signal }, answer)
-    else request = (encrypted ? httpsRequest : httpRequest)(url, { method, headers, signal, ...trust }, answer)
+    if (line) request = https().request(url, { method, headers, signal, agent: false, createConnection: () => tls().connect({ socket: line, servername: url.hostname, ...trust }) }, answer)
+    else if (through) request = (through.protocol === 'https:' ? https() : http()).request({ host: through.hostname, port: through.port || (through.protocol === 'https:' ? 443 : 80), method, path: url.href, headers: { host: url.host, ...headers, ...login(proxy!) }, signal }, answer)
+    else request = (encrypted ? https() : http()).request(url, { method, headers, signal, ...trust }, answer)
     request.on('socket', (socket) => {
       const ready = () => { timing.requestStart = at() }
       if (!socket.connecting) return ready()

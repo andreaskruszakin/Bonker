@@ -1,14 +1,13 @@
 import { connect } from 'node:net'
-import { get as httpGet } from 'node:http'
-import { get as httpsGet } from 'node:https'
 import { stripVTControlCharacters } from 'node:util'
+import { http, https } from '../api/builtin.ts'
 import { sleep } from '../api/util.ts'
 import { runCommand } from '../engine/tree.ts'
 import type { WebServer } from './config.ts'
 import { canStay, isKept, warmServer } from './warm.ts'
 
 const answers = (url: string, insecure?: boolean) => new Promise<boolean>((done) => {
-  const request = (url.startsWith('https:') ? httpsGet : httpGet)(url, { headers: { accept: '*/*' }, ...(insecure && { rejectUnauthorized: false }) } as object, (response) => { response.resume(); const code = response.statusCode ?? 0; done((code >= 200 && code < 404)) })
+  const request = (url.startsWith('https:') ? https() : http()).get(url, { headers: { accept: '*/*' }, ...(insecure && { rejectUnauthorized: false }) } as object, (response) => { response.resume(); const code = response.statusCode ?? 0; done((code >= 200 && code < 404)) })
   request.setTimeout(5000, () => request.destroy())
   request.on('error', () => done(false))
 })

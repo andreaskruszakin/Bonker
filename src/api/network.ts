@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname } from 'node:path'
-import { STATUS_CODES } from 'node:http'
 import type { Certificate, ContextDriver, Cookie, Header, Login, Paused, RequestInfo, ResponseEnd, ResponseInfo, ResponseTiming } from '../engine/driver.ts'
+import { http } from './builtin.ts'
 import { send, type Answer, type Identity, type Proxy, type Sending, type Timing } from './send.ts'
 import { deadline, Emitter, resolveUrl, sleep, TimeoutError, urlMatches, within, type EventOptions, type UrlMatch } from './util.ts'
 import type { Frame } from './frame.ts'
@@ -90,7 +90,7 @@ export class Response {
   /** @internal */ constructor(readonly _request: Request, readonly _info: ResponseInfo) {}
   url() { return this._info.url }
   status() { return this._info.status }
-  statusText() { return this._info.statusText || STATUS_CODES[this._info.status] || '' }
+  statusText() { return this._info.statusText || http().STATUS_CODES[this._info.status] || '' }
   ok() { return this._info.status === 0 || (this._info.status >= 200 && this._info.status <= 299) }
   headers(): Record<string, string> { return { ...this._info.headers } }
   async allHeaders() { return joined(await this.headersArray()) }
