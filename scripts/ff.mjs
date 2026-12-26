@@ -1,15 +1,21 @@
-const { firefox } = await import('../wire/browsers.mjs')
-let hung = 0, noload = 0; const n = Number(process.argv[2]); const orders = {}
+const tool = process.argv[3]
+const { firefox } = await import(tool === 'playwright' ? '@playwright/test' : '../wire/browsers.mjs')
+let hung = 0, died = 0; const n = Number(process.argv[2]); const later = {}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const attempt = (context) => Promise.race([context.newPage().then(() => 'page', (error) => `error ${error.message.split('\n')[0]}`), wait(15000).then(() => 'hung')])
 for (let i = 0; i < n; i++) {
   const log = []; const from = performance.now()
-  globalThis.__wire = (way, text) => log.push(`${(performance.now() - from).toFixed(0)} ${text.slice(0, 200)}`)
+  globalThis.__wire = (way, text) => log.push(`${(performance.now() - from).toFixed(0)} ${way} ${text.slice(0, 220)}`)
   const browser = await firefox.launch({ timeout: 60000 })
   const context = await browser.newContext()
-  const page = await Promise.race([context.newPage(), new Promise((r) => setTimeout(r, 15000))])
-  const order = log.filter((l) => /Page\.(ready|eventFired|navigationCommitted|navigationStarted)|"targetId":"[^"]+"}/.test(l)).map((l) => /Page\.ready/.test(l) ? 'ready' : /name":"load/.test(l) ? 'load' : /DOMContent/.test(l) ? 'dom' : /Committed/.test(l) ? 'commit' : /Started/.test(l) ? 'start' : 'made').join(' ')
-  orders[order] = (orders[order] ?? 0) + 1
-  if (!page) { hung++; console.log('HUNG', i); console.log(log.slice(-40).join('\n')) }
-  await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5000))])
+  const got = await attempt(context)
+  if (got === 'hung') hung++
+  if (got !== 'page') {
+    died++; console.log('DIED', i, got, `${(performance.now() - from).toFixed(0)} ms`); console.log(log.slice(0, 80).join('\n'))
+    for (const pause of [0, 300, 1000, 3000]) { await wait(pause); const next = await attempt(context); console.log(`  again after ${pause}: ${next}`); if (next === 'page') { later[pause] = (later[pause] ?? 0) + 1; break } }
+    const fresh = await browser.newContext(); console.log(`  another context: ${await attempt(fresh)}`)
+  }
+  await Promise.race([browser.close(), wait(5000)])
 }
-console.log(n, 'starts,', hung, 'hung'); console.log(orders)
+console.log(tool, n, 'starts,', died, 'died,', hung, 'of them hung', JSON.stringify(later))
 process.exit(0)
