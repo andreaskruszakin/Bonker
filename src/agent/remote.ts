@@ -14,7 +14,8 @@ export const home = () => runtimeFolder()
 const hash = (text: string) => { let value = 0xcbf29ce484222325n; for (const byte of Buffer.from(text)) value = BigInt.asUintN(64, (value ^ BigInt(byte)) * 0x100000001b3n); return value.toString(16).padStart(16, '0') }
 /** Each agent conversation gets a browser of its own. Without one to go by, each folder does. */
 export const sessionName = (given?: string) => given ?? process.env.BONKER_SESSION ?? hash(process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CODEX_SESSION_ID ?? process.env.T3CODE_THREAD_ID ?? process.cwd())
-export const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return windows ? `\\\\.\\pipe\\bonker-${hash(home())}-${name}` : join(home(), `${name}.sock`) }
+/** Not `.sock`: that was 0.3.0's, which waits for JSON and would never answer. */
+export const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return windows ? `\\\\.\\pipe\\bonker-2-${hash(home())}-${name}` : join(home(), `${name}.socket`) }
 
 // What goes over the socket: how many words, the folder they were typed in and the words, each ending with
 // a zero byte. Back comes a 0 when it worked or a 1 when it didn't, and then the text to print.

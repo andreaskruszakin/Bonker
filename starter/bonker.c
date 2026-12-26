@@ -99,8 +99,8 @@ static int reach(const char *session) {
   struct sockaddr_un to = {.sun_family = AF_UNIX};
   const char *folder = getenv("XDG_RUNTIME_DIR"), *home = getenv("HOME");
   int length;
-  if (folder && *folder) length = snprintf(to.sun_path, sizeof to.sun_path, "%s/bonker/%s.sock", folder, session);
-  else if (home && *home) length = snprintf(to.sun_path, sizeof to.sun_path, "%s/.cache/bonker/sessions/%s.sock", home, session);
+  if (folder && *folder) length = snprintf(to.sun_path, sizeof to.sun_path, "%s/bonker/%s.socket", folder, session);
+  else if (home && *home) length = snprintf(to.sun_path, sizeof to.sun_path, "%s/.cache/bonker/sessions/%s.socket", home, session);
   else return errno = EINVAL, -1;
   if (length >= (int)sizeof to.sun_path) return errno = ENAMETOOLONG, -1;
   int socket_ = socket(AF_UNIX, SOCK_STREAM, 0);
