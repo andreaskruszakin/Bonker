@@ -8,6 +8,7 @@ const movers = {
   'animation frames': `let left = 40; const step = () => { move(); if (--left) requestAnimationFrame(step) }; requestAnimationFrame(step)`,
   'a quick interval': `let left = 40; const id = setInterval(() => { move(); if (!--left) clearInterval(id) }, 8)`,
   'timers that set each other': `let left = 40; const step = () => { move(); if (--left) setTimeout(step, 8) }; setTimeout(step, 8)`,
+  'timers as long as a frame': `let left = 40; const step = () => { move(); if (--left) setTimeout(step, 17) }; setTimeout(step, 17)`,
   'a transition': `button.style.transition = 'margin-left 400ms linear'; getComputedStyle(button).marginLeft; button.style.marginLeft = '400px'`,
   'a script animation': `button.animate([{ transform: 'none' }, { transform: 'translateX(400px)' }], { duration: 400, fill: 'forwards' })`,
 }
@@ -34,9 +35,10 @@ const lists = {
 }
 for (const [how, script] of Object.entries(lists)) {
   test(`Enter picks from a list that the page draws ${how}`, async ({ page }) => {
+    // Watching a size makes Bonker wait for a frame anyway, so only the page that needs it does.
     await page.setContent(`<!doctype html><input id="search"><div id="box" style="height:20px"></div><ul id="list"></ul><p id="picked"></p><script>
       const draw = () => { list.innerHTML = '<li>' + search.value + '</li>' }
-      new ResizeObserver(() => { if (search.value) draw() }).observe(box)
+      ${script.includes('box') ? 'new ResizeObserver(() => { if (search.value) draw() }).observe(box)' : ''}
       search.oninput = () => { ${script} }
       search.onkeydown = ({ key }) => { if (key === 'Enter') picked.textContent = list.textContent || 'nothing' }
     </script>`)

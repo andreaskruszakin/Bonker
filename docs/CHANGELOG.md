@@ -2,6 +2,8 @@
 
 ## 26-12-2026
 
+- Four places where Bonker was quicker than the page, all found on a slow Mac or in WebKit. A button that a timer moves counts as still only once the page's timers had their turn, because a slow machine draws several frames before it gets to one (`still` in `src/page/engine.ts`). A read right after a script came in late waits for that script to run (`Frame._codeCame` in `src/api/frame.ts`). Enter waits for a list that a short timer draws (`Engine.answered`). And a look after a dialog closed waits up to 200 ms for the frame in which the page hears of it (`Engine.inFrame`).
+- A message a page sends into a frame comes from that page again (`postMessage` in `src/page/work.ts`). Since the page is asked what it has left to do, `event.source` was the frame itself, and an app that checks who is talking ignored the message. No release had this.
 - A check that can't pass any more fails in about 0.1 s, also with a timeout you typed (`Stillness` in `src/page/engine.ts`, `shut` in `src/page/work.ts`, `src/engine/alone.ts`, `Page._knowable` in `src/api/page.ts`). Tests that expect something to be missing used to sit out their timeout, and so did every broken one. `tests/api/early.spec.ts` covers what can still arrive late.
 - Chromium passes a cleared context on to the next test, which saves compiling the site's scripts again (`BrowserContext._renew` in `src/api/context.ts`, `_pair` in `src/runner/fixtures.ts`). `isolation: 'strict'` turns it off.
 - Bonker asks the page whether it still has something to do and waits only then (`src/page/work.ts`). A click on a page at rest went from 33 ms to 1 in Chromium and WebKit, and from 52 to 4 in Firefox.
