@@ -248,7 +248,7 @@ pnpm build
 pnpm test
 ```
 
-CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, 126 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
+CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, more than 120 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
 
 [Contributing](CONTRIBUTING.md) | [Getting help](SUPPORT.md) | [Security](SECURITY.md) | [Code of conduct](CODE_OF_CONDUCT.md) | [Behaviour spec](openspec/specs/bonker/spec.md) | [Changelog](docs/CHANGELOG.md)
 
