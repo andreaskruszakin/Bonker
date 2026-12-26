@@ -230,11 +230,12 @@ test('a promise in a worker is answered as soon as it settles', async ({ page })
   // Firefox by itself takes five seconds to notice.
   expect(performance.now() - from).toBeLessThan(3000)
 })
-test('the window is as large as the viewport', async ({ page, browserName }) => {
+test('the window is as large as the viewport', async ({ page, browserName, channel }) => {
   const size = () => page.evaluate(() => [innerWidth, innerHeight, outerWidth, outerHeight])
   // WebKit draws a window frame on Windows, headless too. Firefox counts a toolbar nobody sees, under
-  // Playwright as well, and each system draws it at its own height. Both add that to the outer size.
-  const framed = browserName === 'firefox' || (browserName === 'webkit' && process.platform === 'win32')
+  // Playwright as well, and each system draws it at its own height. The whole Chrome has a frame everywhere. All
+  // of them add that to the outer size.
+  const framed = channel === 'chromium' || browserName === 'firefox' || (browserName === 'webkit' && process.platform === 'win32')
   const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height])]
   expect(await size()).toEqual(expected(1280, 720))
   await page.setViewportSize({ width: 700, height: 500 })

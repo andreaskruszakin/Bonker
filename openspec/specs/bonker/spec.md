@@ -250,6 +250,16 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 - **WHEN** a test in Chromium leaves cookies, storage, databases, caches, service workers, routes or scripts behind
 - **THEN** none of the tests after it can find them
 
+#### Scenario: A test that asks for a context and no page
+
+- **WHEN** a test takes `context` and not `page`
+- **THEN** `context.pages()` is empty until the test opens one, and the `page` event comes when it does
+
+#### Scenario: The whole Chrome
+
+- **WHEN** a suite runs in the whole Chrome, headless or not
+- **THEN** contexts are passed on there too, and Chrome's own pages and requests don't show up in a test
+
 #### Scenario: Something that can't be undone
 
 - **WHEN** a test grants a permission, opens a second tab, leaves a dialog open or hangs its page

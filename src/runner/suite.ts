@@ -76,6 +76,9 @@ const list = <T>(value: T | T[] | undefined): T[] => (value === undefined ? [] :
 const isTuple = (value: unknown): value is [unknown, FixtureOptions] => Array.isArray(value) && value.length === 2 && typeof value[1] === 'object' && value[1] !== null && ['scope', 'auto', 'option', 'timeout', 'title', 'box', 'deps'].some((key) => key in value[1])
 export const readFixture = (value: unknown): { value: unknown; options?: FixtureOptions } => (isTuple(value) ? { value: value[0], options: value[1] } : { value })
 
+/** Settings that a browser takes when it starts, or that hold for everything it does. */
+export const browserOptions = new Set(['isolation', 'browserName', 'defaultBrowserType', 'headless', 'channel', 'launchOptions', 'connectOptions', 'screenshot', 'video', 'trace'])
+
 export class TestTypeImpl {
   readonly test: any
   constructor(readonly tables: FixtureTable[]) {
@@ -87,7 +90,12 @@ export class TestTypeImpl {
     test.fail.only = (title: string, details: Details | Function, fn?: Function) => { const added = this.add('only', title, details, fn); added.annotations.push({ type: 'fail' }); added.expectedStatus = 'failed' }
     test.setTimeout = (timeout: number) => { if (state.info) state.info.setTimeout(timeout); else here('test.setTimeout()').timeout = timeout }
     for (const kind of ['beforeAll', 'afterAll', 'beforeEach', 'afterEach'] as const) test[kind] = (title: string | Function, fn?: Function) => { here(`test.${kind}()`).hooks.push({ kind, fn: typeof title === 'function' ? title : fn!, title: typeof title === 'string' ? title : undefined, location: callSite(), type: this }) }
-    test.use = (options: FixtureTable) => { here('test.use()').use.push(options) }
+    test.use = (options: FixtureTable) => {
+      const group = here('test.use()')
+      const wide = group.kind === 'describe' && this.ofWorker(options)[0]
+      if (wide) throw new Error(`Cannot use({ ${wide} }) in a describe group, because it forces a new worker.\nMake it top-level in the test file or put in the configuration file.`)
+      group.use.push(options)
+    }
     test.extend = (...tables: FixtureTable[]) => new TestTypeImpl([...this.tables, ...tables]).test
     test.info = () => { if (!state.info) throw new Error('test.info() can only be called while test is running'); return state.info }
     test.step = async (title: string, body: (step: TestStepInfo) => unknown, options: { timeout?: number; box?: boolean } = {}) => {
@@ -132,6 +140,10 @@ export class TestTypeImpl {
     }
     test.abort = (message = 'Aborted') => { throw new Error(message) }
     this.test = test
+  }
+  /** The names in `table` that hold for a whole worker. Tests that set them differently can't share one. */
+  ofWorker(table: FixtureTable): string[] {
+    return Object.keys(table).filter((name) => browserOptions.has(name) || this.tables.some((own) => name in own && readFixture(own[name]).options?.scope === 'worker'))
   }
   private add(kind: 'test' | 'only' | 'skip' | 'fixme' | 'fail', title: string, details: Details | Function, fn?: Function): TestCase {
     const parent = here('test()')

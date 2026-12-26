@@ -6,7 +6,6 @@ import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
 import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
 import type { Response } from './network.ts'
-import { workScript } from './work.ts'
 
 export type WaitUntil = 'load' | 'domcontentloaded' | 'networkidle' | 'commit'
 export type NavigateOptions = { timeout?: number; waitUntil?: WaitUntil; referer?: string }
@@ -134,6 +133,13 @@ export class Frame extends LocatorOwner implements Realm {
     return Promise.race([work, world.gone])
   }
   /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
+  /** Runs init scripts in a document that missed them. No script of ours is in there yet, so it finds what they leave.
+   * @internal */
+  async _catchUp(scripts: string[]) {
+    const { id } = await this._world(deadline(undefined, this._page._timeout()))
+    const run = (script: string) => this._page.driver.evaluate(id, script)
+    if ((await run('!window.__bonkerWork')).value) for (const script of scripts) await run(`${script}\n;0`).catch(() => {})
+  }
   /** Runs a script at once, without the frame that answers the last input. A clock the test moves by hand
    * must not lose time to that.
    * @internal */
@@ -216,8 +222,6 @@ export class Frame extends LocatorOwner implements Realm {
     this._events.clear()
     this._events.add('commit')
     // document.open keeps the world, so load events of the new content reach us as usual.
-    // WebKit runs no script of ours in the empty page a tab opens with.
-    if (this._page.context().browser()?.browserType().name() === 'webkit') await this._send('function(t) { return this.adopt(t) }', [{ value: workScript }], true, limit)
     await this.evaluate((text) => { document.open(); document.write(text); document.close() }, html)
     const state = options.waitUntil ?? 'load'
     const ready = await this.evaluate(() => document.readyState)

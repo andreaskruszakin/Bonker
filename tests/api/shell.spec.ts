@@ -173,7 +173,11 @@ test('the compiled starter and Node reach the same page and answer alike', async
     await type(ways.node, folder, ['open', home, '--session', named], none)
     await both({}, 'look', '--session', named)
     await both({}, 'look', `--session=${named}`)
+    // The list has every session on the machine, those of the tests beside this one too.
+    const listed = async (way: string[]) => (await type(way, folder, ['sessions'], none)).text.split('\n').filter((line) => line.startsWith(named))
+    expect(await listed(ways.starter!)).toEqual(await listed(ways.node))
+    expect(await listed(ways.node)).toHaveLength(1)
   } finally { await type(ways.starter!, folder, ['close', '--session', named], none) }
   await both({}, 'look', '--session', 'a/b')
-  for (const args of [[], ['--version'], ['help', 'click'], ['click', '--help'], ['sessions'], ['nonsense']]) await both({}, ...args)
+  for (const args of [[], ['--version'], ['help', 'click'], ['click', '--help'], ['nonsense']]) await both({}, ...args)
 })
