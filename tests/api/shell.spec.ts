@@ -2,9 +2,10 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createServer as createSocket, type AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from 'bonker-browser'
+import { said, socketOf } from '../../src/agent/remote.ts'
 import { decodePng } from '../../src/media/png.ts'
 
 // What an agent types, through the program it starts on this system. Each test has its own session, so they
@@ -156,6 +157,21 @@ test('a page is not still while a web component in it changes', async ({}, info)
   } finally { await bonker('close') }
 })
 
+test('a page whose script never ends holds up no command for long', async ({}, info) => {
+  test.setTimeout(60_000)
+  const bonker = shell(info.outputDir, `stuck-${process.pid}`)
+  await writeFile(info.outputPath('page.html'), `<button onclick="setTimeout(() => { for (;;); })">Go</button>`)
+  try {
+    await bonker('open', 'page.html')
+    expect(await bonker('click', 'Go')).toMatchObject({ code: 1, text: expect.stringContaining('The page has stopped answering') })
+    const from = performance.now()
+    expect((await bonker('look')).text).toContain('The page has stopped answering')
+    expect((await bonker('open', 'page.html')).text).toContain('button "Go"')
+    expect((await bonker('click', 'Go')).code).toBe(1)
+    expect((await bonker('close')).text).toBe('closed\n')
+    expect(performance.now() - from).toBeLessThan(30_000)
+  } finally { await bonker('close') }
+})
 test('proof compares finished pages, and never calls two blank ones proof', async ({}, info) => {
   const bonker = shell(info.outputDir, `proof-${process.pid}`)
   await writeFile(info.outputPath('.keep'), '')
@@ -172,6 +188,23 @@ test('proof compares finished pages, and never calls two blank ones proof', asyn
 })
 
 // The two find a session by the same name and say the same to it, or an agent's commands would end up in two browsers.
+test('a command ends with its answer, also when nobody hangs up', async ({}, info) => {
+  const name = `open-line-${process.pid}`
+  await writeFile(info.outputPath('.keep'), '')
+  // It answers the way a session does and then leaves the line open, which is what a Mac makes of it now and then.
+  const session = createSocket((line) => { line.on('error', () => {}); line.once('data', () => line.write(said({ failed: false, text: 'two\nlines' }))) })
+  await new Promise<void>((resolve) => session.listen(socketOf(name), resolve))
+  try {
+    for (const way of Object.values(ways)) expect(await type(way, info.outputDir, ['look'], { BONKER_SESSION: name })).toEqual({ code: 0, text: 'two\nlines\n' })
+  } finally { session.close() }
+})
+
+test('a browser that starts and says nothing is given up on with a reason', async ({ playwright }, info) => {
+  test.skip(process.platform === 'win32', 'the stand-in is a shell script')
+  await writeFile(info.outputPath('silent'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 })
+  await expect(playwright.chromium.launch({ executablePath: info.outputPath('silent'), timeout: 500 })).rejects.toThrow(/^browserType\.launch: Timeout 500ms exceeded\.\nThe browser is installed and does not answer\.$/)
+})
+
 test('the compiled starter and Node reach the same page and answer alike', async ({}, info) => {
   test.skip(!ways.starter, 'Windows starts through Node')
   const none = { BONKER_SESSION: undefined, CLAUDE_CODE_SESSION_ID: undefined, CODEX_SESSION_ID: undefined, T3CODE_THREAD_ID: undefined }

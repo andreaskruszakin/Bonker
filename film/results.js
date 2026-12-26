@@ -4,38 +4,38 @@ const results = {
   "checkout": {
    "chromium": {
     "bonker": {
-     "ms": 359,
-     "cpu": 393,
-     "memory": 145
+     "ms": 246,
+     "cpu": 352,
+     "memory": 141
     },
     "playwright": {
-     "ms": 562,
-     "cpu": 725,
+     "ms": 571,
+     "cpu": 738,
      "memory": 209
     },
     "less": {
-     "ms": 36,
-     "cpu": 46,
-     "memory": 31
+     "ms": 57,
+     "cpu": 52,
+     "memory": 33
     },
     "won": 10,
     "of": 10
    },
    "webkit": {
     "bonker": {
-     "ms": 573,
-     "cpu": 1000,
-     "memory": 278
+     "ms": 412,
+     "cpu": 703,
+     "memory": 261
     },
     "playwright": {
-     "ms": 783,
-     "cpu": 1300,
+     "ms": 782,
+     "cpu": 1308,
      "memory": 344
     },
     "less": {
-     "ms": 27,
-     "cpu": 23,
-     "memory": 19
+     "ms": 47,
+     "cpu": 46,
+     "memory": 24
     },
     "won": 10,
     "of": 10
@@ -44,38 +44,38 @@ const results = {
   "counter": {
    "chromium": {
     "bonker": {
-     "ms": 1504,
-     "cpu": 1206,
-     "memory": 144
+     "ms": 1088,
+     "cpu": 1217,
+     "memory": 140
     },
     "playwright": {
-     "ms": 1700,
-     "cpu": 1753,
-     "memory": 214
+     "ms": 1858,
+     "cpu": 1913,
+     "memory": 213
     },
     "less": {
-     "ms": 12,
-     "cpu": 31,
-     "memory": 33
+     "ms": 41,
+     "cpu": 36,
+     "memory": 34
     },
     "won": 10,
     "of": 10
    },
    "webkit": {
     "bonker": {
-     "ms": 1884,
-     "cpu": 2394,
-     "memory": 266
+     "ms": 1460,
+     "cpu": 2021,
+     "memory": 262
     },
     "playwright": {
      "ms": 2070,
-     "cpu": 2193,
+     "cpu": 2183,
      "memory": 338
     },
     "less": {
-     "ms": 9,
-     "cpu": -9,
-     "memory": 21
+     "ms": 29,
+     "cpu": 7,
+     "memory": 22
     },
     "won": 10,
     "of": 10
@@ -158,41 +158,41 @@ const results = {
  },
  "steps": {
   "seconds": {
-   "bonker": 0.401,
-   "playwright": 3.524
+   "bonker": 0.414,
+   "playwright": 3.274
   },
   "read": {
    "bonker": 613,
    "playwright": 1733
   },
-  "less": 89
+  "less": 87
  },
  "mistakes": {
   "tests": 12,
   "seconds": {
-   "bonker": 16,
+   "bonker": 1,
    "playwright": 92
   },
-  "less": 82
+  "less": 99
  },
  "suites": [
   {
    "name": "A design system's own suite",
    "tests": 700,
    "seconds": {
-    "bonker": 501,
-    "playwright": 540
+    "bonker": 491,
+    "playwright": 535
    },
-   "less": 7
+   "less": 8
   },
   {
    "name": "Our own parity file",
    "tests": 58,
    "seconds": {
-    "bonker": 5,
+    "bonker": 4,
     "playwright": 8
    },
-   "less": 40
+   "less": 53
   }
  ]
 };

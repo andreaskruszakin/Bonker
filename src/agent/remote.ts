@@ -18,21 +18,23 @@ export const sessionName = (given?: string) => given ?? process.env.BONKER_SESSI
 export const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return windows ? `\\\\.\\pipe\\bonker-2-${hash(home())}-${name}` : join(home(), `${name}.socket`) }
 
 // What goes over the socket: how many words, the folder they were typed in and the words, each ending with
-// a zero byte. Back comes a 0 when it worked or a 1 when it didn't, and then the text to print.
+// a zero byte. Back comes a 0 when it worked or a 1 when it didn't, the text to print, and a zero byte. That last one
+// is what ends an answer: about one time in 100 a Mac doesn't pass on that the other side has hung up. A session
+// that 0.4.0 opened says no zero byte and only hangs up.
 /** The words and their folder, once all of them have arrived. */
 export function heard(text: string): { words: string[]; cwd: string } | undefined {
   const parts = text.split('\0')
   const count = Number(parts[0])
   return parts.length < count + 3 ? undefined : { cwd: parts[1]!, words: parts.slice(2, count + 2) }
 }
-export const said = ({ failed, text }: Answer) => `${failed ? 1 : 0}${text}\n`
+export const said = ({ failed, text }: Answer) => `${failed ? 1 : 0}${text.replaceAll('\0', '\ufffd')}\n\0`
 
 export function ask(name: string, words: string[]): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(socketOf(name))
     let text = ''
     socket.on('connect', () => socket.write([words.length, process.cwd(), ...words, ''].join('\0')))
-    socket.on('data', (data) => { text += data })
+    socket.on('data', (data) => { text += data; if (text.endsWith('\0')) { resolve({ failed: text[0] !== '0', text: text.slice(1, -2) }); socket.destroy() } })
     socket.on('error', reject)
     socket.on('close', () => { if (text) resolve({ failed: text[0] !== '0', text: text.slice(1, -1) }); else reject(new Error('The session ended before it answered')) })
     socket.setEncoding('utf8')

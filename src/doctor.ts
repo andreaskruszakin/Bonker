@@ -26,9 +26,8 @@ export async function doctor() {
       process.stdout.write(`${type.name()}: ready in ${Math.round(performance.now() - began)} ms, ${findBrowser(type.name())}\n`)
     } catch (error) {
       bad++
-      const [message = ''] = (error as Error).message.split('\n')
-      const help = !/Timeout/.test(message) ? `install it with: npx playwright install --with-deps ${type.name()}`
-        : process.platform === 'darwin' && type === webkit ? 'on a Mac it only starts for a user who is signed in on the screen, so not over plain ssh' : 'it is installed and does not answer'
+      const [message = '', why] = (error as Error).message.split('\n')
+      const help = /Timeout/.test(message) ? why : `install it with: npx playwright install --with-deps ${type.name()}`
       process.stdout.write(`${type.name()}: ${message}\n  ${help}\n`)
     }
   }

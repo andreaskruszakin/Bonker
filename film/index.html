@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=1920">
 <title>Bonker</title>
 <style>
+  @font-face { font-family: Geist; font-weight: 400 800; src: url(../assets/geist.woff2); }
   html, body { margin: 0; overflow: hidden; background: white; }
   svg { position: absolute; inset: 0; width: 1920px; height: 1080px; }
-  text { font-family: Inter, sans-serif; text-rendering: geometricPrecision; }
-  .comparison text { font-variant-numeric: tabular-nums; }
+  text { font-family: Geist, sans-serif; text-rendering: geometricPrecision; }
   img { display: block; position: absolute; }
   #meme { position: absolute; inset: 0; width: 1920px; height: 1080px; transform-origin: 50% 55%; }
   #dog { left: 145px; top: 117px; width: 566.1px; }
@@ -42,6 +42,7 @@ const labelAt = (x, y, size, word, weight=500, color=ink, anchor="start") =>
   text(x, y, size, word, color, weight, `text-anchor="${anchor}"`)
 const centred = (y, size, word, weight=500, color=ink) =>
   labelAt(960, y, size, word, weight, color, "middle")
+const logoAt = (name, x, y) => `<image href="../assets/${name === "bonker" ? "mark" : `logos/${name}`}.svg" x="${x}" y="${y}" width="62" height="62"/>`
 const around = (x, y, sx, sy, contents) =>
   `<g transform="translate(${x} ${y}) scale(${sx} ${sy}) translate(${-x} ${-y})">${contents}</g>`
 
@@ -81,13 +82,13 @@ function waiting(t) {
     for (const [i,[name,word]] of [["bonker","Bonker"],["playwright","Playwright"]].entries()) {
       const y = top + 92 + 88*i
       const q = move(span(t,from+.1+i*.07,.5))
-      html += group(labelAt(179,y,62,word,i ? 450 : 650,i ? ink : C.blue) +
-        rect(560,y-46,860*seconds[name]/seconds.playwright*q,58,12,i ? "#d4d4d4" : C.blue) +
+      html += group(logoAt(name,179,y-54) + labelAt(263,y,62,word,i ? 450 : 650,i ? ink : C.blue) +
+        rect(640,y-46,820*seconds[name]/seconds.playwright*q,58,12,i ? "#d4d4d4" : C.blue) +
         labelAt(1741,y,62,`${seconds[name].toFixed(digits)} s`,550,i ? ink : C.blue,"end"), {o:q})
     }
   }
-  rows(374,"Six commands: open, fill, click, check, picture, close",steps.seconds,1,.1)
-  rows(724,`${mistakes.tests} broken tests, default timeouts`,mistakes.seconds,0,.35)
+  rows(374,"Six commands",steps.seconds,1,.1)
+  rows(724,`${mistakes.tests} broken tests`,mistakes.seconds,0,.35)
   return `<g class="comparison">${html}</g>`
 }
 
@@ -109,7 +110,7 @@ function motion(t) {
       const latest = i === frames || (i + 1) / fps > now + 1e-6
       squares += rect(179 + 1402*move(at/.4),y,160,160,24,latest ? colour : faint)
     }
-    return group(labelAt(179,y-34,52,word,650,colour) + labelAt(1741,y-34,46,note,450,grey,"end") +
+    return group(logoAt(word.split(" ")[0].replace(",", "").toLowerCase(),179,y-88) + labelAt(263,y-34,52,word,650,colour) + labelAt(1741,y-34,46,note,450,grey,"end") +
       `<rect x="179" y="${y}" width="1562" height="160" rx="24" fill="#f3f3f3"/>` + squares, {o:p})
   }
   html += row(460,"Bonker, 60 fps",60,"0.1 px off at worst",C.blue,"#c9d8ff")
@@ -135,7 +136,8 @@ function draw(seconds) {
   else if (t < 13.65) stage.innerHTML = motion(t-10.65)
   else stage.innerHTML = brand(t-13.62)
 }
-const ready = Promise.all([...document.images].map(image => image.decode()).concat(document.fonts.ready))
+const ready = Promise.all([...document.images].map(image => image.decode()).concat(["400", "800"].map(weight => document.fonts.load(`${weight} 40px Geist`)),
+  ["../assets/mark.svg", "../assets/logos/playwright.svg"].map(src => Object.assign(new Image(), { src }).decode())))
 window.render = async t => { await ready; draw(t) }
 window.play = () => {
   const start = performance.now()

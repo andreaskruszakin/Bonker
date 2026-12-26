@@ -101,6 +101,9 @@ export class Browser extends Emitter {
 
 const traceCategories = ['-*', 'devtools.timeline', 'v8.execute', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.frame', 'toplevel', 'blink.console', 'blink.user_timing', 'latencyInfo', 'disabled-by-default-devtools.timeline.stack', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-v8.cpu_profiler.hires']
 
+/** What to do about a browser that starts and then says nothing. */
+const mute = (engine: EngineName) => (process.platform === 'darwin' && engine === 'webkit' ? '\nOn a Mac, WebKit only starts for a user who is signed in on the screen, so not over plain ssh.' : '\nThe browser is installed and does not answer.')
+
 export class BrowserType {
   constructor(private readonly engine: EngineName) {}
   name() { return this.engine }
@@ -117,7 +120,7 @@ export class BrowserType {
     try {
       const open: Promise<BrowserDriver> = this.engine === 'chromium' ? ChromiumBrowser.open(pipe) : this.engine === 'firefox' ? FirefoxBrowser.open(pipe, options) : WebKitBrowser.open(pipe)
       const limit = options.timeout ?? 180_000
-      const driver = await (limit ? Promise.race([open, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`browserType.launch: Timeout ${limit}ms exceeded.`)), limit) })]) : open)
+      const driver = await (limit ? Promise.race([open, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`Timeout ${limit}ms exceeded.${mute(this.engine)}`)), limit) })]) : open)
       const browser = new Browser(driver, this)
       browser._slowMo = options.slowMo ?? 0
       browser._headed = options.headless === false

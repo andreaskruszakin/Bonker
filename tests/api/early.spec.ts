@@ -21,6 +21,9 @@ const files: Record<string, { type: string; body: string | Buffer; headers?: Rec
   '/slow.svg': { type: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>' },
   '/slow-done': { type: 'text/html', body: '<!doctype html><p id="late">here</p>' },
   '/worker.js': { type: 'text/javascript', body: `setTimeout(() => (self.postMessage ?? (() => {}))('x'), ${late})` },
+  '/plain': { type: 'text/html', body: '<!doctype html><button disabled>Pay</button>' },
+  '/slow-frame': { type: 'text/html', body: '<!doctype html><script>parent.add()</script>' },
+  '/moves-on': { type: 'text/html', body: '<!doctype html><meta http-equiv="refresh" content="1; url=/slow-frame">' },
   '/frame': { type: 'text/html', body: `<script>setTimeout(() => parent.postMessage('x', '*'), ${late})</script>` },
 }
 test.beforeAll(async () => {
@@ -77,6 +80,52 @@ for (const [way, script] of Object.entries(ways)) {
     await arrives(page)
   })
 }
+
+/** What a frame can bring late, once it is there and looks done. `add` is the page's, `frame` the element and `inside` its window. */
+const framed: Record<string, string> = {
+  'a timer in it': `inside.setTimeout(add, ${late})`,
+  'a timer of its own script': `inside.eval('setTimeout(() => parent.add(), ${late})')`,
+  'a request in it': `inside.fetch('/slow.json').then(add)`,
+  'an animation in it': `inside.document.body.animate({ opacity: [1, 0] }, ${late}).finished.then(add)`,
+  'a picture in it': `const image = new inside.Image(); image.onload = add; image.src = '/slow.svg'; inside.document.body.append(image)`,
+  'its database': `inside.crypto.subtle.importKey('raw', new Uint8Array(8), 'PBKDF2', false, ['deriveBits']).then((key) => inside.crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new Uint8Array(8), iterations: 3000000, hash: 'SHA-512' }, key, 256)).then(add)`,
+  'messages to and fro': `const end = performance.now() + ${late}; inside.addEventListener('message', () => parent.postMessage(0, '*')); addEventListener('message', () => { if (performance.now() < end) inside.postMessage(0, '*'); else add() }); inside.postMessage(0, '*')`,
+  'a worker in it': `new inside.Worker('/worker.js').onmessage = add`,
+  'a server that pushes to it': `new inside.EventSource('/events').onmessage = add`,
+  'another page in it': `frame.src = '/slow-frame'`,
+  'a page in it that sends itself on': `frame.src = '/moves-on'`,
+  'a frame in it': `const more = inside.document.createElement('iframe'); more.onload = () => more.contentWindow.setTimeout(add, ${late}); more.src = '/plain'; inside.document.body.append(more)`,
+}
+const withFrame = async (page: Page, src = '/plain') => {
+  await page.evaluate((src) => new Promise((done) => { const frame = document.createElement('iframe'); frame.onload = done; frame.src = src; document.body.append(frame) }), src)
+}
+for (const [way, script] of Object.entries(framed)) {
+  test(`waits for a frame and ${way}`, async ({ page }) => {
+    await withFrame(page)
+    await page.evaluate(`(() => { const frame = document.querySelector('iframe'), inside = frame.contentWindow; ${script} })()`)
+    await arrives(page)
+  })
+}
+test('waits for a frame from another site', async ({ page }) => {
+  await page.evaluate(() => { addEventListener('message', (window as any).add) })
+  await withFrame(page, `${base.replace('127.0.0.1', 'localhost')}/frame`)
+  await arrives(page)
+})
+test('waits for a frame in a web component that nobody can look into', async ({ page }) => {
+  await page.evaluate((ms) => {
+    const host = document.body.appendChild(document.createElement('div'))
+    const frame = document.createElement('iframe')
+    frame.onload = () => { frame.contentWindow!.setTimeout((window as any).add, ms) }
+    frame.src = '/plain'
+    host.attachShadow({ mode: 'closed' }).append(frame)
+  }, late)
+  await arrives(page)
+})
+test('in a frame, waits for the page around it', async ({ page }) => {
+  await withFrame(page)
+  await page.evaluate((ms) => { setTimeout(() => { document.querySelector('iframe')!.contentDocument!.querySelector('button')!.disabled = false }, ms) }, late)
+  await page.frameLocator('iframe').getByRole('button').click({ timeout: 9000 })
+})
 test('waits for a page whose answer says to go on', async ({ page }) => {
   await page.goto(`${base}/refresh`)
   await arrives(page)
@@ -142,6 +191,21 @@ test('gives up at once on a page that has nothing left to do, and says so', asyn
   ]) {
     const { ms, message } = await timed(work())
     expect(message).toMatch(/(cut short|Timeout 9000ms exceeded ahead of time,) after \d+ms\. The page had no timer, request or animation left that could change it before then\./)
+    expect(ms).toBeLessThan(5000)
+  }
+})
+test('gives up at once on a page with frames of its own site that are done too', async ({ page }) => {
+  await withFrame(page)
+  await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<iframe srcdoc="<h1>Inside</h1>"></iframe>') })
+  await expect(page.frameLocator('iframe >> nth=1').locator('h1')).toHaveText('Inside')
+  for (const work of [
+    () => expect(page.locator('h1')).toHaveText('Bye', { timeout: 9000 }),
+    () => page.getByRole('button', { name: 'Pay' }).click({ timeout: 9000 }),
+    () => page.frameLocator('iframe >> nth=0').getByRole('button').click({ timeout: 9000 }),
+    () => expect(page.frameLocator('iframe >> nth=1').locator('h1')).toHaveText('Bye', { timeout: 9000 }),
+  ]) {
+    const { ms, message } = await timed(work())
+    expect(message).toMatch(/cut short|ahead of time/)
     expect(ms).toBeLessThan(5000)
   }
 })

@@ -44,6 +44,8 @@ export type ShotOptions = { rect: Rect; type: 'png' | 'jpeg' | 'webp'; quality?:
 export type RequestInfo = {
   id: string; frameId?: string; documentId?: string; url: string; method: string; headers: Record<string, string>
   postData?: Buffer; resourceType: string; redirectedFrom?: string; time: number
+  /** The document that asks, when its request is reported before `frameNavigated` for that document. */
+  upcoming?: string
 }
 export type ResponseInfo = { id: string; url: string; status: number; statusText: string; headers: Record<string, string>; fromCache?: boolean; fromServiceWorker?: boolean; remoteAddress?: { ipAddress: string; port: number }; timing?: ResponseTiming; protocol?: string; certificate?: Certificate; /** The headers as they went over the wire follow in `rawHeaders`. */ raw?: boolean }
 /** Milliseconds after the request began, or -1 for a step that did not happen. */

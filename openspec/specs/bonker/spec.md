@@ -157,6 +157,11 @@ Bonker SHALL drive the Chromium, WebKit and Firefox builds that Playwright insta
 
 Bonker SHALL press a control only once it is attached, visible, still, enabled and uncovered, and SHALL send real input through the browser.
 
+#### Scenario: A page that fetches at once
+
+- **WHEN** a new page sends a request before the browser has reported the page itself, as Firefox does now and then
+- **THEN** the request counts as on its way until its answer is there
+
 #### Scenario: A control that arrives late
 
 - **WHEN** a test clicks a button that appears after 300 ms
@@ -250,6 +255,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 - **WHEN** an assertion or an action fails, the page has no timer due before the limit, no request, animation or connection, and the test has nothing else going
 - **THEN** it fails within a second, also when the test chose a timeout, and says how long it waited and that nothing was left
+
+#### Scenario: A page with frames
+
+- **WHEN** the page holds iframes of its own site and none of them has anything left to do either
+- **THEN** a check that can't pass fails within a second, and with a frame from another site it takes the time it was given
 
 #### Scenario: Something still on its way
 
@@ -374,12 +384,26 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 
 ### Requirement: A look at the page sees the last action's result
 
-After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting, or after 20 ms when no frame comes. An assertion SHALL look at once and keep looking.
+After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting. When the page is known to hear something in that frame, Bonker waits up to 2 seconds for it, and otherwise 20 ms. An assertion SHALL look at once and keep looking.
 
 #### Scenario: Reading right after a click
 
 - **WHEN** a test clicks a tab and reads the panel's text on the next line
 - **THEN** the text is the one the click brought up
+
+### Requirement: A page that is gone says so
+
+A call SHALL fail as soon as the page it waits for has crashed, and a command SHALL end when the page has stopped answering.
+
+#### Scenario: A crash
+
+- **WHEN** a page crashes while a test waits for something on it
+- **THEN** the call fails with "Page crashed", and so does every later one on that page
+
+#### Scenario: A script that never ends
+
+- **WHEN** an agent's click starts a script that never ends
+- **THEN** the command says after 10 seconds that the page has stopped answering, and `bonker open` and `bonker close` still work
 
 ### Requirement: One background session per agent
 
@@ -414,9 +438,28 @@ On Linux and macOS an installed `bonker` SHALL reach the open page through a com
 - **WHEN** an agent runs `bonker click Save` before any `bonker open`
 - **THEN** the command exits with 1 and says to start with `bonker open <url>`
 
+### Requirement: A command ends with its answer
+
+A shell command SHALL exit once its whole answer is printed, also when the system never says that the session has hung up. `bonker open` SHALL give up on a browser that says nothing after 30 seconds.
+
+#### Scenario: The line stays open
+
+- **WHEN** the session has answered and the connection stays open
+- **THEN** the command exits with the answer's exit code
+
+#### Scenario: WebKit on a Mac with nobody at the screen
+
+- **WHEN** an agent opens a page in WebKit over plain ssh on a Mac
+- **THEN** the command fails after 30 seconds and says that WebKit needs a user who is signed in on the screen
+
 ### Requirement: Every action reports what changed
 
 A command that acts SHALL answer with what changed on the page, console errors and failed requests since the last command.
+
+#### Scenario: A long table
+
+- **WHEN** an agent looks at a page with a table or a list
+- **THEN** each text is there once, and an empty cell under column headings keeps its place
 
 #### Scenario: A button that breaks
 
@@ -506,7 +549,12 @@ A command that acts SHALL answer with what changed on the page, console errors a
 
 ### Requirement: A film holds every frame
 
-`page.film` SHALL draw each frame at its exact time and write H.264, however long a frame takes to draw.
+`page.film` SHALL draw each frame at its exact time and in the page's own colours, and write H.264, however long a frame takes to draw.
+
+#### Scenario: A white page
+
+- **WHEN** a page that is white and light grey is filmed
+- **THEN** both play back without a colour cast, and white as the brightest value a video has
 
 #### Scenario: A slow machine
 

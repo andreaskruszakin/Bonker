@@ -45,6 +45,19 @@ test('timers and frames go back to the browser afterwards', async ({ page: p }) 
   const before = await p.evaluate(() => (window as any).ticks)
   await expect.poll(() => p.evaluate(() => (window as any).ticks)).toBeGreaterThan(before + 3)
 })
+test('a film keeps white white', async ({ page: p }, info) => {
+  await p.setContent('<style>html{background:linear-gradient(90deg, #fff 50%, #d4d4d4 50%)}</style>')
+  const path = info.outputPath('white.mp4')
+  await p.film({ path, duration: 100 })
+  const { width, height } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'json', path], { encoding: 'utf8' })).streams[0]
+  const size = width * height
+  const frame = execFileSync('ffmpeg', ['-v', 'error', '-i', path, '-frames:v', '1', '-pix_fmt', 'yuv444p', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 })
+  /** Brightness and the two colour channels at a place in the middle row. Without a colour cast, both of those are 128. */
+  const at = (x: number) => [0, 1, 2].map((channel) => frame[channel * size + (height >> 1) * width + x])
+  expect(at(width >> 2)).toEqual([235, 128, 128])
+  expect(at(width * 3 >> 2)).toEqual([198, 128, 128])
+})
+
 test('a film holds one frame for each moment, however long a frame takes to draw', async ({ page: p }, info) => {
   await open(p, page('transition: transform 400ms linear', "go.onclick = () => { box.style.transform = 'translateX(300px)' }"))
   const path = info.outputPath('film.mp4')

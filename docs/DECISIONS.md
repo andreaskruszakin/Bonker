@@ -100,6 +100,8 @@ test runner and with your tests.
 - It knows no commands. It sends the words, the folder and a count, each ending in a zero byte, and the session
   reads them. So a new command never touches the C file. `src/agent/remote.ts` says the same thing in TypeScript,
   and a test in `tests/api/shell.spec.ts` checks that both reach the same page and answer alike.
+- The answer ends with a zero byte too. Until 0.4.1 the end was the session hanging up, and about one time in 100
+  macOS never told the program that it had.
 - What isn't for an open page, such as `bonker test`, it hands to Node with the same words.
 - The four programs, for Linux and macOS on both kinds of processor, are in the package and take 150 KB together. The
   install step in `scripts/install.mjs` puts the right one in place and downloads nothing. pnpm and
@@ -121,9 +123,11 @@ full length, and a test that expects a failure paid for it every time. Bonker as
 after one look:
 
 - The page has no timer that is due before the limit, no animation, frame, idle work, request, loading font or
-  picture. It has opened nothing that reaches it from outside: no socket, event stream, worker, channel to other tabs or
-  frame. It hasn't asked its database, the clipboard or the crypto functions for anything in the last 30
+  picture. It has opened nothing that reaches it from outside: no socket, event stream, worker or channel to other tabs. It hasn't asked its database, the clipboard or the crypto functions for anything in the last 30
   seconds, because nothing tells when those answer (`Work.shut`).
+- Every iframe is asked the same, because a frame of the same site can change the page around it at any time and the other
+  way round. One from another site can't be asked from inside the page, so there the wait gets its full time. The page
+  says how many windows it asked, and when Bonker knows of more, one sits where nobody can look (`Page._alone`).
 - The test has nothing going. `src/engine/alone.ts` takes Node's own list of what keeps the program alive and subtracts
   what is Bonker's. A timer of yours, a request to an API, a server that is about to answer or a second locator
   that is being waited for all keep the full time.
@@ -131,7 +135,8 @@ after one look:
 
 What this can't see is a page that something changes without a trace in either list, such as a timer you called
 `unref()` on, or a debugger from outside. It is only used in a browser without a window that Bonker started itself, with one
-tab open. `tests/api/early.spec.ts` brings what a test waits for late in 41 different ways, and fails when Bonker gives up on one.
+tab open. A `blob:` frame in a page without an address isn't asked either: Chromium 161 crashes when such a frame looks at
+the page around it, with or without Bonker. `tests/api/early.spec.ts` brings what a test waits for late in 41 different ways, and fails when Bonker gives up on one.
 
 **Nothing seems to change.** When the first rule can't be sure, because of an open socket or a second tab, and nobody
 chose a timeout, a wait ends once the page has been still for 5 seconds: no change to an element, no request, no running

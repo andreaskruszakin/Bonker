@@ -1,6 +1,7 @@
 // Turns the measurements into the charts the README shows and the numbers the film uses.
 //   node bench/report.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { picture, tool } from './draw.mjs'
 import { suitesChart, toolsChart } from './suites/charts.mjs'
 import { faster, frameworksTable, matrixTable, scenarioNames } from './suites/tables.mjs'
 
@@ -31,23 +32,22 @@ const steps = stepsWith(0)
 const thinking = stepsWith(1000)
 const suites = existsSync(here('suites.json')) ? JSON.parse(readFileSync(here('suites.json'), 'utf8')) : []
 
-/** Pairs of bars, ours in blue. GitHub shows the file on a light and on a dark page. */
-function chart(title, groups, unit, wide = 330) {
-  const width = 860
-  const left = wide
+/** Bars in groups, ours in blue, the longest one as wide as the page allows. */
+function chart(title, groups, unit, names = 116) {
+  const left = 290 + names
   const most = Math.max(...groups.flatMap(({ bars }) => bars.map(({ value }) => value)))
-  let y = 62
+  let y = 54
   const body = groups.map(({ name, bars }) => {
     const top = y
-    const drawn = bars.map(({ label, value, ours }, i) => {
-      const at = top + i * 26
-      const long = Math.max(2, (value / most) * (width - left - 190))
-      return `<text x="${left - 14}" y="${at + 14}" class="${ours ? 'us' : 'them'}" text-anchor="end">${label}</text><rect x="${left}" y="${at}" width="${long.toFixed(1)}" height="18" rx="4" class="${ours ? 'bar-us' : 'bar-them'}"/><text x="${left + long + 10}" y="${at + 14}" class="${ours ? 'us' : 'them'}">${unit(value)}</text>`
+    const drawn = bars.map(({ by, label, value }, i) => {
+      const at = top + i * 28
+      const long = Math.max(2, (value / most) * (860 - left - 66))
+      return `${tool(by, label, 290, at + 14)}<rect x="${left}" y="${at}" width="${long.toFixed(1)}" height="18" rx="4" class="${by === 'bonker' ? 'bar-us' : 'bar-them'}"/><text x="${(left + long + 10).toFixed(1)}" y="${at + 14}" class="${by === 'bonker' ? 'us' : 'name'}">${unit(value)}</text>`
     }).join('')
-    y += bars.length * 26 + 26
+    y += bars.length * 28 + 22
     return `<text x="0" y="${top + 14}" class="name">${name}</text>${drawn}`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${y - 8}" width="${width}" height="${y - 8}" role="img" aria-label="${title}"><style>text{font:400 14px -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;font-variant-numeric:tabular-nums}.title{font-size:17px;font-weight:600;fill:#18191b}.name{font-weight:500;fill:#18191b}.us{font-weight:600;fill:#1f5eff}.them{fill:#5f6166}.bar-us{fill:#1f5eff}.bar-them{fill:#cfd1d6}@media (prefers-color-scheme:dark){.title,.name{fill:#f2f2f2}.us{fill:#7ea2ff}.them{fill:#a8a9ad}.bar-us{fill:#5b87ff}.bar-them{fill:#4a4b4f}}</style><text x="0" y="22" class="title">${title}</text>${body}</svg>\n`
+  return picture(title, y - 14, ['bonker', 'playwright'], body)
 }
 const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`
 const save = (name, svg) => writeFileSync(here(`../assets/${name}.svg`), svg)
@@ -56,34 +56,38 @@ const save = (name, svg) => writeFileSync(here(`../assets/${name}.svg`), svg)
 const where = JSON.parse(readFileSync(here('suites/where.json'), 'utf8'))
 function whereChart(title) {
   const kinds = { page: 'Fresh page', open: 'Open the app', act: 'Click and type', check: 'Check the result' }
-  const total = (tool) => Object.values(where.ms[tool]).reduce((sum, ms) => sum + ms, 0)
+  const total = (name) => Object.values(where.ms[name]).reduce((sum, ms) => sum + ms, 0)
   const scale = 640 / total('playwright')
-  let at = 110
-  const key = Object.entries(kinds).map(([kind, name]) => { const x = at; at += name.length * 7.4 + 48; return `<rect x="${x}" y="44" width="12" height="12" rx="3" class="${kind}"/><text x="${x + 19}" y="55">${name}</text>` }).join('')
-  const rows = Object.entries({ playwright: 'Playwright', flashwright: 'Flashwright', bonker: 'Bonker' }).map(([tool, name], row) => {
+  const left = 132
+  let at = left
+  const key = Object.entries(kinds).map(([kind, name]) => { const x = at; at += name.length * 7 + 48; return `<rect x="${x}" y="42" width="12" height="12" rx="3" class="${kind}"/><text x="${x + 19}" y="53">${name}</text>` }).join('')
+  const rows = Object.entries({ playwright: 'Playwright', flashwright: 'Flashwright', bonker: 'Bonker' }).map(([by, name], row) => {
     const y = 76 + row * 42
-    let x = 110
+    let x = left
     const parts = Object.keys(kinds).map((kind) => {
-      const long = where.ms[tool][kind] * scale
-      const part = `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1, long - 2).toFixed(1)}" height="30" rx="3" class="${kind}"/>${long > 34 ? `<text x="${(x + long / 2 - 1).toFixed(1)}" y="${y + 20}" text-anchor="middle" class="in-${kind}">${Math.round(where.ms[tool][kind])}</text>` : ''}`
+      const long = where.ms[by][kind] * scale
+      const part = `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1, long - 2).toFixed(1)}" height="30" rx="3" class="${kind}"/>${long > 34 ? `<text x="${(x + long / 2 - 1).toFixed(1)}" y="${y + 20}" text-anchor="middle" class="in-${kind}">${Math.round(where.ms[by][kind])}</text>` : ''}`
       x += long
       return part
     }).join('')
-    return `<text x="0" y="${y + 20}" class="${tool === 'bonker' ? 'us' : 'name'}">${name}</text>${parts}<text x="${(x + 8).toFixed(1)}" y="${y + 20}" class="sum">${Math.round(total(tool))} ms</text>`
+    return `${tool(by, name, 0, y + 20)}${parts}<text x="${(x + 8).toFixed(1)}" y="${y + 20}" class="sum name">${Math.round(total(by))} ms</text>`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 200" width="860" height="200" role="img" aria-label="${title}"><style>text{font:400 14px -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;font-variant-numeric:tabular-nums;fill:#5f6166}.title{font-size:17px;font-weight:600;fill:#18191b}.name{fill:#18191b}.sum{font-weight:600;fill:#18191b}.us{font-weight:600;fill:#1f5eff}.page{fill:#1f5eff}.open{fill:#6f727a}.act{fill:#b4b7bd}.check{fill:#dcdee2}.in-page,.in-open{fill:#fff}.in-act,.in-check{fill:#18191b}@media (prefers-color-scheme:dark){text{fill:#a8a9ad}.title,.name,.sum{fill:#f2f2f2}.us{fill:#7ea2ff}.act{fill:#9a9da3}.check{fill:#4a4b4f}.in-page,.in-open{fill:#fff}.in-act{fill:#18191b}.in-check{fill:#f2f2f2}}</style><text x="0" y="22" class="title">${title}</text>${key}${rows}</svg>\n`
+  return picture(title, 194, ['playwright', 'flashwright', 'bonker'], key + rows, {
+    light: '.sum{font-weight:600}.page{fill:#1f5eff}.open{fill:#6f727a}.act{fill:#b4b7bd}.check{fill:#dcdee2}.in-page,.in-open{fill:#fff}.in-act,.in-check{fill:#18191b}',
+    dark: '.act{fill:#9a9da3}.check{fill:#4a4b4f}.in-check{fill:#f2f2f2}',
+  })
 }
 save('where', whereChart('Where the time goes in one test'))
 
 const flows = { checkout: 'Checkout test', counter: 'Ten clicks and pictures' }
-save('jobs', chart('Time for a whole job, from start to exit', [{ name: 'Six shell commands, one by one', bars: [{ label: 'Bonker', value: steps.bonker.ms, ours: true }, { label: 'Playwright', value: steps.playwright.ms }] }, ...Object.keys(flows).flatMap((flow) => Object.keys(engines).map((engine) => {
+save('jobs', chart('How long a whole job takes', [{ name: 'Six shell commands, one by one', bars: [{ by: 'bonker', label: 'Bonker', value: steps.bonker.ms }, { by: 'playwright', label: 'Playwright', value: steps.playwright.ms }] }, ...Object.keys(flows).flatMap((flow) => Object.keys(engines).map((engine) => {
   const { bonker, playwright } = job(flow, engine)
-  return { name: `${flows[flow]}, ${engines[engine]}`, bars: [{ label: 'Bonker', value: bonker.ms, ours: true }, { label: 'Playwright', value: playwright.ms }] }
+  return { name: `${flows[flow]}, ${engines[engine]}`, bars: [{ by: 'bonker', label: 'Bonker', value: bonker.ms }, { by: 'playwright', label: 'Playwright', value: playwright.ms }] }
 }))], seconds))
-save('motion', chart('How far off each recording is, at worst, on a movement with a known answer', Object.keys(engines).map((engine) => ({
+save('motion', chart('How far off each recording is, at worst', Object.keys(engines).map((engine) => ({
   name: engines[engine],
-  bars: [['bonker film', 'Bonker film', true], ['playwright video 60 fps', 'Playwright video, 60 fps'], ['playwright video', 'Playwright video, default'], ['bonker track', 'Bonker track', true], ['playwright boundingBox', 'Playwright boundingBox()']].map(([way, label, ours]) => ({ label, value: miss(way, engine).px, ours })),
-})), (px) => `${px < 1 ? px.toFixed(2) : px.toFixed(0)} px`))
+  bars: [['bonker film', 'Bonker film'], ['playwright video 60 fps', 'Playwright video, 60 fps'], ['playwright video', 'Playwright video, default'], ['bonker track', 'Bonker track'], ['playwright boundingBox', 'Playwright boundingBox()']].map(([way, label]) => ({ by: way.split(' ')[0], label, value: miss(way, engine).px })),
+})), (px) => `${px < 1 ? px.toFixed(2) : px.toFixed(0)} px`, 220))
 
 const summary = {
   jobs: Object.fromEntries(Object.keys(flows).map((flow) => [flow, Object.fromEntries(Object.keys(engines).map((engine) => {
@@ -135,7 +139,7 @@ Playwright's TodoMVC example, written for each tool the way that tool wants it, 
 
 ![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
 
-These are Playwright test files, and all three tools run them without a change. ${suitesSay}
+These are Playwright test files, and all three tools run them without a change. Each bar is drawn as a share of Playwright's time. ${suitesSay}
 
 The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, ${matrix.rounds} times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
 
@@ -147,7 +151,7 @@ These ran on our own machine. Both tools had the same browser build and took tur
 
 - **Six commands an agent types: ${say(steps.bonker.ms / 1000)} against ${say(steps.playwright.ms / 1000)}, ${summary.steps.less}% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to \`playwright cli\`. The agent has ${steps.bonker.read} characters to read, where Playwright gives it ${steps.playwright.read.toLocaleString('en')}.${steps['agent-browser'] ? ` Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and ${say(steps['agent-browser'].ms / 1000, 2)}, where Bonker takes ${say(steps.bonker.ms / 1000, 2)}, and prints ${steps['agent-browser'].read} characters. With a second between commands, the way an agent works, it's ${say(thinking.bonker.ms / 1000, 2)} for Bonker and ${say(thinking['agent-browser'].ms / 1000, 2)} for agent-browser. It has no test runner.` : ''}
 - **As a script, the checkout takes ${change(checkout.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(checkout.webkit.less.ms, 'more', 'less')} in WebKit.** Fill, click, check, one picture.
-- **Ten clicks with ten pictures take ${change(counter.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(counter.webkit.less.ms, 'more', 'less')} in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
+- **Ten clicks with ten pictures take ${change(counter.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(counter.webkit.less.ms, 'more', 'less')} in WebKit.** Most of what is left is the browser packing 2560 x 1440 PNGs.
 - **In Chromium the checkout uses ${change(checkout.chromium.less.cpu, 'more CPU', 'less CPU')} and ${change(checkout.chromium.less.memory, 'more memory', 'less memory')}.** WebKit needs ${change(checkout.webkit.less.memory, 'more', 'less')} memory. Its ten-click job costs ${change(counter.webkit.less.cpu, 'more CPU', 'less CPU')} than Playwright's.
 - **${summary.mistakes.tests} broken tests: ${say(mistakes.bonker)} against ${say(mistakes.playwright)}, ${summary.mistakes.less}% less.** The [usual mistakes](bench/mistakes/mistakes.spec.ts), such as a button that got another label, with the timeouts a new project starts with. Bonker stops once the page has nothing left that could help.
 ${suiteLines.join('\n')}

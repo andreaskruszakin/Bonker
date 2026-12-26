@@ -240,6 +240,11 @@ class FirefoxPage implements PageDriver {
   private readonly leaving = new Map<string, string[]>()
   /** The navigation behind each frame's last document request. */
   private readonly asked = new Map<string, string>()
+  /** The requests that a navigation made, and per frame the navigation that has its answer but is not reported as
+   *  committed yet. The browser process reports requests and the page's process reports the commit, so the first
+   *  requests of a page can be here before the page is. */
+  private readonly documents = new Map<string, { frameId: string; navigationId: string }>()
+  private readonly answered = new Map<string, string>()
   private readonly downloaded = new Set<string>()
   private readonly errorPages = new Map<string, () => void>()
   private readonly realms = new Map<string, Realm>()
@@ -269,7 +274,7 @@ class FirefoxPage implements PageDriver {
       this.host.frameAttached(frameId, parentFrameId)
       if (first) this.host.frameNavigated({ id: frameId, url: 'about:blank' }, true)
     })
-    on('Page.frameDetached', ({ frameId }) => { this.leaving.delete(frameId); this.asked.delete(frameId); this.errorPages.get(frameId)?.(); this.host.frameDetached(frameId) })
+    on('Page.frameDetached', ({ frameId }) => { this.leaving.delete(frameId); this.asked.delete(frameId); this.answered.delete(frameId); this.errorPages.get(frameId)?.(); this.host.frameDetached(frameId) })
     on('Page.navigationStarted', ({ frameId, navigationId }) => {
       if (this.downloaded.delete(navigationId)) return
       this.leaving.set(frameId, [...this.leaving.get(frameId) ?? [], navigationId])
@@ -277,6 +282,7 @@ class FirefoxPage implements PageDriver {
       if (!this.errorPages.has(frameId)) this.host.navigationStarted(frameId, navigationId)
     })
     on('Page.navigationCommitted', ({ frameId, navigationId, url, name }) => {
+      this.answered.delete(frameId)
       this.host.frameNavigated({ id: frameId, url, name, loaderId: navigationId || undefined }, !navigationId && url === 'about:blank')
       // A blocked port gets an error page under a new id, and nothing more is heard about the first one.
       const left = this.leaving.get(frameId) ?? []
@@ -356,14 +362,16 @@ class FirefoxPage implements PageDriver {
     on('Network.responseReceived', ({ requestId, status, statusText, headers, fromCache, fromServiceWorker, remoteIPAddress, remotePort, timing, securityDetails }) => {
       const url = this.urls.get(requestId)
       if (url === undefined) return
+      const document = this.documents.get(requestId)
+      if (document) this.answered.set(document.frameId, document.navigationId)
       this.host.responseReceived({
         id: requestId, url, status, statusText, headers: flat(headers), fromCache, fromServiceWorker, timing: sinceStart(timing), raw: true, certificate: securityDetails ?? undefined,
         remoteAddress: remoteIPAddress ? { ipAddress: remoteIPAddress, port: remotePort } : undefined,
       })
       this.host.rawHeaders(requestId, 'response', headers.flatMap(({ name, value }: Header) => (name.toLowerCase() === 'set-cookie' ? value.split('\n') : [value]).map((one) => ({ name, value: one }))))
     })
-    on('Network.requestFinished', ({ requestId, encodedBodySize, protocolVersion }) => { if (this.icons.delete(requestId)) return; this.urls.delete(requestId); this.host.requestFinished(requestId, { bodySize: encodedBodySize, protocol: protocolVersion }) })
-    on('Network.requestFailed', ({ requestId, errorCode }) => { if (this.icons.delete(requestId)) return; this.urls.delete(requestId); this.host.requestFailed(requestId, errorCode) })
+    on('Network.requestFinished', ({ requestId, encodedBodySize, protocolVersion }) => { if (this.icons.delete(requestId)) return; this.forget(requestId); this.host.requestFinished(requestId, { bodySize: encodedBodySize, protocol: protocolVersion }) })
+    on('Network.requestFailed', ({ requestId, errorCode }) => { if (this.icons.delete(requestId)) return; this.forget(requestId); this.host.requestFailed(requestId, errorCode) })
   }
   private requestSent({ requestId, frameId, redirectedFrom, url, method, headers, postData, navigationId, cause, internalCause, isIntercepted }: Json) {
     // The other engines keep a preflight to themselves, and report a socket through its own events.
@@ -375,11 +383,13 @@ class FirefoxPage implements PageDriver {
       resourceType: internalCause === 'TYPE_INTERNAL_EVENTSOURCE' ? 'eventsource' : resourceTypes[cause] ?? 'other',
     }
     this.urls.set(requestId, url)
-    this.host.requestSent({ id: requestId, documentId: navigationId, redirectedFrom, time: Date.now(), ...info })
+    if (navigationId) this.documents.set(requestId, { frameId, navigationId })
+    this.host.requestSent({ id: requestId, documentId: navigationId, redirectedFrom, time: Date.now(), upcoming: navigationId ? undefined : this.answered.get(frameId), ...info })
     this.host.rawHeaders(requestId, 'request', headers)
     if (navigationId) this.asked.set(frameId, navigationId)
     if (isIntercepted) this.host.requestPaused({ id: requestId, requestId, ...info })
   }
+  private forget(requestId: string) { this.urls.delete(requestId); this.documents.delete(requestId) }
   /** The browser process reports a download and the request before it. The page's process reports the
    *  navigation, so on a busy machine that news can come last. */
   becameDownload(frameId: string) {

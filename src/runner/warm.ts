@@ -44,10 +44,13 @@ function visited({ where }: Note) {
     : spawnSync('netstat', ['-an'], { encoding: 'utf8', windowsHide: true, timeout: 10_000 }).stdout ?? ''
   // A row names both ends of a connection. A server that only listens has no port at the other end.
   const ends = linux ? /:([0-9A-F]{4}) [0-9A-F]+:([0-9A-F]{4}) / : /[.:](\d+)\s+\S+[.:](\d+)\s/
-  return rows.split('\n').some((row) => {
+  const listed = rows.split('\n').some((row) => {
     const [mine, theirs] = (ends.exec(row) ?? []).slice(1).map((text) => parseInt(text, linux ? 16 : 10))
     return Boolean(mine && theirs) && (mine === wanted || theirs === wanted)
   })
+  if (listed || process.platform !== 'darwin') return listed
+  // On macOS 27 `netstat` keeps every connection from a program that Node started. `lsof` still shows this user's own.
+  return Boolean(spawnSync('/usr/sbin/lsof', ['-nP', `-iTCP:${wanted}`, '-Fn'], { encoding: 'utf8', timeout: 10_000 }).stdout?.includes('->'))
 }
 
 /** Finds this server from an earlier run, or starts it. The caller waits for it to answer. */

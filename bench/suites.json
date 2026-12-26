@@ -3,28 +3,32 @@
   "name": "A design system's own suite",
   "tests": 700,
   "bonker": [
-   501,
-   538,
-   489
+   491,
+   495,
+   484
   ],
   "playwright": [
+   535,
    540,
-   575,
-   525
+   527
   ],
-  "note": "Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times."
+  "note": "Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times. Two tests are out of date and fail in both. On top of those, Bonker failed 1, 0 and 1, and Playwright 1, 4 and 3."
  },
  {
   "name": "Our own parity file",
   "tests": 58,
   "bonker": [
-   5.1,
-   4.8,
-   4.6
+   4.4,
+   3.7,
+   3.7,
+   3.6,
+   3.7
   ],
   "playwright": [
    8.0,
-   8.0,
+   7.8,
+   7.8,
+   7.8,
    7.8
   ],
   "note": "Chromium and WebKit, two workers each. You can [run this one yourself](bench/README.md#real-test-suites)."

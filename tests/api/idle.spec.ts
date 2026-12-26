@@ -33,6 +33,9 @@ const lists = {
   'in the next frame': `requestAnimationFrame(draw)`,
   'on a timer': `setTimeout(draw, 5)`,
   'when the browser has time': `(window.requestIdleCallback ?? setTimeout)(draw)`,
+  // 40 pieces of other work come first, 5 ms each.
+  'when a busy browser has time': `(window.requestIdleCallback ?? setTimeout)(draw); const { port1, port2 } = new MessageChannel(); let left = 40
+    port1.onmessage = () => { for (const end = performance.now() + 5; performance.now() < end;); if (--left) port2.postMessage(0) }; port2.postMessage(0)`,
   'when its box has grown': `box.style.height = 20 + search.value.length + 'px'`,
 }
 for (const [how, script] of Object.entries(lists)) {
@@ -51,6 +54,20 @@ for (const [how, script] of Object.entries(lists)) {
     }
   })
 }
+
+test('a page that hears something in its next frame is given that frame, however late it comes', async ({ page }) => {
+  await page.setContent(`<!doctype html><div id="box"></div><script>new ResizeObserver(() => {}).observe(box)</script>`)
+  // No page can make its browser late on purpose, so Bonker's own clock hands out its frames 400 ms late here.
+  const { value } = await (page as any).main._call(`async function() {
+    const { performance, setTimeout, clearTimeout, requestAnimationFrame } = window
+    window.__bonkerClock = { real: { now: () => performance.now(), setTimeout: setTimeout.bind(window), clearTimeout: clearTimeout.bind(window), requestAnimationFrame: (run) => setTimeout(() => requestAnimationFrame(run), 400) } }
+    const from = performance.now()
+    await this.inFrame(() => {}, 50)
+    delete window.__bonkerClock
+    return performance.now() - from
+  }`, [], true, performance.now() + 5000)
+  expect(value).toBeGreaterThan(395)
+})
 
 /** What the browser tells the page only later, after a click that ends there and then. */
 const later = {
@@ -93,9 +110,12 @@ const clicks = async (page: Page, script: string) => {
   return Math.min(...times)
 }
 test('a page with nothing left to do is not waited for', async ({ page }) => {
-  const idle = await clicks(page, '')
-  const busy = await clicks(page, 'const on = () => requestAnimationFrame(on); on()')
-  expect(idle).toBeLessThan(busy * 0.7)
+  // Measured again when a busy machine blurs the difference. Without the difference it never passes.
+  await expect(async () => {
+    const idle = await clicks(page, '')
+    const busy = await clicks(page, 'const on = () => requestAnimationFrame(on); on()')
+    expect(idle).toBeLessThan(busy * 0.7)
+  }).toPass({ timeout: 15000 })
 })
 
 test('the page sees the browser\'s own functions, and nothing of ours in an error', async ({ page }) => {

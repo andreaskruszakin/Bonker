@@ -62,18 +62,30 @@ export class Frame extends LocatorOwner implements Realm {
 
   /** @internal */ _changed() { for (const watcher of [...this.watchers]) watcher() }
   /** @internal */ _committed(url: string, name: string | undefined, loaderId: string | undefined) {
+    const before = this._url
     this._url = url
     this._name = name ?? ''
     this._loaderId = loaderId
     if (!this._parent) this._page._goingTo = false
     this._events.clear()
     this._events.add('commit')
-    this._inflight.clear()
-    this._code.clear()
+    for (const id of new Set([...this._inflight, ...this._code])) this.keep(id, before, loaderId)
     this.late = -Infinity
     if (!this._leaving?.loaderId || this._leaving.loaderId === loaderId) this._leaving = undefined
     this._idle()
     this._changed()
+  }
+  /** Forgets a request of the document that was here, and keeps one that the new document has sent already. Firefox can
+   *  report that one first, and never says that the old page's last requests came to nothing. The referrer tells them
+   *  apart. After a reload it is the same for both, so then the request counts for two more seconds at most. */
+  private keep(id: string, before: string, loaderId: string | undefined) {
+    const forget = () => { const known = this._inflight.delete(id); return this._code.delete(id) || known }
+    const request = this._page._requestOf(id)
+    if (!loaderId || request?.upcoming !== loaderId) return void forget()
+    const sentBy = (page: string) => URL.canParse(page) && [new URL(page).origin + '/', page.split('#')[0]].includes(request.headers.referer)
+    const [old, now] = [sentBy(before), sentBy(this._url)]
+    if (old && !now) forget()
+    else if (old || !now) setTimeout(() => { if (forget()) { this._idle(); this._changed() } }, 2000).unref()
   }
   /** @internal */ _idle() {
     clearTimeout(this.idleTimer)
@@ -85,6 +97,14 @@ export class Frame extends LocatorOwner implements Realm {
   /** The document's world if it can be asked something right now, without waiting for one.
    * @internal */
   _live() { return this.world?.dead ? undefined : this.world }
+  /** Whether the page gets round to a script of ours within `ms` milliseconds. One that never ends keeps it from that.
+   *  True when there is no page to ask yet.
+   * @internal */
+  async _answers(ms: number): Promise<boolean> {
+    const world = this._live()
+    if (!world) return true
+    return Promise.race([this._page.driver.evaluate(world.id, '1').then(() => true, () => true), world.gone.catch(() => true), sleep(ms).then(() => false)])
+  }
   /** @internal */ _setWorld(world: World) { this.world?.destroy('Execution context was destroyed, most likely because of a navigation'); this.world = world; this._changed() }
   /** @internal */ _dropWorld(match: (world: World) => boolean, reason = 'Execution context was destroyed, most likely because of a navigation') { if (this.world && match(this.world)) { this.world.destroy(reason); this.world = undefined } }
   /** @internal */ _detach() {
@@ -165,7 +185,7 @@ export class Frame extends LocatorOwner implements Realm {
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         // Something outside may still change it, so ask again. Mostly that is over in a moment. When it isn't, the page
         // takes twice as long to say so each time, and in the end it waits as if it didn't know.
-        if (value?.failed === 'idle' && !this._page._alone()) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
+        if (value?.failed === 'idle' && !this._page._alone(value.windows)) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error

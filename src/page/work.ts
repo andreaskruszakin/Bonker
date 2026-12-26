@@ -55,18 +55,32 @@ if (!w.__bonkerWork && w.Proxy) {
   /** The boxes that are scrolling, with when each of them last moved. A slow machine can pause between two steps, so only
    *  the browser's own word ends a scroll. It gives none for a box that is gone, and it is not waited for forever. */
   const scrolls = new Map<Node, number>()
-  /** Smooth scrolls that were asked for and have not moved anything yet. Firefox starts one two frames late. */
+  /** Smooth scrolls that were asked for and have not moved anything yet. Firefox starts one two frames late, and
+   *  a slow Mac later than that. */
   let starting = 0
-  const starts = ([to]: any[]) => {
+  /** When the page last asked for one. A slow Mac can take half a second between two steps of it. */
+  let smooth = -Infinity
+  /** Whether a box has yet to set off for where the page sent it. Undefined when that can't be told, or it is there already. */
+  const leaves = (name: string, box: Element | null, to: ScrollToOptions) => {
+    if (!box || name.startsWith('scrollInto')) return
+    const { scrollLeft, scrollTop } = box
+    const from = name === 'scrollBy' ? [scrollLeft, scrollTop] : [0, 0]
+    const goes = (at: number, by: number | undefined, start: number, room: number) => by !== undefined && Math.abs(Math.min(Math.max(start + by, 0), room) - at) > 1
+    if (goes(scrollLeft, to.left, from[0]!, box.scrollWidth - box.clientWidth) || goes(scrollTop, to.top, from[1]!, box.scrollHeight - box.clientHeight)) return () => box.isConnected && box.scrollLeft === scrollLeft && box.scrollTop === scrollTop
+  }
+  const starts = (name: string) => ([to]: any[], _: unknown, self?: any) => {
     soon()
     if (ours || to?.behavior !== 'smooth') return
     starting++
+    const from = smooth = now()
+    const waits = leaves(name, self instanceof Element ? self : document.scrollingElement, to)
     let left = 3
-    const wait = () => { if (left--) native.requestAnimationFrame(wait); else starting-- }
+    const wait = () => { if (left-- > 0 || now() - from < (waits?.() ? 1000 : 100)) native.requestAnimationFrame(wait); else starting-- }
     wait()
   }
   const scrolling = (element?: Element) => {
-    for (const [box, at] of scrolls) if (now() - at > 500 || (box instanceof Element && !box.getClientRects().length)) scrolls.delete(box)
+    const patient = now() - smooth < 5000 ? 1500 : 500
+    for (const [box, at] of scrolls) if (now() - at > patient || (box instanceof Element && !box.getClientRects().length)) scrolls.delete(box)
     if (starting || !element || !scrolls.size) return starting + scrolls.size > 0
     for (let at: Node | null = element; at; at = (at as Element).assignedSlot ?? at.parentNode ?? (at as ShadowRoot).host ?? null) if (scrolls.has(at)) return true
     return false
@@ -83,12 +97,12 @@ if (!w.__bonkerWork && w.Proxy) {
   let consulted = -Infinity
   const consults = () => { consulted = now() }
 
-  const wrap = (owner: any, name: string, tell: (args: any[], made: any) => void) => {
+  const wrap = (owner: any, name: string, tell: (args: any[], made: any, self?: any) => void) => {
     const own = owner?.[name]
     if (typeof own !== 'function') return
-    const note = (args: any[], made: any) => { if (!ours) marks++; tell(args, made) }
+    const note = (args: any[], made: any, self?: any) => { if (!ours) marks++; tell(args, made, self) }
     owner[name] = new Proxy(own, {
-      apply(target, self, args) { const answer = Reflect.apply(target, self, args); note(args, answer); return answer },
+      apply(target, self, args) { const answer = Reflect.apply(target, self, args); note(args, answer, self); return answer },
       construct(target, args, as) { const made = Reflect.construct(target, args, as); note(args, made); return made },
     })
     if (own.prototype) own.prototype.constructor = owner[name]
@@ -107,8 +121,8 @@ if (!w.__bonkerWork && w.Proxy) {
   wrap(w, 'requestAnimationFrame', soon)
   wrap(w, 'requestIdleCallback', () => { idles++; idly(() => { idles-- }) })
   // A scroll moves the page at once, and the page hears of it in the next frame, before its own callbacks.
-  for (const name of ['scroll', 'scrollTo', 'scrollBy']) wrap(w, name, starts)
-  for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(w.Element.prototype, name, starts)
+  for (const name of ['scroll', 'scrollTo', 'scrollBy']) wrap(w, name, starts(name))
+  for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(w.Element.prototype, name, starts(name))
   for (const name of ['scrollTop', 'scrollLeft']) {
     const own = Object.getOwnPropertyDescriptor(w.Element.prototype, name)
     if (own?.set) { wrap(own, 'set', soon); Object.defineProperty(w.Element.prototype, name, own) }
@@ -154,6 +168,20 @@ if (!w.__bonkerWork && w.Proxy) {
   for (const name of ['compile', 'instantiate', 'compileStreaming', 'instantiateStreaming']) wrap(w.WebAssembly, name, consults)
   wrap(w, 'createImageBitmap', consults)
 
+  // A picture that isn't in the page yet. One that is, `document.images` has.
+  const pictures = new Set<HTMLImageElement>()
+  for (const name of ['src', 'srcset']) {
+    const own = Object.getOwnPropertyDescriptor(w.HTMLImageElement.prototype, name)
+    if (!own?.set) continue
+    wrap(own, 'set', (_, __, picture: HTMLImageElement) => {
+      if (pictures.has(picture)) return
+      pictures.add(picture)
+      const done = () => { if (pictures.delete(picture)) marks++ }
+      for (const event of ['load', 'error']) picture.addEventListener(event, done, { once: true })
+    })
+    Object.defineProperty(w.HTMLImageElement.prototype, name, own)
+  }
+
   /** How many of the page's requests are done, and the page has made of the answer what it will. The browser
    *  notes each one as it ends, and what waits for the answer runs within the next few turns of the page. */
   let answered = 0
@@ -171,7 +199,7 @@ if (!w.__bonkerWork && w.Proxy) {
   const work: Work = {
     native, post, watching: false,
     spare: (run) => { if (idly) idly(run); else native.setTimeout(run, 0) },
-    shut: () => !open && now() - consulted > 30_000 && !navigator.serviceWorker?.controller,
+    shut: () => !open && ![...pictures].some(({ loading }) => loading !== 'lazy') && now() - consulted > 30_000 && !navigator.serviceWorker?.controller,
     get marks() { return marks },
     get posted() { return posted },
     framed: () => frames > 0 || work.watching,
