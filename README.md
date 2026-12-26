@@ -16,7 +16,7 @@
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18191b?style=flat-square&labelColor=26282d" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-18191b?style=flat-square&labelColor=26282d" alt="Apache License 2.0"></a>
 </p>
 
 <p align="center">
@@ -25,6 +25,7 @@
   <a href="#give-it-to-an-agent">For agents</a> |
   <a href="#measure-and-film-motion">Motion</a> |
   <a href="#how-fast-is-it">Benchmarks</a> |
+  <a href="#why-is-it-fast">How it works</a> |
   <a href="#what-it-doesnt-do">Limits</a>
 </p>
 
@@ -155,17 +156,33 @@ Both tools ran in the same browser build and took turns, 10 rounds each. A job r
 
 <!-- /bench -->
 
+## Why is it fast?
+
+- **The page does the waiting.** A click or a check is one message. The page looks on every frame and answers when the element is there, still and uncovered. Asking from outside costs a trip for every look.
+- **It waits for work, never for a length of time.** Bonker keeps a list of what the page has set for itself: timers, requests, frames, messages. An empty list means there is nothing to wait for, and a click takes 1 ms.
+- **A check that can't pass any more fails in about 0.1 s.** Both the page and your test have to be out of things to do. Then more time can't help.
+- **Chromium keeps the site's compiled scripts between tests.** Two contexts take turns, and one is cleared while the other works. What can't be cleared for certain is thrown away.
+- **The browser starts while your test file is still loading.** After a failed test the next worker is already there.
+- **Names are ruled out before they are worked out.** Finding one row by its name among 8,500 elements takes 7 ms.
+- **A picture that is only compared is packed for speed.** One that you keep is packed small.
+
+Most of these had a wrong version first. [Decisions](docs/DECISIONS.md) says what broke and which number settled it.
+
 ## Where it differs from Playwright
 
-The names are the same. Three things happen differently underneath, and each has a switch:
+Your tests can notice these:
 
 | | Playwright | Bonker | To get Playwright's way |
 | --- | --- | --- | --- |
-| Something slides in with a CSS transition, and a test clicks it | Watches until it stands still | Takes the movement to its end and clicks there. The page gets `transitionend` first | `waitForAnimations: true` |
-| A check on a page where nothing is left to happen | Waits until the timeout | Fails in about a tenth of a second | `--patient` |
-| The next test, in Chromium | New context | The last one, cleared of everything the test left. A new one when that can't be done for certain | `isolation: 'strict'` |
+| Context per test, Chromium | A new one | A cleared one, with a new tab | `use: { isolation: 'strict' }` |
+| A click on something that slides in with a CSS transition | Watches until it stands still | Takes the movement to its end and clicks there | `use: { waitForAnimations: true }` |
+| A check that can't pass | Waits for the whole timeout | Fails when nothing is left to wait for | `--patient` |
+| Order with several workers | As in the files | The longest test goes first | `--workers 1` |
+| A page that a test routes, Chromium | Turns the browser's cache off | Keeps it, and the route still sees every request it matches | Not possible |
 
-`waitForAnimations` and `isolation` go into `use` in your config. The first two rows don't apply in a window you can see or in a browser Bonker didn't start.
+The first three don't apply in a window you can see, or in a browser Bonker didn't start.
+
+Anything else is a bug, and [we want to hear about it](https://github.com/andreaskruszakin/Bonker/issues/new/choose).
 
 ## What it doesn't do
 
@@ -181,7 +198,7 @@ Bonker has 799 of Playwright 1.66's 850 methods. [The whole list of what is miss
 
 Only point it at pages you trust. A page can run scripts and reach whatever the machine can reach.
 
-## Architecture
+## How it is built
 
 ```mermaid
 flowchart LR
@@ -212,18 +229,34 @@ flowchart LR
   CR & WK & FF --- IN
 ```
 
-The waiting happens inside the page. A click or an assertion is one message: the page looks on every frame and answers when the element is there, still and uncovered. That is most of the speed. [Decisions](docs/DECISIONS.md) has the rules and why each exists.
+| Folder | What it holds |
+| --- | --- |
+| [`src/engine/`](src/engine) | The pipe to the browser and the three protocols |
+| [`src/page/`](src/page) | The code that runs inside the page: finding, waiting, names, the clock |
+| [`src/api/`](src/api) | `Page`, `Locator`, `expect` and the rest, with Playwright's names |
+| [`src/runner/`](src/runner) | `bonker test`: config, fixtures, workers, reporters |
+| [`src/agent/`](src/agent), [`starter/`](starter) | The shell commands, the browser that stays open between them, MCP |
+| [`src/media/`](src/media), [`src/trace/`](src/trace) | Pictures, films, easing curves, traces |
+| [`bench/`](bench) | Every benchmark on this page, its raw rows and the charts |
+| [`tests/`](tests) | Bonker's own suite. A `*parity.spec.ts` runs on Playwright too |
 
-## Development
+## Build it yourself
+
+Node 22.15 or newer, pnpm, and FFmpeg for the films.
 
 ```sh
 pnpm install
+pnpm exec playwright install chromium webkit firefox
 pnpm build
 pnpm test
 ```
 
-CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, 109 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
+CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, more than 120 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
 
-[Behaviour spec](openspec/specs/bonker/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
+[Contributing](CONTRIBUTING.md) | [Getting help](SUPPORT.md) | [Security](SECURITY.md) | [Code of conduct](CODE_OF_CONDUCT.md) | [Behaviour spec](openspec/specs/bonker/spec.md) | [Changelog](docs/CHANGELOG.md)
+
+## License
+
+[Apache License 2.0](LICENSE), like Playwright. Versions up to 0.3 are under the MIT license. Bonker is not affiliated with Microsoft.
 
 Version 0.1 was a Python driver for WebKit alone. It is still at the tag [`v0.1.0`](https://github.com/andreaskruszakin/Bonker/tree/v0.1.0). Inspired by Daniel White's [Native Kit](https://github.com/danielwh2/native-kit). The API and the browser builds are the work of the [Playwright](https://github.com/microsoft/playwright) team.
