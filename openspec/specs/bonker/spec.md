@@ -433,6 +433,20 @@ On Linux and macOS an installed `bonker` SHALL reach the open page through a com
 - **WHEN** an agent runs `bonker click Save` before any `bonker open`
 - **THEN** the command exits with 1 and says to start with `bonker open <url>`
 
+### Requirement: A command ends with its answer
+
+A shell command SHALL exit once its whole answer is printed, also when the system never says that the session has hung up. `bonker open` SHALL give up on a browser that says nothing after 30 seconds.
+
+#### Scenario: The line stays open
+
+- **WHEN** the session has answered and the connection stays open
+- **THEN** the command exits with the answer's exit code
+
+#### Scenario: WebKit on a Mac with nobody at the screen
+
+- **WHEN** an agent opens a page in WebKit over plain ssh on a Mac
+- **THEN** the command fails after 30 seconds and says that WebKit needs a user who is signed in on the screen
+
 ### Requirement: Every action reports what changed
 
 A command that acts SHALL answer with what changed on the page, console errors and failed requests since the last command.

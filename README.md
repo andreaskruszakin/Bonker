@@ -156,13 +156,13 @@ The suites come from the benchmark of [Flashwright](https://github.com/xcodebeas
 
 These ran on our own machine. Both tools had the same browser build and took turns, 10 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **Six commands an agent types: 0.4 s against 3.5 s, 89% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and 0.44 s, where Bonker takes 0.40 s, and prints 211 characters. With a second between commands, the way an agent works, it's 0.26 s for Bonker and 0.43 s for agent-browser. It has no test runner.
-- **As a script, the checkout takes 36% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
-- **Ten clicks with ten pictures take 12% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
-- **In Chromium the checkout uses 46% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 9% more CPU than Playwright's.
-- **12 broken tests: 16.2 s against 91.8 s, 82% less.** The [usual mistakes](bench/mistakes/mistakes.spec.ts), such as a button that got another label, with the timeouts a new project starts with. Bonker stops once the page has nothing left that could help.
+- **Six commands an agent types: 0.4 s against 3.3 s, 87% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and 0.45 s, where Bonker takes 0.41 s, and prints 211 characters. With a second between commands, the way an agent works, it's 0.26 s for Bonker and 0.42 s for agent-browser. It has no test runner.
+- **As a script, the checkout takes 57% less time in Chromium and 47% less in WebKit.** Fill, click, check, one picture.
+- **Ten clicks with ten pictures take 41% less time in Chromium and 29% less in WebKit.** Most of what is left is the browser packing 2560 x 1440 PNGs.
+- **In Chromium the checkout uses 52% less CPU and 33% less memory.** WebKit needs 24% less memory. Its ten-click job costs 7% less CPU than Playwright's.
+- **12 broken tests: 1.1 s against 91.8 s, 99% less.** The [usual mistakes](bench/mistakes/mistakes.spec.ts), such as a button that got another label, with the timeouts a new project starts with. Bonker stops once the page has nothing left that could help.
 - **A design system's own suite, 700 tests: 8 min 21 s against 9 min 0 s, 7% less.** Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times.
-- **Our own parity file, 58 tests: 4.8 s against 8.0 s, 40% less.** Chromium and WebKit, two workers each. You can [run this one yourself](bench/README.md#real-test-suites).
+- **Our own parity file, 58 tests: 3.7 s against 7.8 s, 53% less.** Chromium and WebKit, two workers each. You can [run this one yourself](bench/README.md#real-test-suites).
 
 [How it was measured](bench/README.md), with every raw row beside it.
 

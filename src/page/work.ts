@@ -60,13 +60,22 @@ if (!w.__bonkerWork && w.Proxy) {
   let starting = 0
   /** When the page last asked for one. A slow Mac can take half a second between two steps of it. */
   let smooth = -Infinity
-  const starts = ([to]: any[]) => {
+  /** Whether a box has yet to set off for where the page sent it. Undefined when that can't be told, or it is there already. */
+  const leaves = (name: string, box: Element | null, to: ScrollToOptions) => {
+    if (!box || name.startsWith('scrollInto')) return
+    const { scrollLeft, scrollTop } = box
+    const from = name === 'scrollBy' ? [scrollLeft, scrollTop] : [0, 0]
+    const goes = (at: number, by: number | undefined, start: number, room: number) => by !== undefined && Math.abs(Math.min(Math.max(start + by, 0), room) - at) > 1
+    if (goes(scrollLeft, to.left, from[0]!, box.scrollWidth - box.clientWidth) || goes(scrollTop, to.top, from[1]!, box.scrollHeight - box.clientHeight)) return () => box.isConnected && box.scrollLeft === scrollLeft && box.scrollTop === scrollTop
+  }
+  const starts = (name: string) => ([to]: any[], _: unknown, self?: any) => {
     soon()
     if (ours || to?.behavior !== 'smooth') return
     starting++
     const from = smooth = now()
+    const waits = leaves(name, self instanceof Element ? self : document.scrollingElement, to)
     let left = 3
-    const wait = () => { if (left-- > 0 || now() - from < 100) native.requestAnimationFrame(wait); else starting-- }
+    const wait = () => { if (left-- > 0 || now() - from < (waits?.() ? 1000 : 100)) native.requestAnimationFrame(wait); else starting-- }
     wait()
   }
   const scrolling = (element?: Element) => {
@@ -112,8 +121,8 @@ if (!w.__bonkerWork && w.Proxy) {
   wrap(w, 'requestAnimationFrame', soon)
   wrap(w, 'requestIdleCallback', () => { idles++; idly(() => { idles-- }) })
   // A scroll moves the page at once, and the page hears of it in the next frame, before its own callbacks.
-  for (const name of ['scroll', 'scrollTo', 'scrollBy']) wrap(w, name, starts)
-  for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(w.Element.prototype, name, starts)
+  for (const name of ['scroll', 'scrollTo', 'scrollBy']) wrap(w, name, starts(name))
+  for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(w.Element.prototype, name, starts(name))
   for (const name of ['scrollTop', 'scrollLeft']) {
     const own = Object.getOwnPropertyDescriptor(w.Element.prototype, name)
     if (own?.set) { wrap(own, 'set', soon); Object.defineProperty(w.Element.prototype, name, own) }

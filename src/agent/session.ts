@@ -89,7 +89,7 @@ export class Session {
     const { use, code, engine } = settings(flags, cwd)
     const attach = typeof flags.attach === 'string' ? flags.attach : undefined
     if (flags.attach && (!attach || engine !== chromium || code.length > (flags.size ? 1 : 0))) throw new Error(attach ? '--attach uses the browser as it is. Only --size goes with it' : '--attach needs the browser\'s address, such as http://127.0.0.1:9222')
-    if (attach || this.attached || !this.browser || this.browser.browserType() !== engine) { await this.close(); this.browser = await (attach ? chromium.connectOverCDP(attach) : engine.launch({ headless: !flags.headed })) } else await this.context?.close()
+    if (attach || this.attached || !this.browser || this.browser.browserType() !== engine) { await this.close(); this.browser = await (attach ? chromium.connectOverCDP(attach) : engine.launch({ headless: !flags.headed, timeout: 30_000 })) } else await this.context?.close()
     this.attached = Boolean(attach)
     this.context = attach ? this.browser.contexts()[0]! : await this.browser.newContext(use)
     this.context._usual = 10_000

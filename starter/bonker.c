@@ -145,7 +145,8 @@ int main(int argc, char **argv) {
   char count[16];
   int sent = push(line, count, snprintf(count, sizeof count, "%d", argc - 1) + 1) && push(line, cwd, strlen(cwd) + 1);
   for (int i = 1; sent && i < argc; i++) sent = push(line, argv[i], strlen(argv[i]) + 1);
-  /* The answer starts with 0 when it worked and 1 when it didn't, and the rest is for reading. */
+  /* The answer starts with 0 when it worked and 1 when it didn't, the rest is for reading, and a zero byte ends it.
+   * Waiting for the other side to hang up isn't enough: about one time in 100 a Mac doesn't pass that on. */
   char part[1 << 16];
   int to = 0, code = 1;
   for (;;) {
@@ -153,8 +154,10 @@ int main(int argc, char **argv) {
     if (got < 0 && errno == EINTR) continue;
     if (got <= 0) break;
     const char *text = part;
+    int whole = !part[got - 1];
     if (!to) { code = *text++ != '0'; to = code ? STDERR_FILENO : STDOUT_FILENO; got--; }
-    if (!push(to, text, got)) return 1;
+    if (!push(to, text, got - whole)) return 1;
+    if (whole) return code;
   }
   if (!to) fputs("The session ended before it answered\n", stderr);
   return code;

@@ -100,6 +100,8 @@ test runner and with your tests.
 - It knows no commands. It sends the words, the folder and a count, each ending in a zero byte, and the session
   reads them. So a new command never touches the C file. `src/agent/remote.ts` says the same thing in TypeScript,
   and a test in `tests/api/shell.spec.ts` checks that both reach the same page and answer alike.
+- The answer ends with a zero byte too. Until 0.4.1 the end was the session hanging up, and about one time in 100
+  macOS never told the program that it had.
 - What isn't for an open page, such as `bonker test`, it hands to Node with the same words.
 - The four programs, for Linux and macOS on both kinds of processor, are in the package and take 150 KB together. The
   install step in `scripts/install.mjs` puts the right one in place and downloads nothing. pnpm and

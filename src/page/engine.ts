@@ -644,9 +644,14 @@ class Engine extends Values {
       typed.end()
       if (idle) return true
     }
-    const { now } = real()
+    const { now, setTimeout } = real()
     const end = now() + 50
-    do { await this.inFrame(() => {}, most); await this.turns(20) } while ((work?.idling() || work?.due(20)) && now() < end)
+    do {
+      await this.inFrame(() => {}, most)
+      await this.turns(20)
+      // A busy browser can take long to find time for the page's idle work. Ours stands behind it in the same line.
+      if (work?.idling()) await Promise.race([new Promise<void>((resolve) => work!.spare(resolve)), new Promise((resolve) => setTimeout(resolve, most))])
+    } while ((work?.idling() || work?.due(20)) && now() < end)
     return true
   }
   /** Text went into a field, and from here on this knows whether the page did anything about it. A frame

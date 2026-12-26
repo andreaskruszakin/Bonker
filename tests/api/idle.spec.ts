@@ -33,6 +33,9 @@ const lists = {
   'in the next frame': `requestAnimationFrame(draw)`,
   'on a timer': `setTimeout(draw, 5)`,
   'when the browser has time': `(window.requestIdleCallback ?? setTimeout)(draw)`,
+  // 40 pieces of other work come first, 5 ms each.
+  'when a busy browser has time': `(window.requestIdleCallback ?? setTimeout)(draw); const { port1, port2 } = new MessageChannel(); let left = 40
+    port1.onmessage = () => { for (const end = performance.now() + 5; performance.now() < end;); if (--left) port2.postMessage(0) }; port2.postMessage(0)`,
   'when its box has grown': `box.style.height = 20 + search.value.length + 'px'`,
 }
 for (const [how, script] of Object.entries(lists)) {
