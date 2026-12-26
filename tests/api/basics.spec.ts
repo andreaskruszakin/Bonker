@@ -70,6 +70,7 @@ test('a script in the page sees the page\'s own names, even one-letter ones', as
   expect(await (await page.locator('p').elementHandle())!.evaluate(names)).toBe('1,2,3,4,5,6,7,8')
   expect(await (await page.evaluateHandle(names)).jsonValue()).toBe('1,2,3,4,5,6,7,8')
   expect(await (await page.waitForFunction(names)).jsonValue()).toBe('1,2,3,4,5,6,7,8')
+  for (const holder of [page, page.locator('p')]) expect(await holder.evaluate(() => self === window)).toBe(true)
 })
 declare const a: number, c: number, f: number, h: number, p: number, s: number, t: number, node: number
 test('a press counts when the page draws over the spot as it goes down', async ({ page }) => {
@@ -100,6 +101,49 @@ test('focusing something off screen is over once the page has scrolled to it', a
     await page.getByRole('button', { name: 'Top' }).focus()
     expect(await top()).toBe(0)
   }
+})
+test('a goto that shows no page ends at once, and the next one works', async ({ page }) => {
+  const server = createServer((request, response) => {
+    if (request.url === '/file') response.setHeader('content-disposition', 'attachment; filename="report.bin"')
+    // WebKit before 26.7 opens an attachment it can read as a page.
+    if (request.url === '/file') response.setHeader('content-type', 'application/octet-stream')
+    else response.setHeader('content-type', 'text/html')
+    response.end('<title>Next</title>')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  page.setDefaultNavigationTimeout(5000)
+  // A browser refuses port 1 before it asks for anything, and nothing listens on the second one.
+  for (const url of [`${base}/file`, 'http://localhost:1/', 'http://127.0.0.1:9999/', 'http://nowhere.invalid/']) {
+    const error: Error = await page.goto(url).then(() => new Error('it went through'), (error: Error) => error)
+    expect(error.message).toMatch(url.endsWith('/file') ? /^page\.goto: Download is starting/ : /^page\.goto: (?!Timeout)/)
+    await page.goto(`${base}/next`)
+    await expect(page).toHaveTitle('Next')
+  }
+  server.closeAllConnections()
+  server.close()
+})
+test('a tab icon is not one of the page\'s requests', async ({ page }) => {
+  const seen: string[] = []
+  page.on('request', (request) => seen.push(new URL(request.url()).pathname))
+  const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end('<title>Icon</title>') })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+  await page.evaluate(() => fetch('/later').then((response) => response.text()))
+  expect(seen).toEqual(['/', '/later'])
+  server.closeAllConnections()
+  server.close()
+})
+test('a page without JavaScript can be read and pressed', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'firefox', 'a click hangs in Chromium and WebKit when JavaScript is off')
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto('data:text/html,<noscript>No script</noscript><label><input type="checkbox">Agree</label><script>document.body.append("ran")</script>')
+  expect(await page.locator('body').innerText()).toContain('No script')
+  await page.getByLabel('Agree').click()
+  await expect(page.getByLabel('Agree')).toBeChecked()
+  expect(await page.locator('body').innerText()).not.toContain('ran')
+  await context.close()
 })
 test('a service worker starts in every one of many new contexts', async ({ browser }) => {
   test.skip(browser.browserType().name() !== 'chromium', 'only Chromium holds a new worker until we let it go')
@@ -142,11 +186,22 @@ test('moving on from a page that still loads is not an error in it', async ({ pa
   for (const path of ['/a', '/b', '/c']) { await page.goto(`http://busy.test${path}`, { waitUntil: 'domcontentloaded' }); await expect(page.locator('h1')).toHaveText(path) }
   expect(errors).toEqual([])
 })
+test('a promise in a worker is answered as soon as it settles', async ({ page }) => {
+  await page.setContent('<p>hi</p>')
+  const [worker] = await Promise.all([page.waitForEvent('worker'), page.evaluate(() => { (window as any).worker = new Worker(URL.createObjectURL(new Blob(['self.ready = true']))) })])
+  await worker.evaluate(() => 1)
+  const from = performance.now()
+  expect(await worker.evaluate(async () => { await null; return 2 })).toBe(2)
+  // Firefox by itself takes five seconds to notice.
+  expect(performance.now() - from).toBeLessThan(3000)
+})
 test('the window is as large as the viewport', async ({ page, browserName }) => {
   const size = () => page.evaluate(() => [innerWidth, innerHeight, outerWidth, outerHeight])
   // WebKit draws a window frame on Windows, headless too, and adds it to the outer size.
   const framed = browserName === 'webkit' && process.platform === 'win32'
-  const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height])]
+  // Firefox counts a toolbar nobody sees, under Playwright as well.
+  const bar = browserName === 'firefox' ? 86 : 0
+  const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height + bar])]
   expect(await size()).toEqual(expected(1280, 720))
   await page.setViewportSize({ width: 700, height: 500 })
   expect(await size()).toEqual(expected(700, 500))

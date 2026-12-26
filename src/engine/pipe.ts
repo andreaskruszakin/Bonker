@@ -20,7 +20,8 @@ const endAll = () => { for (const pipe of live) endTree(pipe.process, true) }
 function watchForTheEnd() {
   if (watching) return
   watching = true
-  process.on('exit', endAll)
+  // Ahead of whoever clears the folders the browsers use: Windows keeps an open file.
+  process.prependListener('exit', endAll)
   for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
     process.on(signal, () => {
       // Someone else who listens decides when to leave. The browsers go once they do.

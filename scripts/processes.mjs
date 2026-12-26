@@ -32,7 +32,7 @@ export function below(pid, all = processes()) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const left = () => processes().filter(({ pid, command }) => pid !== process.pid && /ms-playwright.*(chrom|webkit|playwright\.exe)|cli\.js"? __(serve|keep)|dist[\\/]worker\.js/i.test(command))
+  const left = () => processes().filter(({ pid, command }) => pid !== process.pid && /ms-playwright.*(chrom|webkit|firefox|playwright\.exe)|cli\.js"? __(serve|keep)|dist[\\/]worker\.js/i.test(command))
   const end = Date.now() + 5000
   let found = left()
   while (found.length && Date.now() < end) { await new Promise((done) => setTimeout(done, 250)); found = left() }

@@ -24,12 +24,12 @@ jobs:
       - name: Install the browsers and FFmpeg
         run: |
           pnpm exec playwright install --with-deps --only-shell chromium
-          pnpm exec playwright install --with-deps webkit
+          pnpm exec playwright install --with-deps webkit firefox
           sudo apt-get install -y --no-install-recommends ffmpeg
       - run: pnpm typecheck
       - run: pnpm build
       - run: node dist/cli.js doctor
-      - name: Bonker's own tests, in both engines
+      - name: Bonker's own tests, in all three engines
         run: node dist/cli.js test
       - name: The same parity file on Playwright
         run: pnpm exec playwright test -c tests/playwright.config.ts

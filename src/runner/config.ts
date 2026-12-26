@@ -11,16 +11,20 @@ export type ExpectConfig = { /** @internal */ ignoreSnapshots?: boolean; timeout
 export type WebServer = { command: string; url?: string; port?: number; cwd?: string; env?: Record<string, string | undefined>; reuseExistingServer?: boolean; timeout?: number; stdout?: 'pipe' | 'ignore'; stderr?: 'pipe' | 'ignore'; ignoreHTTPSErrors?: boolean; name?: string; /** Up once it has printed this. A named group becomes an environment variable. */ wait?: { stdout?: RegExp; stderr?: RegExp }; gracefulShutdown?: { signal: 'SIGINT' | 'SIGTERM'; timeout: number } }
 export type ProjectConfig = {
   name?: string; testDir?: string; testMatch?: Match; testIgnore?: Match; use?: FixtureTable; timeout?: number; retries?: number; repeatEach?: number; fullyParallel?: boolean; workers?: number; grep?: RegExp | RegExp[]; grepInvert?: RegExp | RegExp[]
-  outputDir?: string; snapshotDir?: string; snapshotPathTemplate?: string; expect?: ExpectConfig; dependencies?: string[]; teardown?: string; metadata?: unknown; ignoreSnapshots?: boolean
+  outputDir?: string; snapshotDir?: string; snapshotPathTemplate?: string; expect?: ExpectConfig; dependencies?: string[]; teardown?: string; metadata?: unknown; ignoreSnapshots?: boolean; default?: boolean
 }
-export type Config = Omit<ProjectConfig, 'dependencies' | 'teardown' | 'workers' | 'name'> & {
+export type Config = Omit<ProjectConfig, 'dependencies' | 'teardown' | 'workers' | 'name' | 'default'> & {
   name?: string; projects?: ProjectConfig[]; workers?: number | string; reporter?: string | (string | [string, any?])[]; webServer?: WebServer | WebServer[]; globalSetup?: string | string[]; globalTeardown?: string | string[]; globalTimeout?: number
   tsconfig?: string; forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; failOnFlakyTests?: boolean; shard?: { current: number; total: number } | null
+  /** When a failed test gets its retry: at once, after everything else, or after everything else and alone. */
+  retryStrategy?: 'immediate' | 'deferred' | 'isolated'
+  preserveOutput?: 'always' | 'never' | 'failures-only'
 }
-export type FullProject = Required<Pick<ProjectConfig, 'name' | 'testDir' | 'use' | 'timeout' | 'retries' | 'repeatEach' | 'outputDir' | 'snapshotDir' | 'dependencies'>> & Pick<ProjectConfig, 'testMatch' | 'testIgnore' | 'grep' | 'grepInvert' | 'expect' | 'snapshotPathTemplate' | 'fullyParallel' | 'teardown' | 'metadata' | 'workers'>
+export type FullProject = Required<Pick<ProjectConfig, 'name' | 'testDir' | 'use' | 'timeout' | 'retries' | 'repeatEach' | 'outputDir' | 'snapshotDir' | 'dependencies'>> & Pick<ProjectConfig, 'testMatch' | 'testIgnore' | 'grep' | 'grepInvert' | 'expect' | 'snapshotPathTemplate' | 'fullyParallel' | 'teardown' | 'metadata' | 'workers'> & { default: boolean }
 export type FullConfig = {
   configFile?: string; rootDir: string; projects: FullProject[]; workers: number; reporter: [string, any?][]; webServers: WebServer[]; globalSetup: string[]; globalTeardown: string[]; globalTimeout: number; forbidOnly: boolean; fullyParallel: boolean
   maxFailures: number; quiet: boolean; updateSnapshots: string; failOnFlakyTests: boolean; shard: { current: number; total: number } | null; version: string
+  retryStrategy: 'immediate' | 'deferred' | 'isolated'; preserveOutput: 'always' | 'never' | 'failures-only'
 }
 export type Overrides = { addReporter?: string; globalTimeout?: number; ignoreSnapshots?: boolean; failOnFlakyTests?: boolean; tsconfig?: string; workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean; trace?: string }
 
@@ -64,7 +68,7 @@ export async function loadConfig(file: string | undefined, folder: string, overr
       name: project.name ?? '', testDir: dir, testMatch: project.testMatch ?? raw.testMatch, testIgnore: project.testIgnore ?? raw.testIgnore, use: { ...raw.use, ...project.use, ...(overrides.headed && { headless: false }), ...(overrides.trace && { trace: overrides.trace }) }, timeout: overrides.timeout ?? project.timeout ?? raw.timeout ?? 30_000,
       retries: overrides.retries ?? project.retries ?? raw.retries ?? 0, repeatEach: overrides.repeatEach ?? project.repeatEach ?? raw.repeatEach ?? 1, outputDir: at(overrides.outputDir, folder) ?? at(project.outputDir, root) ?? outputDir, snapshotDir: at(project.snapshotDir, root) ?? at(raw.snapshotDir, root) ?? dir,
       snapshotPathTemplate: project.snapshotPathTemplate ?? raw.snapshotPathTemplate, dependencies: project.dependencies ?? [], teardown: project.teardown, grep: project.grep ?? raw.grep, grepInvert: project.grepInvert ?? raw.grepInvert, expect: { ...raw.expect, ...project.expect, ...((overrides.ignoreSnapshots ?? project.ignoreSnapshots ?? raw.ignoreSnapshots) && { ignoreSnapshots: true }) },
-      fullyParallel: overrides.fullyParallel ?? project.fullyParallel ?? raw.fullyParallel, metadata: project.metadata, workers: project.workers,
+      fullyParallel: overrides.fullyParallel ?? project.fullyParallel ?? raw.fullyParallel, metadata: project.metadata, workers: project.workers, default: project.default ?? true,
     }
   })
   const cores = availableParallelism()
@@ -76,6 +80,7 @@ export async function loadConfig(file: string | undefined, folder: string, overr
   return {
     configFile: file, rootDir: testDir, projects: full, workers: count(overrides.workers ?? raw.workers), reporter, webServers: list(raw.webServer).map((server) => ({ ...server, cwd: at(server.cwd, root) ?? root })),
     globalSetup: list(raw.globalSetup).map((path) => at(path, root)!), globalTeardown: list(raw.globalTeardown).map((path) => at(path, root)!), globalTimeout: overrides.globalTimeout ?? raw.globalTimeout ?? 0, forbidOnly: overrides.forbidOnly ?? raw.forbidOnly ?? false, fullyParallel: overrides.fullyParallel ?? raw.fullyParallel ?? false,
+    retryStrategy: raw.retryStrategy ?? 'immediate', preserveOutput: raw.preserveOutput ?? 'always',
     maxFailures: overrides.maxFailures ?? raw.maxFailures ?? 0, quiet: overrides.quiet ?? raw.quiet ?? false, updateSnapshots: overrides.updateSnapshots ?? raw.updateSnapshots ?? (process.env.CI ? 'none' : 'missing'), failOnFlakyTests: overrides.failOnFlakyTests ?? raw.failOnFlakyTests ?? false, shard, version: BONKER_VERSION,
   }
 }

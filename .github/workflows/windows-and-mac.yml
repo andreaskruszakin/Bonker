@@ -34,13 +34,13 @@ jobs:
       - name: Install the browsers
         run: |
           pnpm exec playwright install --only-shell chromium
-          pnpm exec playwright install webkit
+          pnpm exec playwright install webkit firefox
       - name: Install FFmpeg
         run: ${{ runner.os == 'Windows' && 'choco install ffmpeg --no-progress -y' || 'brew install ffmpeg' }}
       - run: pnpm typecheck
       - run: pnpm build
       - run: node dist/cli.js doctor
-      - name: Bonker's own tests, in both engines
+      - name: Bonker's own tests, in all three engines
         run: node dist/cli.js test --reporter list
       - name: Nothing is left running after the tests
         if: ${{ !cancelled() }}

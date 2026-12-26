@@ -1,4 +1,4 @@
-import { chromium, webkit, request as requestType, type Browser } from '../api/browser.ts'
+import { chromium, firefox, webkit, request as requestType, type Browser } from '../api/browser.ts'
 import { ambient } from '../api/ambient.ts'
 import { TimeoutError } from '../api/util.ts'
 import type { BrowserContext, ContextOptions } from '../api/context.ts'
@@ -41,10 +41,9 @@ export function wants(fn: Function): string[] {
   return names
 }
 
-const contextKeys = ['acceptDownloads', 'bypassCSP', 'colorScheme', 'contrast', 'deviceScaleFactor', 'extraHTTPHeaders', 'forcedColors', 'geolocation', 'hasTouch', 'httpCredentials', 'ignoreHTTPSErrors', 'isMobile', 'javaScriptEnabled', 'locale', 'offline', 'permissions', 'proxy', 'reducedMotion', 'screen', 'serviceWorkers', 'storageState', 'timezoneId', 'userAgent', 'viewport', 'clientCertificates', 'recordHar', 'strictSelectors'] as const
+const contextKeys = ['acceptDownloads', 'bypassCSP', 'colorScheme', 'contrast', 'deviceScaleFactor', 'extraHTTPHeaders', 'forcedColors', 'geolocation', 'hasTouch', 'httpCredentials', 'ignoreHTTPSErrors', 'isMobile', 'javaScriptEnabled', 'locale', 'offline', 'permissions', 'proxy', 'reducedMotion', 'screen', 'serviceWorkers', 'storageState', 'timezoneId', 'userAgent', 'viewport', 'clientCertificates', 'recordHar', 'strictSelectors', 'locateOnlyVisible'] as const
 const contextDefaults: ContextOptions = { acceptDownloads: true, bypassCSP: false, colorScheme: 'light', contrast: 'no-preference', forcedColors: 'none', hasTouch: false, ignoreHTTPSErrors: false, isMobile: false, javaScriptEnabled: true, locale: 'en-US', offline: false, reducedMotion: 'no-preference', serviceWorkers: 'allow', viewport: { width: 1280, height: 720 } }
 export { selectors }
-export const firefox = { name: () => 'firefox', executablePath: () => '', launch: async () => { throw new Error('Bonker drives Chromium and WebKit. Firefox is not supported.') } }
 export const errors = { TimeoutError }
 export const playwright = { chromium, webkit, firefox, request: requestType, devices, selectors, errors }
 
@@ -67,7 +66,7 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
   screenshot: ['off', { scope: 'worker', option: true }], video: ['off', { scope: 'worker', option: true }], trace: ['off', { scope: 'worker', option: true }],
   _launch: [async ({ launchOptions, headless, channel }: any, use: Uses) => { ambient.launchOptions = { ...launchOptions, headless, channel }; await use(ambient.launchOptions); ambient.launchOptions = undefined }, { scope: 'worker', auto: true, deps: ['launchOptions', 'headless', 'channel'] }],
   browser: [async ({ browserName, connectOptions }: any, use: Uses) => {
-    const type = browserName === 'webkit' ? webkit : browserName === 'chromium' ? chromium : (firefox as unknown as typeof chromium)
+    const type = browserName === 'webkit' ? webkit : browserName === 'chromium' ? chromium : firefox
     const browser = await (connectOptions ? type.connect(connectOptions) : type.launch())
     await use(browser)
     dropSpare()

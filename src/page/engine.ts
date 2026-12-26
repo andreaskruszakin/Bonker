@@ -172,6 +172,22 @@ function clickablePoint(element: Element, position?: { x: number; y: number }): 
   }
   return 'element is outside of the viewport'
 }
+/** Firefox has no `scrollIntoViewIfNeeded`. `nearest` leaves a box alone when the element already shows
+ *  in it, so only the boxes that moved are the ones to centre. */
+function centreIfNeeded(element: Element) {
+  const boxes: { box: Element; top: number; left: number }[] = []
+  for (let box = parentOf(element); box; box = parentOf(box)) boxes.push({ box, top: box.scrollTop, left: box.scrollLeft })
+  element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  for (const { box, top, left } of boxes) {
+    if (box.scrollTop === top && box.scrollLeft === left) continue
+    const { x, y, width, height } = element.getBoundingClientRect()
+    const page = box === document.scrollingElement
+    const frame = box.getBoundingClientRect()
+    const middleX = page ? innerWidth / 2 : frame.x + box.clientLeft + box.clientWidth / 2
+    const middleY = page ? innerHeight / 2 : frame.y + box.clientTop + box.clientHeight / 2
+    box.scrollBy({ left: box.scrollLeft === left ? 0 : x + width / 2 - middleX, top: box.scrollTop === top ? 0 : y + height / 2 - middleY, behavior: 'instant' })
+  }
+}
 function scrollTo(element: Element, attempt: number) {
   const scrollers: HTMLElement[] = []
   for (let node: Element | undefined = element; node; node = parentOf(node)) if (getComputedStyle(node).scrollBehavior === 'smooth') scrollers.push(node as HTMLElement)
@@ -179,7 +195,7 @@ function scrollTo(element: Element, attempt: number) {
   for (const node of scrollers) node.style.scrollBehavior = 'auto'
   const blocks = ['end', 'center', 'start'] as const
   const lined = element as Element & { scrollIntoViewIfNeeded?: (center: boolean) => void }
-  if (attempt % 4 === 0 && lined.scrollIntoViewIfNeeded) lined.scrollIntoViewIfNeeded(true)
+  if (attempt % 4 === 0) { if (lined.scrollIntoViewIfNeeded) lined.scrollIntoViewIfNeeded(true); else centreIfNeeded(element) }
   else element.scrollIntoView({ block: blocks[(attempt + 2) % 3 as 0 | 1 | 2], inline: blocks[(attempt + 2) % 3 as 0 | 1 | 2], behavior: 'instant' })
   scrollers.forEach((node, index) => { node.style.scrollBehavior = before[index]! })
 }
@@ -194,7 +210,7 @@ const inView = (element: Element) => new Promise<number>((resolve) => {
 const revealed = () => new Promise<void>((resolve) => { real().setTimeout(resolve, 0) })
 
 export type TargetOptions = {
-  strict: boolean; timeout: Limit; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'
+  strict: boolean; timeout: Limit; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'; scroll?: 'auto' | 'none'
 }
 
 const guards: Record<string, string[]> = {
@@ -345,7 +361,7 @@ class Engine extends Values {
         const element = ready.done!
         if (options.stable !== false && !options.force && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
-        scrollTo(element, options.force ? 0 : attempt)
+        if (options.scroll !== 'none') scrollTo(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
         if (typeof point === 'string') {
           log = point
@@ -558,7 +574,7 @@ class Engine extends Values {
 
   // ---- expectations
 
-  async expect(steps: Step[], handles: Element[], options: Expectation): Promise<{ done: Reading } | (Failure & { last?: Reading })> {
+  async expect(steps: Step[], handles: Element[], options: Expectation): Promise<{ done: Reading; waited?: boolean } | (Failure & { last?: Reading })> {
     let last: Reading | undefined
     let looks = 0
     if (options.kind === 'inViewport') return this.expectInView(steps, handles, options)
@@ -567,9 +583,7 @@ class Engine extends Values {
       last = this.check(steps, handles, options)
       return last.pass !== options.isNot ? { done: last } : { wait: '' }
     }))
-    // What just changed may not be on screen yet. Whatever the test reads next should be.
-    if ('done' in result && looks > 1) await this.drawn()
-    return 'done' in result ? result : { ...result, last }
+    return 'done' in result ? { ...result, waited: looks > 1 } : { ...result, last }
   }
   private async expectInView(steps: Step[], handles: Element[], options: Expectation) {
     const clock = real()
@@ -720,16 +734,18 @@ class Engine extends Values {
   }
   /** Waits for a scroll that is under way, then says how far down the page is and which heading is on
    *  top. `jumped` is for a click on a link to a place on this page. A smooth scroll there starts on a
-   *  later frame, so while the place is still far away the scroll gets half a second to begin. */
+   *  later frame, and a busy machine can pause it half-way, so while the place is still far away the
+   *  scroll gets half a second to go on. */
   async view(from: number | undefined, jumped = false, most = 2000) {
     const clock = real()
     const box = this.scroller()
     const place = jumped && document.querySelector(':target')
-    if (place && Math.abs(place.getBoundingClientRect().top) > innerHeight / 2) for (const start = clock.now(); box.scrollTop === from && clock.now() - start < 500;) await new Promise((resolve) => clock.setTimeout(resolve, 16))
+    const away = () => place && Math.abs(place.getBoundingClientRect().top) > innerHeight / 2
+    if (away()) for (const start = clock.now(); box.scrollTop === from && clock.now() - start < 500;) await new Promise((resolve) => clock.setTimeout(resolve, 16))
     const end = clock.now() + most
     for (let last = box.scrollTop, since = clock.now(); box.scrollTop !== from && clock.now() < end;) {
       await new Promise((resolve) => clock.setTimeout(resolve, 16))
-      if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= 100) break
+      if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= (away() ? 500 : 100)) break
     }
     const heading = [...document.querySelectorAll('h1,h2,h3,h4,[role=heading]')].find((element) => { const { top, height } = element.getBoundingClientRect(); return height > 0 && top > -height / 2 && top < innerHeight && isVisible(element) })
     return { top: Math.round(box.scrollTop), height: innerHeight, heading: heading && squash(textOf(heading).full).slice(0, 80) }
@@ -750,7 +766,7 @@ const isRendered = (element: Element) => element.isConnected && element.getClien
 function errorOf(element: Element) {
   const invalid = (element.getAttribute('aria-invalid') ?? '').toLowerCase()
   const native = (element as HTMLInputElement).validationMessage
-  if (invalid && invalid !== 'false') { const root = element.getRootNode() as Document; return (element.getAttribute('aria-errormessage') ?? '').split(/\s+/).map((id) => root.getElementById(id)?.textContent ?? '').join(' ').trim() }
+  if (invalid && invalid !== 'false') { const root = element.getRootNode() as Document; return (element.getAttribute('aria-errormessage') ?? '').split(/\s+/).filter(Boolean).map((id) => root.getElementById(id)?.textContent ?? '').join(' ').trim() }
   return native ?? ''
 }
 export function deepActive() {

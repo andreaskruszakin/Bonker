@@ -15,7 +15,7 @@ try {
   writeFileSync(join(folder, 'package.json'), '{ "private": true, "type": "module" }')
   run(`npm install --silent --no-audit --no-fund "./${readdirSync(folder).find((name) => name.endsWith('.tgz'))}"`)
   copyFileSync(join(root, 'examples/checkout.html'), join(folder, 'checkout.html'))
-  for (const browser of ['chromium', 'webkit']) {
+  for (const browser of ['chromium', 'webkit', 'firefox']) {
     run(`npx bonker open checkout.html --browser ${browser}`)
     try {
       run('npx bonker look')

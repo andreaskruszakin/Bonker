@@ -1,6 +1,6 @@
 // Which tests a run picks, checked by running Bonker and Playwright on the same small project.
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'bonker'
@@ -106,4 +106,51 @@ test('a web server can say that it is up, and where', async () => {
   write('playwright.config.ts', "export default { testDir: 'e2e', webServer: { command: 'node server.mjs', wait: { stdout: /port (?<shop_port>\\d+)/ } } }\n")
   write('e2e/buy.spec.ts', "import { expect, test } from '@playwright/test'\ntest('buys one', async () => { expect(await (await fetch('http://127.0.0.1:' + process.env.SHOP_PORT)).text()).toBe('hello') })\n")
   for (const tool of ['bonker', 'playwright'] as const) expect([tool, (await run(tool, folder, 'buy')).code]).toEqual([tool, 0])
+})
+
+// Each test writes down when it starts and ends, so the order and the overlaps can be read afterwards.
+const diary = "import { appendFileSync } from 'node:fs'\nexport const note = (line: string) => appendFileSync(process.env.DIARY!, line + '\\n')\nexport const work = async (name: string) => { note('+' + name); await new Promise((done) => setTimeout(done, 400)); note('-' + name) }\n"
+const read = (name: string) => readFileSync(join(folder, name), 'utf8').trim().split('\n')
+/** The most tests out of `names` that ran at the same time. */
+const most = (lines: string[], names: string[]) => { let now = 0; let top = 0; for (const line of lines) if (names.includes(line.slice(1))) { now += line[0] === '+' ? 1 : -1; top = Math.max(top, now) } return top }
+
+test('two tests with one lock never run at the same time', async () => {
+  write('e2e/diary.ts', diary)
+  write('playwright.config.ts', "export default { testDir: 'e2e', workers: 4, fullyParallel: true }\n")
+  write('e2e/locks.spec.ts', "import { test } from '@playwright/test'\nimport { work } from './diary'\nfor (const name of ['a', 'b', 'c']) test('locks ' + name, { lock: 'mail' }, () => work(name))\ntest('free d', () => work('d'))\ntest('free e', () => work('e'))\ntest('alone f', { lock: '-exclusive-' }, () => work('f'))\n")
+  write('e2e/more.spec.ts', "import { test } from '@playwright/test'\nimport { work } from './diary'\ntest.describe.configure({ lock: 'mail' })\ntest('locks g', () => work('g'))\ntest('locks h', () => work('h'))\n")
+  for (const tool of ['bonker', 'playwright'] as const) {
+    process.env.DIARY = join(folder, `${tool}.txt`)
+    const { code } = await run(tool, folder, 'locks', 'more')
+    expect([tool, code]).toEqual([tool, 0])
+    const lines = read(`${tool}.txt`)
+    expect([tool, lines.length]).toEqual([tool, 16])
+    expect([tool, most(lines, ['a', 'b', 'c', 'g', 'h'])]).toEqual([tool, 1])
+    expect(most(lines, ['a', 'b', 'c', 'd', 'e', 'g', 'h'])).toBeGreaterThan(1)
+    expect([tool, lines[lines.indexOf('+f') + 1]]).toEqual([tool, '-f'])
+  }
+})
+test('a retry can wait for the other tests, or for them to be over', async () => {
+  write('e2e/diary.ts', diary)
+  write('e2e/again.spec.ts', "import { expect, test } from '@playwright/test'\nimport { note, work } from './diary'\ntest.describe.configure({ mode: 'parallel' })\nfor (const name of ['a', 'b']) test('again ' + name, async ({}, info) => { if (!info.retry) { note('x' + name); expect(1).toBe(2) } await work(name) })\nfor (const name of ['c', 'd', 'e', 'f']) test('again ' + name, () => work(name))\n")
+  for (const tool of ['bonker', 'playwright'] as const) for (const strategy of ['deferred', 'isolated']) {
+    write('playwright.config.ts', `export default { testDir: 'e2e', workers: 2, retries: 1, retryStrategy: '${strategy}' }\n`)
+    process.env.DIARY = join(folder, `${tool}-${strategy}.txt`)
+    expect([tool, strategy, (await run(tool, folder, 'again')).code]).toEqual([tool, strategy, 0])
+    const lines = read(`${tool}-${strategy}.txt`)
+    const first = Math.min(lines.indexOf('+a'), lines.indexOf('+b'))
+    expect([tool, strategy, ['c', 'd', 'e', 'f'].every((name) => lines.indexOf(`+${name}`) < first)]).toEqual([tool, strategy, true])
+    if (strategy === 'isolated') expect([tool, most(lines.slice(first), ['a', 'b', 'c', 'd', 'e', 'f'])]).toEqual([tool, 1])
+  }
+})
+test('a project can sit out until it is named, and a passing test can leave nothing behind', async () => {
+  write('playwright.config.ts', "export default { testDir: 'e2e', preserveOutput: 'failures-only', projects: [{ name: 'usual' }, { name: 'slow', default: false }] }\n")
+  write('e2e/keep.spec.ts', "import { writeFileSync } from 'node:fs'\nimport { expect, test } from '@playwright/test'\ntest('keep one', ({}, info) => { writeFileSync(info.outputPath('a.txt'), 'a') })\ntest('keep two', ({}, info) => { writeFileSync(info.outputPath('b.txt'), 'b'); expect(1).toBe(2) })\n")
+  for (const tool of ['bonker', 'playwright'] as const) {
+    const usual = await run(tool, folder, 'keep')
+    expect(usual.out).not.toContain('[slow]')
+    const kept = readdirSync(join(folder, 'test-results'), { recursive: true }).map(String).filter((name) => name.endsWith('.txt'))
+    expect([tool, kept.length, kept[0]?.endsWith('b.txt')]).toEqual([tool, 1, true])
+    expect((await run(tool, folder, 'keep', '--project', 'slow')).out).toContain('[slow]')
+  }
 })
