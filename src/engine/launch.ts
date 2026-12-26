@@ -102,13 +102,13 @@ export function start(engine: EngineName, options: StartOptions = {}) {
     // A snap's own variables make Firefox look for its profile inside that snap.
     delete env.SNAP_NAME
     delete env.SNAP_INSTANCE_NAME
-    args = ['-no-remote', ...(options.headless === false ? ['-wait-for-browser', '-foreground'] : ['-headless']), '-profile', scratch, '-juggler-pipe', '-silent']
+    args = ['-no-remote', ...(options.headless === false ? ['-wait-for-browser', '-foreground'] : ['-headless']), '-profile', folder, '-juggler-pipe', '-silent']
   } else {
     env.CURL_COOKIE_JAR_PATH ??= join(folder, 'cookiejar.db')
     args = ['--inspector-pipe', '--no-startup-window', ...(options.headless === false ? [] : ['--headless']), ...(process.platform === 'darwin' ? [`--user-data-dir=${folder}`] : [])]
   }
   const drop = options.ignoreDefaultArgs
-  if (drop === true) args = args.filter((arg) => /pipe|profile|user-data-dir/.test(arg) || arg === scratch)
+  if (drop === true) args = args.filter((arg) => /pipe|profile|user-data-dir/.test(arg) || arg === folder)
   else if (drop) args = args.filter((arg) => !drop.includes(arg))
   args.push(...(options.args ?? []))
   const pipe = command.endsWith('.sh') ? new Pipe('/bin/bash', [command, ...args], env) : new Pipe(command, args, env)

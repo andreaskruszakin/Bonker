@@ -3,6 +3,7 @@ import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
 import { preview } from './chromium.ts'
 import { Line } from './webkit.ts'
 import type { LaunchOptions } from './launch.ts'
+import { ownWorld } from './driver.ts'
 import type {
   BrowserDriver, ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, Header, KeyStroke, MouseButton,
   PageDriver, PageHost, Paused, Remote, RemoteArg, ResponseTiming, ShotOptions, Size, WorkerDriver,
@@ -121,8 +122,7 @@ class FirefoxContext implements ContextDriver {
   setCredentials(credentials: Emulation['credentials']) { return this.send('setHTTPCredentials', { credentials: credentials?.length ? credentials.map(({ username, password, origin }) => ({ username, password, origin })) : null }) }
   setOffline(offline: boolean) { return this.send('setOnlineOverride', { override: offline ? 'offline' : 'online' }) }
 
-  /** With JavaScript off, promises never settle in the page's own world, so ours runs beside it. */
-  get world() { return this.options.emulation.javaScriptEnabled === false ? '__bonker' : '' }
+  get world() { return this.options.emulation.javaScriptEnabled === false ? ownWorld : '' }
   private inWorld(scripts: string[]) { return this.world ? [{ script: '', worldName: this.world }] : scripts.map((script) => ({ script })) }
 
   async preparePages({ scripts, binding, routing, headers }: { scripts: string[]; binding?: string; routing: boolean; headers?: Record<string, string> }) {

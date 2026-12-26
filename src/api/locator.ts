@@ -367,7 +367,8 @@ export class Locator extends LocatorOwner {
     // What is not there yet and what will never be there look the same while a page is still arriving.
     if (once || options.isNot || ['hidden', 'detached', 'empty', 'unchecked', 'readonly'].includes(options.kind) || (options.kind === 'count' && !options.expected)) await this._frame._arrived()
     const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit, true)
-    if (value.waited) this.page()._unseen = true
+    // The test has just watched the page arrive, so the reads that follow don't wait for it again.
+    if (value.waited) { this.page()._unseen = true; this._frame._landed() }
     return value as { done?: { pass: boolean; received: any; missing?: boolean }; failed?: string; log?: string; last?: { pass: boolean; received: any; missing?: boolean } }
   }
 

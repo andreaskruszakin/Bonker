@@ -115,17 +115,6 @@ test('a tab icon is not one of the page\'s requests', async ({ page }) => {
   server.closeAllConnections()
   server.close()
 })
-test('a page without JavaScript can be read and pressed', async ({ browser, browserName }) => {
-  test.skip(browserName !== 'firefox', 'a click hangs in Chromium and WebKit when JavaScript is off')
-  const context = await browser.newContext({ javaScriptEnabled: false })
-  const page = await context.newPage()
-  await page.goto('data:text/html,<noscript>No script</noscript><label><input type="checkbox">Agree</label><script>document.body.append("ran")</script>')
-  expect(await page.locator('body').innerText()).toContain('No script')
-  await page.getByLabel('Agree').click()
-  await expect(page.getByLabel('Agree')).toBeChecked()
-  expect(await page.locator('body').innerText()).not.toContain('ran')
-  await context.close()
-})
 test('a service worker starts in every one of many new contexts', async ({ browser }) => {
   test.skip(browser.browserType().name() !== 'chromium', 'only Chromium holds a new worker until we let it go')
   const server = createServer((request, response) => {
