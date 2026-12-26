@@ -92,6 +92,8 @@ const chromiumArgs = (options: StartOptions) => [
   '--disable-features=NetworkTimeServiceQuerying,PreconnectToSearch,AimEnabled', '--disable-sync', '--disable-stack-profiler',
   '--enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies', '--force-color-profile=srgb', '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
   '--export-tagged-pdf', '--edge-skip-compat-layer-relaunch', '--enable-automation', '--unsafely-disable-devtools-self-xss-warnings',
+  // Without a graphics card, Chromium gives a page no WebGL at all unless it may draw it on the processor.
+  '--enable-unsafe-swiftshader',
   ...(options.headless === false ? [] : ['--headless', '--hide-scrollbars', '--mute-audio', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']),
   ...(options.chromiumSandbox ? [] : ['--no-sandbox']),
   ...(options.devtools ? ['--auto-open-devtools-for-tabs'] : []),
