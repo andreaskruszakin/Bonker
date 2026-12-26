@@ -1,8 +1,8 @@
 import { resolve as resolvePath } from 'node:path'
 import { mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MouseButton, Rect } from '../engine/driver.ts'
+import { scratch } from '../engine/scratch.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
@@ -367,7 +367,8 @@ export class Locator extends LocatorOwner {
     // What is not there yet and what will never be there look the same while a page is still arriving.
     if (once || options.isNot || ['hidden', 'detached', 'empty', 'unchecked', 'readonly'].includes(options.kind) || (options.kind === 'count' && !options.expected)) await this._frame._arrived()
     const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit, true)
-    if (value.waited) this.page()._unseen = true
+    // The test has just watched the page arrive, so the reads that follow don't wait for it again.
+    if (value.waited) { this.page()._unseen = true; this._frame._landed() }
     return value as { done?: { pass: boolean; received: any; missing?: boolean }; failed?: string; log?: string; last?: { pass: boolean; received: any; missing?: boolean } }
   }
 
@@ -524,7 +525,7 @@ export async function setFiles(target: ElementHandle, files: InputFiles) {
   let folder: string | undefined
   for (const [index, file] of list.entries()) {
     if (typeof file === 'string') { paths.push(resolvePath(file)); continue }
-    folder ??= await mkdtemp(join(tmpdir(), 'bonker-files-'))
+    folder ??= scratch('files')
     const path = join(await mkdtemp(join(folder, `${index}-`)), file.name)
     await writeFile(path, file.buffer)
     paths.push(path)

@@ -14,6 +14,18 @@ type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; 
 const own: Real = {
   setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), now: performance.now.bind(performance),
 }
+/** With JavaScript off a page runs nothing, and our timers and messages stop with it. Frames still call back, so timers count those. */
+const scriptless = window.matchMedia?.('(scripting: none)').matches ?? false
+if (scriptless) {
+  const waiting = new Map<number, { at: number; run: () => void }>()
+  let last = 0
+  const tick = () => {
+    for (const [id, { at, run }] of [...waiting]) if (own.now() >= at && waiting.delete(id)) run()
+    if (waiting.size) own.requestAnimationFrame(tick)
+  }
+  own.setTimeout = ((run: () => void, ms = 0) => { if (waiting.set(++last, { at: own.now() + ms, run }).size === 1) own.requestAnimationFrame(tick); return last }) as unknown as typeof setTimeout
+  own.clearTimeout = ((id?: number) => { waiting.delete(id!) }) as typeof clearTimeout
+}
 /** The page's clock may be faked by the test. Our own waiting always runs on the real one. */
 export const real = (): Real => (window as any).__bonkerClock?.real ?? own
 
@@ -407,6 +419,7 @@ class Engine extends Values {
   /** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
    *  in slices posts its next slice the same way, so its slices run in between. */
   async turns(count: number, enough = () => false) {
+    if (scriptless) return true
     const { port1, port2 } = new MessageChannel()
     for (let i = 0; i < count && !enough(); i++) await new Promise<void>((resolve) => { port1.onmessage = () => resolve(); port2.postMessage(0) })
     port1.close()

@@ -1,6 +1,7 @@
 // WebKit over the inspector protocol of Playwright's WebKit builds.
 import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
 import { lower, preview } from './chromium.ts'
+import { ownWorld } from './driver.ts'
 import type {
   BrowserDriver, ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
   PageDriver, PageHost, Paused, Remote, RemoteArg, ShotOptions, Size, WorkerDriver,
@@ -278,6 +279,7 @@ class WebKitPage implements PageDriver {
       ...this.mediaJobs(target),
       target.send('Page.setBootstrapScript', { source: this.bootstrap() }),
     ]
+    if (next.javaScriptEnabled === false) jobs.push(target.send('Page.createUserWorld', { name: ownWorld }))
     const { viewport, screen, isMobile } = next
     if (viewport) jobs.push(target.send('Page.setScreenSizeOverride', screen ?? viewport))
     if (this.routing) jobs.push(...this.routingJobs(target, true))
@@ -342,7 +344,7 @@ class WebKitPage implements PageDriver {
     on('Page.didCheckNavigationPolicy', ({ frameId, cancel }) => { if (cancel) this.host.navigationFailed(frameId, undefined, 'Navigation canceled by policy check') })
     on('Page.loadEventFired', ({ frameId }) => this.host.frameLifecycle(frameId, 'load'))
     on('Page.domContentEventFired', ({ frameId }) => this.host.frameLifecycle(frameId, 'domcontentloaded'))
-    on('Runtime.executionContextCreated', ({ context }) => { if (context.type === 'normal') this.host.contextCreated(context.frameId, context.id, target) })
+    on('Runtime.executionContextCreated', ({ context }) => { if (this.emulation.javaScriptEnabled === false ? context.name === ownWorld : context.type === 'normal') this.host.contextCreated(context.frameId, context.id, target) })
     on('Runtime.bindingCalled', ({ name, argument, contextId }) => this.host.bindingCalled(name, argument, contextId))
     on('Console.messageAdded', ({ message }) => {
       const { level, text, source } = message

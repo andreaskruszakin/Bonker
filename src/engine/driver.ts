@@ -156,6 +156,9 @@ export interface PageDriver {
   close(runBeforeUnload: boolean): Promise<void>
 }
 
+/** With JavaScript off, promises and timers never run in the page's own world, so ours runs in one beside it. */
+export const ownWorld = '__bonker'
+
 export interface ContextHost {
   pageCreated(driver: PageDriver): PageHost
   serviceWorkerStarted(worker: WorkerDriver): void
