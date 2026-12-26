@@ -1,0 +1,4 @@
+{"tool":"bonker","load":2.1,"ms":{"open":350,"fill":147,"click":150,"check":71,"picture":328,"close":77},"read":613,"total":1123}
+{"tool":"playwright","load":2.1,"ms":{"open":800,"fill":391,"click":903,"check":365,"picture":393,"close":419},"read":1733,"total":3271}
+{"tool":"playwright","load":2.1,"ms":{"open":812,"fill":386,"click":890,"check":371,"picture":408,"close":406},"read":1733,"total":3273}
+{"tool":"bonker","load":2,"ms":{"open":330,"fill":132,"click":150,"check":73,"picture":341,"close":69},"read":613,"total":1095}

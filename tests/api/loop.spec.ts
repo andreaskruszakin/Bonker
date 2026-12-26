@@ -180,9 +180,50 @@ test('writes', async () => { writeFileSync(${lock}, '') })
 test('never', async () => { expect(1).toBe(2) })` })
     const { text, code } = await bonker(folder, 'flaky', 'two.spec.ts:4', 'two.spec.ts:6', '--times', '6')
     expect(code).toBe(1)
-    expect(text).toMatch(/reads\n  by itself +passed 6 of 6/)
+    expect(text).toMatch(/reads\n  by itself +failed 0 of \d/)
     expect(text).toContain('It only fails next to other tests')
-    expect(text).toContain('It fails every time, so it is broken')
+    expect(text).toMatch(/It failed all \d times, so it is broken/)
+  })
+  test('flaky stops once it knows, names the wait to blame and leaves the last run alone', async ({}, info) => {
+    const folder = info.outputPath('sleeps')
+    await project(folder, { 'bonker.config.ts': 'export default {}', 'three.spec.ts': `import { expect, test } from 'bonker-browser/test'
+test('is broken', async () => { expect(1).toBe(2) })
+test('sleeps', async ({ page }, info) => {
+  await page.waitForTimeout(20)
+  expect(info.repeatEachIndex % 2).toBe(0)
+})` })
+    await bonker(folder, 'test', '-g', 'is broken')
+    const { text } = await bonker(folder, 'flaky', 'three.spec.ts:3', '--times', '4')
+    expect(text).toMatch(/by itself +failed 2 of 4/)
+    expect(text).not.toContain('on a slow machine')
+    expect(text).toMatch(/This line waits for a length of time.*\n +three\.spec\.ts:4  await page\.waitForTimeout\(20\)/)
+    expect((await bonker(folder, 'test', '--last-failed')).text).toMatch(/1 failed\n.*is broken/)
+  })
+  test('the same failure in another browser is told once', async ({}, info) => {
+    const folder = info.outputPath('twice')
+    await project(folder, { 'bonker.config.ts': `export default { projects: [{ name: 'one' }, { name: 'two' }] }`, 'same.spec.ts': `import { expect, test } from 'bonker-browser/test'
+test('adds up', async () => { expect(1).toBe(2) })
+test('differs', async ({}, info) => { expect(info.project.name).toBe('three') })` })
+    const { text } = await bonker(folder, 'test')
+    expect(text.match(/Fails the same way as \d/g)).toHaveLength(1)
+    expect(text).toMatch(/\[two\] › same\.spec\.ts:2:1 › adds up\n\n    Fails the same way as 1\./)
+    expect(text).toContain('Received: "two"')
+  })
+  test('the answers say what blocks the page and what has come and gone', async ({}, info) => {
+    const folder = info.outputPath('blocked')
+    await mkdir(folder, { recursive: true })
+    await writeFile(join(folder, 'page.html'), `<title>Shop</title><div id="app"><button onclick="document.querySelector('dialog').showModal(); app.inert = true">Cart</button><button>Add</button></div><dialog aria-label="Checkout"><button onclick="this.parentElement.close(); const box = document.createElement('p'); box.textContent = 'Thank you'; document.body.append(box); setTimeout(() => box.remove(), 700)">Pay</button></dialog>`)
+    try {
+      await bonker(folder, 'open', 'page.html')
+      expect((await bonker(folder, 'click', 'Cart')).text).toContain('only the dialog "Checkout" can be used now, not the page behind it')
+      expect((await bonker(folder, 'click', 'Pay')).text).toContain('nothing in <div inert id="app"> can be used now, because it is inert')
+      await new Promise((done) => setTimeout(done, 800))
+      const { text, code } = await bonker(folder, 'expect', 'Thank you', '--timeout', '200')
+      expect(code).toBe(1)
+      expect(text).toMatch(/"Thank you" was there \d+ s ago, right after this: clicked button "Pay"\. It has gone since\./)
+    } finally { await bonker(folder, 'close') }
+    expect((await bonker(folder, 'flaky', '--help')).text).toMatch(/^ {2}bonker flaky <file:line>.*\n +--times 30/)
+    expect((await bonker(folder, 'dblclick', '--help')).text).toContain('also dblclick')
   })
 
   test('a repeated test runs beside its neighbours, however long it takes', async ({}, info) => {
