@@ -20,7 +20,9 @@ export class FirefoxBrowser implements BrowserDriver {
   constructor(readonly pipe: Pipe) {
     pipe.onclose = () => this.onclose()
     pipe.onmessage = ({ sessionId, method, params }) => {
-      if (sessionId) this.sessions.get(sessionId)?.events.emit(method, params)
+      const page = sessionId && this.sessions.get(sessionId)
+      if (page) page.events.emit(method, params)
+      else if (sessionId) this.trial?.(method)
       else if (method === 'Browser.attachedToTarget') this.attached(params.sessionId, params.targetInfo)
       else if (method === 'Browser.detachedFromTarget') this.detached(params.sessionId, params.targetId)
       else if (method === 'Browser.downloadCreated') this.downloadCreated(params)
@@ -37,6 +39,18 @@ export class FirefoxBrowser implements BrowserDriver {
     browser.version = info.version.slice(info.version.indexOf('/') + 1)
     return browser
   }
+  /** On Windows about one Firefox in 70 comes up broken. The process of every page it opens dies at once, however
+   *  long we wait and however often we ask, and only another Firefox helps. This opens a page to find out. */
+  async opensPages() {
+    const { browserContextId } = await this.pipe.send('Browser.createBrowserContext', { removeOnDetach: true })
+    const answer = new Promise<boolean>((resolve) => { this.trial = (method) => { if (method === 'Page.ready') resolve(true); else if (method === 'Page.crashed') resolve(false) } })
+    await this.pipe.send('Browser.newPage', { browserContextId })
+    const opens = await Promise.race([answer, this.pipe.exited.then(() => false)])
+    this.trial = undefined
+    this.pipe.send('Browser.removeBrowserContext', { browserContextId }).catch(() => {})
+    return opens
+  }
+  private trial?: (method: string) => void
   page(targetId: string) { return this.pages.get(targetId) }
 
   private attached(sessionId: string, { targetId, browserContextId, openerId }: Json) {
@@ -141,17 +155,10 @@ class FirefoxContext implements ContextDriver {
     }
     await Promise.all(jobs)
   }
-  /** On Windows the process of a page dies while it starts about once in 60 times, before anything has run in
-   *  it. Firefox says so and then nothing more, so the page is given up and another one takes its place. */
   async newPage() {
-    for (let tries = 1; ; tries++) {
-      const { targetId } = await this.send('newPage')
-      const page = this.browser.page(targetId)!
-      try { await page.ready; return page } catch (error) {
-        if (!page.crashed || tries === 3) throw error
-        this.browser.drop(page)
-      }
-    }
+    const { targetId } = await this.send('newPage')
+    const page = this.browser.page(targetId)!
+    try { await page.ready; return page } catch (error) { if (page.crashed) this.browser.drop(page); throw error }
   }
   async cookies() {
     const { cookies } = await this.send('getCookies')
