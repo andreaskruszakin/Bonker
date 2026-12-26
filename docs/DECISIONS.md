@@ -115,6 +115,9 @@ the same two descriptors and the same zero-terminated JSON as our other engines,
 meets `driver.ts` without a second transport. The cost is that Bonker can't drive the Firefox a person
 installed themselves, because that one has no Juggler inside.
 
+On a Mac this Firefox does nothing with End in a text field, and loses letters typed right after Shift+Home.
+Playwright gets the same from it. Command with an arrow and Command+A work, so a test there uses those.
+
 ## The cache stays on while a test routes
 
 Playwright turns the browser's cache off as soon as one route exists, and Bonker did the same. A second

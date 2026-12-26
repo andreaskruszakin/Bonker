@@ -511,10 +511,11 @@ class WebKitPage implements PageDriver {
 
   async screenshot({ rect, type, quality, wholePage, transparent, cssScale }: ShotOptions) {
     if (transparent) await this.target.send('Page.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
+    // macOS has no WebP writer. An older WebKit answers with nothing at all there, a newer one refuses.
     const { dataURL } = await this.target.send('Page.snapshotRect', { ...rect, coordinateSystem: wholePage ? 'Page' : 'Viewport', omitDeviceScaleFactor: cssScale, ...(type !== 'png' && { format: type, quality: quality ?? 80 }) })
+      .catch((error: Error) => { if (/Image format is not supported/.test(error.message)) return { dataURL: '' }; throw error })
     if (transparent) await this.target.send('Page.setDefaultBackgroundColorOverride', {})
     const picture = Buffer.from(dataURL.slice(dataURL.indexOf(',') + 1), 'base64')
-    // macOS has no WebP writer, and WebKit answers with nothing at all there.
     if (!picture.length) throw new Error(`WebKit can't write a ${type} picture on this system. Take a png or a jpeg, or use Chromium.`)
     return picture
   }
