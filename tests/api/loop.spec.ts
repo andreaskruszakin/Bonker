@@ -130,12 +130,13 @@ test.describe('the commands', () => {
   test('flaky tells a shared file from bad luck', async ({}, info) => {
     test.setTimeout(120_000)
     const folder = info.outputPath('flaky')
+    // The file stays once it is written, so the two tests need not overlap to the millisecond.
     const lock = JSON.stringify(join(folder, 'lock'))
-    await project(folder, { 'bonker.config.ts': 'export default {}', 'two.spec.ts': `import { existsSync, rmSync, writeFileSync } from 'node:fs'
+    await project(folder, { 'bonker.config.ts': 'export default {}', 'two.spec.ts': `import { existsSync, writeFileSync } from 'node:fs'
 import { expect, test } from 'bonker-browser/test'
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 test('reads', async () => { for (let i = 0; i < 8; i++) { expect(existsSync(${lock})).toBe(false); await pause(50) } })
-test('writes', async () => { writeFileSync(${lock}, ''); await pause(400); rmSync(${lock}, { force: true }) })
+test('writes', async () => { writeFileSync(${lock}, '') })
 test('never', async () => { expect(1).toBe(2) })` })
     const { text, code } = await bonker(folder, 'flaky', 'two.spec.ts:4', 'two.spec.ts:6', '--times', '6')
     expect(code).toBe(1)
