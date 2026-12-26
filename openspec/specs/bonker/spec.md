@@ -302,6 +302,25 @@ The shell commands SHALL share one browser between calls, and agents that work s
 - **WHEN** 20 minutes pass without a command
 - **THEN** the browser closes and its scratch profile is removed
 
+### Requirement: A command starts without Node
+
+On Linux and macOS an installed `bonker` SHALL reach the open page through a compiled program, and SHALL work the same through Node where that program is not in place.
+
+#### Scenario: Both ways in
+
+- **WHEN** one command goes through the compiled program and the next through Node, from the same folder
+- **THEN** both reach the same page, print the same answer and end with the same exit code
+
+#### Scenario: The install step did not run
+
+- **WHEN** a package manager installs Bonker without running its install step
+- **THEN** every command works through Node, and `bonker doctor` says that this makes each one slower and how to change it
+
+#### Scenario: No page is open
+
+- **WHEN** an agent runs `bonker click Save` before any `bonker open`
+- **THEN** the command exits with 1 and says to start with `bonker open <url>`
+
 ### Requirement: Every action reports what changed
 
 A command that acts SHALL answer with what changed on the page, console errors and failed requests since the last command.
