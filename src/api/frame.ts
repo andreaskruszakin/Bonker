@@ -2,8 +2,8 @@ import ENGINE from 'injected:index'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import type { Step } from '../page/select.ts'
 import { deadline, functionText, isGone, WorldGone, pack, patience, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
-import { ElementHandle, JSHandle } from './handle.ts'
-import { FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions } from './locator.ts'
+import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
+import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
 import type { Response } from './network.ts'
 
@@ -12,7 +12,7 @@ export type NavigateOptions = { timeout?: number; waitUntil?: WaitUntil; referer
 
 /** Wraps the caller's function `f` for a call in the page. It is made outside the wrapper, so a name
  *  it uses is the page's own and never one of ours. */
-const around = (fn: string, params: string, call: string) => `((f) => function(${params}) { return ${call} })(${fn})`
+export const around = (fn: string, params: string, call: string) => `((f) => function(${params}) { return ${call} })(${fn})`
 
 /** One document's JavaScript world, with our in-page engine attached on first use. */
 export class World {
@@ -25,16 +25,16 @@ export class World {
     this.gone.catch(() => {})
   }
   helper() {
-    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {${ENGINE}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
+    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {${ENGINE}; ${customEngineSource()}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
     this.engine.catch(() => {})
     return this.engine
   }
   destroy(reason: string) { this.dead = true; this.end(new WorldGone(reason)) }
 }
 
-type RunOptions = { handles?: JSHandle[]; limit?: Deadline }
+type RunOptions = { handles?: JSHandle[]; limit?: Deadline; /** Look at once, and not after the frame that answers the last input. For a look that repeats by itself. */ now?: boolean }
 
-export class Frame extends LocatorOwner {
+export class Frame extends LocatorOwner implements Realm {
   /** @internal */ _url = ''
   /** @internal */ _name = ''
   /** @internal */ _loaderId?: string
@@ -60,6 +60,7 @@ export class Frame extends LocatorOwner {
     this._url = url
     this._name = name ?? ''
     this._loaderId = loaderId
+    if (!this._parent) this._page._goingTo = false
     this._events.clear()
     this._events.add('commit')
     this._inflight.clear()
@@ -108,25 +109,36 @@ export class Frame extends LocatorOwner {
   /** Calls the in-page engine once, in whatever document is there now.
    * @internal */
   async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
-    await this._page._fresh()
-    return this._send(declaration, args, byValue, limit)
+    const answer = this._page._answering()
+    if (!answer) return this._send(declaration, args, byValue, limit)
+    try { return await this._send(`function(...a) { return this.inFrame(() => (${declaration}).apply(this, a), ${answer.most}) }`, args, byValue, limit) } catch (error) {
+      // The input led to another page. That is the page to look at.
+      if (!isGone(error) || this._detached || this._page.isClosed()) throw error
+      return this._send(declaration, args, byValue, limit)
+    } finally { answer.done() }
   }
   /** @internal */ async _drawn(most: number) { await this._send('function(t) { return this.drawn(t) }', [{ value: most }], true, deadline(most * 2, most * 2)).catch(() => {}) }
-  private async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+  /** The same without waiting for the frame that answers the last input.
+   * @internal */
+  async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
     const world = await this._world(limit)
     const work = world.helper().then((helper) => this._page.driver.call(helper, declaration, args, byValue))
     work.catch(() => {})
     return Promise.race([work, world.gone])
   }
   /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
+  /** Runs a script at once, without the frame that answers the last input. A clock the test moves by hand
+   * must not lose time to that.
+   * @internal */
+  async _now(script: string) { return unwrap((await this._send('function(t) { return this.evaluateText(t, null, []) }', [{ value: script }], true, deadline(0, 0))).value) }
   /** Calls an engine method that takes (steps, handles, ...rest). Survives navigations by asking again.
    * @internal */
-  async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0) }: RunOptions = {}): Promise<T> {
+  async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0), now = false }: RunOptions = {}): Promise<T> {
     for (;;) {
       const args = [{ value: steps }, { value: rest(limit.page()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
         // The page answers by itself. The extra second only covers a page that has stopped running.
-        const { value } = await within(this._call(`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
+        const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         return value as T
       } catch (error) {
@@ -157,6 +169,7 @@ export class Frame extends LocatorOwner {
     const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'this.evaluate(f, a, h)'), [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)
     return unwrap(value)
   }
+  /** @internal */ _release(objectId: string) { this._page.driver.release(objectId) }
   /** @internal */ _handle(remote: Remote): JSHandle { return remote.subtype === 'node' ? new ElementHandle(this, remote) : new JSHandle(this, remote) }
 
   async evaluate<R, A = void>(fn: string | ((arg: A) => R | Promise<R>), arg?: A): Promise<Awaited<R>> { return this._evaluate(fn as any, arg, false) }
@@ -185,16 +198,23 @@ export class Frame extends LocatorOwner {
     await this._until(() => this._events.has(state), limit, () => `frame.setContent: Timeout ${limit.limit}ms exceeded.`)
   }
   async goto(url: string, options: NavigateOptions = {}): Promise<Response | null> {
+    try { return await this.travel(url, options) } finally { if (!this._parent) this._page._goingTo = false }
+  }
+  private async travel(url: string, options: NavigateOptions): Promise<Response | null> {
     const page = this._page
     const limit = deadline(options.timeout, page._navigationTimeout())
     const target = page._resolve(url)
     const until = options.waitUntil ?? 'load'
     const late = () => `page.goto: Timeout ${limit.limit}ms exceeded.\nCall log:\n  - navigating to "${target}", waiting until "${until}"\n`
     this._failures = []
+    if (!this._parent) page._goingTo = true
     const { loaderId, error } = await within(Promise.race([page.driver.navigate(this._id, target, options.referer), page._gone.promise]), limit, late)
-    if (error) throw new Error(`page.goto: ${error} at ${target}`)
+    const moved = () => (loaderId ? page._moved.get(loaderId) : undefined)
+    if (error && !moved()) throw new Error(`page.goto: ${error} at ${target}`)
     if (loaderId) {
       await this._until(() => {
+        const step = moved()
+        if (step) return Boolean(step.loaderId && this._loaderId === step.loaderId)
         const failure = this._failures.find((entry) => entry.loaderId === loaderId)
         if (failure) throw new Error(`page.goto: ${failure.error} at ${target}`)
         if (this._loaderId === loaderId) return true
@@ -204,7 +224,7 @@ export class Frame extends LocatorOwner {
     }
     await this._until(() => until === 'commit' || this._events.has(until), limit, late)
     if (until === 'load' && loaderId) await this._calm()
-    return loaderId ? page._documents.get(loaderId)?.request._response ?? null : null
+    return loaderId ? page._documents.get(moved()?.loaderId ?? loaderId)?.request._response ?? null : null
   }
   /** `load` fires before lazy code has arrived and run. This waits for that code and gives it 20 turns
    * to put itself on the page, 300 ms at most, so what follows sees the page a person would.
@@ -236,6 +256,23 @@ export class Frame extends LocatorOwner {
         if (!this._code.size) return
       }
     } catch { /* as above */ }
+  }
+  private _seen?: World
+  /** Before the first input, the document must also have been on the screen: a browser drops a press on
+   * something it hasn't drawn yet. Answers whether there was anything to wait for.
+   * @internal */
+  async _shown(): Promise<boolean> {
+    await this._ready()
+    const world = this.world
+    if (!world || world === this._seen) return false
+    this._seen = world
+    try {
+      const waited = Boolean((await this._call('function(t) { return this.shown(t) }', [{ value: 1000 }], true, deadline(1500, 1500))).value)
+      if (!this._parent) return waited
+      // Presses go through the page around this frame, so that has to have drawn with the frame in it.
+      await this._page.mainFrame()._drawn(500)
+      return true
+    } catch { return false }
   }
   async waitForLoadState(state: WaitUntil = 'load', options: { timeout?: number } = {}) {
     const limit = deadline(options.timeout, this._page._navigationTimeout())
@@ -284,42 +321,43 @@ export class Frame extends LocatorOwner {
     return options ? made.filter(options) : made
   }
   frameLocator(selector: string): FrameLocator { return new FrameLocator(this.locator(selector)) }
-  async $(selector: string): Promise<ElementHandle | null> { return (await this.locator(selector).elementHandles())[0] ?? null }
+  async $(selector: string, options?: { strict?: boolean }): Promise<ElementHandle | null> { return one(await this.locator(selector).elementHandles(), selector, options?.strict ?? this._strict()) }
   async $$(selector: string): Promise<ElementHandle[]> { return this.locator(selector).elementHandles() }
   async $eval(selector: string, fn: (element: any, arg: any) => any, arg?: unknown) { return this.locator(selector).first().evaluate(fn, arg) }
   async $$eval(selector: string, fn: (elements: any[], arg: any) => any, arg?: unknown) { return this.locator(selector).evaluateAll(fn, arg) }
   async waitForSelector(selector: string, options: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number; strict?: boolean } = {}): Promise<ElementHandle | null> {
-    const locator = options.strict ? this.locator(selector) : this.locator(selector).first()
+    const locator = options.strict ?? this._strict() ? this.locator(selector) : this.locator(selector).first()
     await locator.waitFor(options)
     return options.state === 'hidden' || options.state === 'detached' ? null : (await locator.elementHandles())[0] ?? null
   }
-  /** @internal */ _by(selector: string, { strict }: { strict?: boolean } = {}) { const locator = this.locator(selector); return strict ? locator : locator.first() }
-  click(selector: string, options?: any) { return this._by(selector, options).click(options) }
-  dblclick(selector: string, options?: any) { return this._by(selector, options).dblclick(options) }
-  tap(selector: string, options?: any) { return this._by(selector, options).tap(options) }
-  hover(selector: string, options?: any) { return this._by(selector, options).hover(options) }
-  fill(selector: string, value: string, options?: any) { return this._by(selector, options).fill(value, options) }
-  type(selector: string, text: string, options?: any) { return this._by(selector, options).pressSequentially(text, options) }
-  press(selector: string, key: string, options?: any) { return this._by(selector, options).press(key, options) }
-  focus(selector: string, options?: any) { return this._by(selector, options).focus(options) }
-  check(selector: string, options?: any) { return this._by(selector, options).check(options) }
-  uncheck(selector: string, options?: any) { return this._by(selector, options).uncheck(options) }
-  setChecked(selector: string, checked: boolean, options?: any) { return this._by(selector, options).setChecked(checked, options) }
-  selectOption(selector: string, values: any, options?: any) { return this._by(selector, options).selectOption(values, options) }
-  setInputFiles(selector: string, files: any, options?: any) { return this._by(selector, options).setInputFiles(files, options) }
-  textContent(selector: string, options?: any) { return this._by(selector, options).textContent(options) }
-  innerText(selector: string, options?: any) { return this._by(selector, options).innerText(options) }
-  innerHTML(selector: string, options?: any) { return this._by(selector, options).innerHTML(options) }
-  inputValue(selector: string, options?: any) { return this._by(selector, options).inputValue(options) }
-  getAttribute(selector: string, name: string, options?: any) { return this._by(selector, options).getAttribute(name, options) }
-  isVisible(selector: string) { return this._by(selector).isVisible() }
-  isHidden(selector: string) { return this._by(selector).isHidden() }
-  isEnabled(selector: string, options?: any) { return this._by(selector, options).isEnabled(options) }
-  isDisabled(selector: string, options?: any) { return this._by(selector, options).isDisabled(options) }
-  isEditable(selector: string, options?: any) { return this._by(selector, options).isEditable(options) }
-  isChecked(selector: string, options?: any) { return this._by(selector, options).isChecked(options) }
-  dispatchEvent(selector: string, type: string, init?: any, options?: any) { return this._by(selector, options).dispatchEvent(type, init, options) }
-  dragAndDrop(source: string, target: string, options?: any) { return this._by(source, options).dragTo(this._by(target, options), options) }
+  /** @internal */ _strict() { return Boolean(this._page.context()._options.strictSelectors) }
+  /** @internal */ _by(selector: string, { strict = this._strict() }: { strict?: boolean } = {}) { const locator = this.locator(selector); return strict ? locator : locator.first() }
+  click(selector: string, options?: PointOptions) { return this._by(selector, options).click(options) }
+  dblclick(selector: string, options?: PointOptions) { return this._by(selector, options).dblclick(options) }
+  tap(selector: string, options?: PointOptions) { return this._by(selector, options).tap(options) }
+  hover(selector: string, options?: PointOptions) { return this._by(selector, options).hover(options) }
+  fill(selector: string, value: string, options?: ActionOptions) { return this._by(selector, options).fill(value, options) }
+  type(selector: string, text: string, options?: KeyOptions) { return this._by(selector, options).pressSequentially(text, options) }
+  press(selector: string, key: string, options?: KeyOptions) { return this._by(selector, options).press(key, options) }
+  focus(selector: string, options?: ReadOptions) { return this._by(selector, options).focus(options) }
+  check(selector: string, options?: PointOptions) { return this._by(selector, options).check(options) }
+  uncheck(selector: string, options?: PointOptions) { return this._by(selector, options).uncheck(options) }
+  setChecked(selector: string, checked: boolean, options?: PointOptions) { return this._by(selector, options).setChecked(checked, options) }
+  selectOption(selector: string, values: OptionValues, options?: ActionOptions) { return this._by(selector, options).selectOption(values, options) }
+  setInputFiles(selector: string, files: InputFiles, options?: ActionOptions) { return this._by(selector, options).setInputFiles(files, options) }
+  textContent(selector: string, options?: ReadOptions) { return this._by(selector, options).textContent(options) }
+  innerText(selector: string, options?: ReadOptions) { return this._by(selector, options).innerText(options) }
+  innerHTML(selector: string, options?: ReadOptions) { return this._by(selector, options).innerHTML(options) }
+  inputValue(selector: string, options?: ReadOptions) { return this._by(selector, options).inputValue(options) }
+  getAttribute(selector: string, name: string, options?: ReadOptions) { return this._by(selector, options).getAttribute(name, options) }
+  isVisible(selector: string, options?: ReadOptions) { return this._by(selector, options).isVisible(options) }
+  isHidden(selector: string, options?: ReadOptions) { return this._by(selector, options).isHidden(options) }
+  isEnabled(selector: string, options?: ReadOptions) { return this._by(selector, options).isEnabled(options) }
+  isDisabled(selector: string, options?: ReadOptions) { return this._by(selector, options).isDisabled(options) }
+  isEditable(selector: string, options?: ReadOptions) { return this._by(selector, options).isEditable(options) }
+  isChecked(selector: string, options?: ReadOptions) { return this._by(selector, options).isChecked(options) }
+  dispatchEvent(selector: string, type: string, init?: Record<string, unknown>, options?: ReadOptions) { return this._by(selector, options).dispatchEvent(type, init, options) }
+  dragAndDrop(source: string, target: string, options?: DragOptions) { return this._by(source, options).dragTo(this._by(target, options), options) }
   async addScriptTag({ url, path, content, type }: { url?: string; path?: string; content?: string; type?: string } = {}): Promise<ElementHandle> {
     if (path) content = `${await (await import('node:fs/promises')).readFile(path, 'utf8')}\n//# sourceURL=${path}`
     return this.evaluateHandle(async ({ url, content, type }) => {
@@ -361,7 +399,6 @@ export class Frame extends LocatorOwner {
   }
 }
 
-const quote = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
 export function unwrap(value: any) {
   if (value.e) {
     const { name, message, stack } = value.e

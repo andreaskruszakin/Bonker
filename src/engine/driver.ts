@@ -10,6 +10,11 @@ export type Remote = { type: string; subtype?: string; value?: any; objectId?: s
 export type RemoteArg = { value?: any; objectId?: string }
 export type MouseButton = 'left' | 'right' | 'middle'
 
+/** A login for pages and servers that ask for one, on every origin or on one. `send` is for requests made from the test. */
+export type Login = { username: string; password: string; origin?: string; send?: 'unauthorized' | 'always' }
+/** Who a server said it was. Times are in seconds. */
+export type Certificate = { issuer?: string; protocol?: string; subjectName?: string; validFrom?: number; validTo?: number }
+
 /** Everything about a page that a context option or `emulateMedia` can change. */
 export type Emulation = {
   viewport: Size | null
@@ -24,7 +29,7 @@ export type Emulation = {
   bypassCSP?: boolean
   offline?: boolean
   headers?: Record<string, string>
-  credentials?: { username: string; password: string }
+  credentials?: Login[]
   ignoreHTTPSErrors?: boolean
   media?: 'screen' | 'print' | null
   colorScheme?: 'light' | 'dark' | 'no-preference' | null
@@ -40,13 +45,30 @@ export type RequestInfo = {
   id: string; frameId?: string; documentId?: string; url: string; method: string; headers: Record<string, string>
   postData?: Buffer; resourceType: string; redirectedFrom?: string; time: number
 }
-export type ResponseInfo = { id: string; url: string; status: number; statusText: string; headers: Record<string, string>; fromCache?: boolean; fromServiceWorker?: boolean; remoteAddress?: { ipAddress: string; port: number }; timing?: any }
+export type ResponseInfo = { id: string; url: string; status: number; statusText: string; headers: Record<string, string>; fromCache?: boolean; fromServiceWorker?: boolean; remoteAddress?: { ipAddress: string; port: number }; timing?: ResponseTiming; protocol?: string; certificate?: Certificate; /** The headers as they went over the wire follow in `rawHeaders`. */ raw?: boolean }
+/** Milliseconds after the request began, or -1 for a step that did not happen. */
+export type ResponseTiming = { domainLookupStart: number; domainLookupEnd: number; connectStart: number; secureConnectionStart: number; connectEnd: number; requestStart: number; responseStart: number }
+/** What an engine only knows about an answer once all of it has arrived. */
+export type ResponseEnd = Pick<ResponseInfo, 'remoteAddress' | 'protocol' | 'certificate'> & { bodySize?: number; headersSize?: number }
 export type Paused = {
   /** Protocol id for answering, which differs from the network id on Chromium. */
   id: string; requestId?: string; frameId?: string; url: string; method: string; headers: Record<string, string>; postData?: Buffer; resourceType: string
+  /** The engine's own note of who asked, for sending the answer back there. */
+  from?: unknown
 }
 export type FulfillInfo = { status: number; headers: Header[]; body: Buffer; /** What the body is when no header says so. */ fallbackType: string }
 export type ContinueInfo = { url?: string; method?: string; headers?: Record<string, string>; postData?: Buffer }
+
+/** A script that runs beside the page. */
+export interface WorkerDriver {
+  readonly url: string
+  /** Settles when its script has run once. */
+  readonly ready: Promise<void>
+  evaluate(expression: string): Promise<Remote>
+  call(objectId: string, declaration: string, args: RemoteArg[], byValue: boolean): Promise<Remote>
+  release(objectId: string): void
+}
+export type ConsoleInfo = { type: string; text: string; args: Remote[]; contextId?: any; location: { url: string; lineNumber: number; columnNumber: number }; worker?: WorkerDriver }
 
 /** What an engine tells the page above it. Implemented once, by `Page`. */
 export interface PageHost {
@@ -61,16 +83,20 @@ export interface PageHost {
   contextDestroyed(contextId: any, key: object): void
   /** All contexts of one session, or only those of one frame in it. */
   contextsCleared(key: object, frameId?: string): void
-  consoleMessage(message: { type: string; text: string; args: Remote[]; contextId?: any; location: { url: string; lineNumber: number; columnNumber: number } }): void
+  consoleMessage(message: ConsoleInfo): void
   pageError(error: { name: string; message: string; stack: string }): void
   dialogOpened(dialog: { type: string; message: string; defaultValue: string; answer: (accept: boolean, text?: string) => Promise<void> }): void
   bindingCalled(name: string, payload: string, contextId: any): void
   fileChooserOpened(frameId: string, element: { objectId?: string; backendNodeId?: number }, multiple: boolean): void
   requestSent(info: RequestInfo): void
   responseReceived(info: ResponseInfo): void
-  requestFinished(id: string): void
+  /** Headers with the cookies and the spelling the page is not shown. One call per hop, in order. */
+  rawHeaders(id: string, side: 'request' | 'response', headers: Header[]): void
+  requestFinished(id: string, end?: ResponseEnd): void
   requestFailed(id: string, error: string): void
   requestPaused(paused: Paused): void
+  workerStarted(worker: WorkerDriver): void
+  workerEnded(worker: WorkerDriver): void
   socketOpened(id: string, url: string): void
   socketFrame(id: string, direction: 'sent' | 'received', payload: string | Buffer): void
   socketClosed(id: string): void
@@ -79,11 +105,21 @@ export interface PageHost {
   closed(): void
 }
 
+export type RawSession = { send(method: string, params?: any): Promise<any>; onevent: (method: string, params: any) => void; onclose: () => void; detach(): Promise<void> }
+
+/** `patterns` cover at least every address a route matches: text with `*` for anything. `alone` says no other page
+ *  can have left a file in memory that this page's routes would have wanted to see. */
+export type RouteRules = { patterns: string[]; alone: boolean }
 export interface PageDriver {
   host: PageHost
   /** Settles when the page can be driven. */
   ready: Promise<void>
   openerId?: string
+  /** We opened it. Not known by every engine. */
+  ours?: boolean
+  /** It belongs to a person whose browser we joined, and nothing has acted on it. `use` ends that. */
+  readonly untouched?: boolean
+  use?(): Promise<void>
   evaluate(contextId: any, expression: string): Promise<Remote>
   call(objectId: string, declaration: string, args: RemoteArg[], byValue: boolean): Promise<Remote>
   release(objectId: string): void
@@ -99,7 +135,9 @@ export interface PageDriver {
   screenshot(options: ShotOptions): Promise<Buffer>
   startScreencast(size: Size, quality: number): Promise<void>
   stopScreencast(): Promise<void>
-  setRouting(on: boolean): Promise<void>
+  /** With `rules`, an engine that has `sorts` stops only the requests that can match, and keeps its cache. */
+  setRouting(on: boolean, rules?: RouteRules): Promise<void>
+  readonly sorts?: boolean
   fulfill(paused: Paused, answer: FulfillInfo): Promise<void>
   proceed(paused: Paused, changes: ContinueInfo): Promise<void>
   abort(paused: Paused, reason: string): Promise<void>
@@ -114,15 +152,19 @@ export interface PageDriver {
   pdf(options: Record<string, any>): Promise<Buffer>
   bringToFront(): Promise<void>
   /** A raw protocol session, for code that speaks the Chrome protocol itself. */
-  session(): Promise<{ send(method: string, params?: any): Promise<any>; on(name: string, handler: (params: any) => void): () => void; detach(): Promise<void> }>
+  session(): Promise<RawSession>
   close(runBeforeUnload: boolean): Promise<void>
 }
 
 export interface ContextHost {
   pageCreated(driver: PageDriver): PageHost
+  serviceWorkerStarted(worker: WorkerDriver): void
+  serviceWorkerEnded(worker: WorkerDriver): void
+  serviceWorkerSaid(message: ConsoleInfo): void
   downloadStarted(info: { pageDriver?: PageDriver; id: string; url: string; name?: string }): void
   downloadNamed(id: string, name: string): void
-  downloadFinished(id: string, error?: string): void
+  /** `path` is where the file went, when that isn't the folder we asked for. */
+  downloadFinished(id: string, error?: string, path?: string): void
 }
 
 export interface ContextDriver {
@@ -136,15 +178,22 @@ export interface ContextDriver {
   grantPermissions(origin: string | undefined, permissions: string[]): Promise<void>
   clearPermissions(): Promise<void>
   setGeolocation(position: { latitude: number; longitude: number; accuracy?: number } | undefined): Promise<void>
+  cancelDownload?(id: string): Promise<void>
+  /** Takes in the tabs that are already open, and those the person opens from now on. */
+  join?(): Promise<void>
   close(): Promise<void>
 }
 
-export type ContextDriverOptions = { emulation: Emulation; downloadsPath: string; acceptDownloads: boolean; proxy?: LaunchOptions['proxy'] }
+export type ContextDriverOptions = { emulation: Emulation; downloadsPath: string; acceptDownloads: boolean; proxy?: LaunchOptions['proxy']; /** Who to say we are when the proxy asks. */ login?: { username?: string; password?: string } }
 
 export interface BrowserDriver {
   version: string
   onclose: () => void
   newContext(options: ContextDriverOptions): Promise<ContextDriver>
+  /** The context the browser came with: that of a profile folder, or of the person whose browser we joined. */
+  ownContext?(options: ContextDriverOptions): Promise<ContextDriver>
+  /** A raw protocol session with the browser itself. */
+  session?(): Promise<RawSession>
   close(): Promise<void>
   kill(): void
 }

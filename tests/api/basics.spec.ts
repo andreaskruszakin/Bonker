@@ -50,6 +50,7 @@ test('a script in the page sees the page\'s own names, even one-letter ones', as
   expect(await (await page.locator('p').elementHandle())!.evaluate(names)).toBe('1,2,3,4,5,6,7,8')
   expect(await (await page.evaluateHandle(names)).jsonValue()).toBe('1,2,3,4,5,6,7,8')
   expect(await (await page.waitForFunction(names)).jsonValue()).toBe('1,2,3,4,5,6,7,8')
+  for (const holder of [page, page.locator('p')]) expect(await holder.evaluate(() => self === window)).toBe(true)
 })
 declare const a: number, c: number, f: number, h: number, p: number, s: number, t: number, node: number
 test('a press counts when the page draws over the spot as it goes down', async ({ page }) => {
@@ -131,3 +132,22 @@ for (const [how, next] of [['in slices, the way React does', `const { port1, por
     expect(await page.locator('main').evaluate((main) => main.querySelector('h2')?.textContent)).toBe('Last')
   })
 }
+test('moving on from a page that still loads is not an error in it', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route('http://busy.test/**', async (route) => {
+    if (route.request().url().endsWith('.js')) return
+    await route.fulfill({ contentType: 'text/html', body: `<h1>${new URL(route.request().url()).pathname}</h1><script>import('/never.js'); fetch('/never-either.js')</script>` })
+  })
+  for (const path of ['/a', '/b', '/c']) { await page.goto(`http://busy.test${path}`, { waitUntil: 'domcontentloaded' }); await expect(page.locator('h1')).toHaveText(path) }
+  expect(errors).toEqual([])
+})
+test('a promise in a worker is answered as soon as it settles', async ({ page }) => {
+  await page.setContent('<p>hi</p>')
+  const [worker] = await Promise.all([page.waitForEvent('worker'), page.evaluate(() => { (window as any).worker = new Worker(URL.createObjectURL(new Blob(['self.ready = true']))) })])
+  await worker.evaluate(() => 1)
+  const from = performance.now()
+  expect(await worker.evaluate(async () => { await null; return 2 })).toBe(2)
+  // Firefox by itself takes five seconds to notice.
+  expect(performance.now() - from).toBeLessThan(3000)
+})

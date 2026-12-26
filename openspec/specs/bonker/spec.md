@@ -18,8 +18,111 @@ for an agent typing commands and for a suite of test files.
 
 #### Scenario: Something Bonker does not have
 
-- **WHEN** a test calls a method Bonker does not support, such as `routeFromHAR`
+- **WHEN** a test calls a method Bonker does not support, such as `page.pickLocator`
 - **THEN** that test fails with a message that names the method
+
+#### Scenario: An option Bonker does not have
+
+- **WHEN** a test passes an option Bonker does not support, such as `clientCertificates`
+- **THEN** the call throws one sentence that names the option
+
+#### Scenario: A setting in the config that nothing reads
+
+- **WHEN** the config sets something Bonker does not support, such as `preserveOutput`
+- **THEN** the run prints one line that names it, and the tests still run
+
+#### Scenario: A method that goes missing
+
+- **WHEN** a change removes a method or an option that `docs/PLAYWRIGHT.md` says Bonker has
+- **THEN** a test in Bonker's own suite fails
+
+### Requirement: Traffic can be recorded and played back
+
+`recordHar` SHALL write the requests of a context to a `.har` or `.zip` file, and `routeFromHAR` SHALL answer a page or a context from one.
+
+#### Scenario: A page without its server
+
+- **WHEN** a test routes a page from a HAR file and the server is gone
+- **THEN** the page gets the recorded answers, and a request that is not in the file fails, or goes to the network with `notFound: 'fallback'`
+
+#### Scenario: Recording again
+
+- **WHEN** a test calls `routeFromHAR` with `update: true`
+- **THEN** requests go to the server and the file holds the new answers once the context closes
+
+### Requirement: WebSockets can be routed
+
+`routeWebSocket` SHALL answer a page's WebSocket in place of the server, or sit between the two.
+
+#### Scenario: A mock
+
+- **WHEN** a route answers `ping` with `pong` and never connects to the server
+- **THEN** the page's socket opens and gets `pong`
+
+#### Scenario: A proxy that changes messages
+
+- **WHEN** a route connects to the real server and handles messages from it
+- **THEN** the page gets what the handler sends, and messages without a handler pass as they are
+
+### Requirement: A route sees every request it matches, with the cache on
+
+Bonker SHALL keep the browser's cache on in Chromium while a route exists, and a handler SHALL still see every request it matches.
+
+#### Scenario: Files that no route matches
+
+- **WHEN** a test routes `**/api/**` and loads the same page twice
+- **THEN** the page's scripts come from the cache on the second load
+
+#### Scenario: A file the page already has in memory
+
+- **WHEN** a script matches a route and the page asks for it again on the next load
+- **THEN** the handler runs again
+
+### Requirement: An open browser can be joined
+
+`chromium.connectOverCDP` and `bonker open --attach` SHALL work in a Chromium somebody else started, and SHALL never close it or a tab they did not open.
+
+#### Scenario: Closing what was joined
+
+- **WHEN** a test joins a browser with two tabs open and calls `browser.close()`
+- **THEN** the browser and both tabs stay open
+
+#### Scenario: An agent in a browser with a login
+
+- **WHEN** an agent runs `bonker open <url> --attach http://127.0.0.1:9222` and then `bonker close`
+- **THEN** it works in a new tab with that browser's cookies, and only that tab closes
+
+#### Scenario: A frame from another site
+
+- **WHEN** the joined browser keeps that frame in a process of its own
+- **THEN** a test finds, fills and clicks controls in it as in any other frame
+
+### Requirement: Elements can be found by where they are
+
+Selectors SHALL take `:near()`, `:right-of()`, `:left-of()`, `:above()` and `:below()`, engines added with `selectors.register`, and the attribute set with `selectors.setTestIdAttribute`.
+
+#### Scenario: The field beside a label
+
+- **WHEN** a test looks for `input:right-of(:text("Password"))`
+- **THEN** it gets the inputs to the right of that text, nearest first
+
+### Requirement: Workers are part of the page
+
+A page's web workers and, in Chromium, a context's service workers SHALL be reachable, and routes SHALL see the requests a web worker makes.
+
+#### Scenario: A worker that calls an API
+
+- **WHEN** a web worker fetches a URL that a route matches
+- **THEN** the worker gets the route's answer
+
+### Requirement: Saved state opens in either tool
+
+`storageState` SHALL save cookies, local storage and, when asked, IndexedDB and private files for every site the context visited, in Playwright's format.
+
+#### Scenario: A login kept in a database
+
+- **WHEN** a test signs in, saves with `indexedDB: true` and a new context starts from that file
+- **THEN** the new context is signed in
 
 ### Requirement: Three engines behind the same names
 
@@ -109,7 +212,7 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 ### Requirement: A look at the page sees the last action's result
 
-After a click, a key, a wheel or a resize, Bonker SHALL wait for a drawn frame before it answers the next question about the page.
+After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting, or after 20 ms when no frame comes. An assertion SHALL look at once and keep looking.
 
 #### Scenario: Reading right after a click
 

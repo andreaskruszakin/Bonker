@@ -1,10 +1,11 @@
 // Firefox over Juggler, the protocol inside Playwright's Firefox builds.
 import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
 import { preview } from './chromium.ts'
+import { Line } from './webkit.ts'
 import type { LaunchOptions } from './launch.ts'
 import type {
-  BrowserDriver, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, Header, KeyStroke, MouseButton,
-  PageDriver, PageHost, Paused, Remote, RemoteArg, ShotOptions, Size,
+  BrowserDriver, ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, Header, KeyStroke, MouseButton,
+  PageDriver, PageHost, Paused, Remote, RemoteArg, ResponseTiming, ShotOptions, Size, WorkerDriver,
 } from './driver.ts'
 
 export class FirefoxBrowser implements BrowserDriver {
@@ -97,7 +98,7 @@ class FirefoxContext implements ContextDriver {
 
   /** Settings live on the context, so a popup has them before its first document. */
   async setUp() {
-    const { emulation, proxy, acceptDownloads, downloadsPath } = this.options
+    const { emulation, proxy, login, acceptDownloads, downloadsPath } = this.options
     const { viewport, screen, deviceScaleFactor, isMobile, hasTouch, userAgent, bypassCSP, ignoreHTTPSErrors, javaScriptEnabled, locale, timezoneId, headers, credentials, offline } = emulation
     const { colorScheme, reducedMotion, forcedColors, contrast } = emulation
     const jobs = [this.send('setDownloadOptions', { downloadOptions: { behavior: acceptDownloads ? 'saveToDisk' : 'cancel', downloadsDir: downloadsPath } })]
@@ -112,12 +113,12 @@ class FirefoxContext implements ContextDriver {
     if (headers) { this.headers = headers; jobs.push(this.send('setExtraHTTPHeaders', { headers: headerList(headers) })) }
     if (credentials) jobs.push(this.setCredentials(credentials))
     if (offline) jobs.push(this.setOffline(true))
-    if (proxy) jobs.push(this.send('setContextProxy', proxyOptions(proxy)))
+    if (proxy) jobs.push(this.send('setContextProxy', proxyOptions({ ...proxy, ...login })))
     if (colorScheme !== null) jobs.push(this.send('setColorScheme', { colorScheme: colorScheme ?? 'light' }))
     jobs.push(this.send('setReducedMotion', { reducedMotion: reducedMotion ?? 'no-preference' }), this.send('setForcedColors', { forcedColors: forcedColors ?? 'none' }), this.send('setContrast', { contrast: contrast ?? 'no-preference' }))
     await Promise.all(jobs)
   }
-  setCredentials(credentials: Emulation['credentials']) { return this.send('setHTTPCredentials', { credentials: credentials ? [credentials] : null }) }
+  setCredentials(credentials: Emulation['credentials']) { return this.send('setHTTPCredentials', { credentials: credentials?.length ? credentials.map(({ username, password, origin }) => ({ username, password, origin })) : null }) }
   setOffline(offline: boolean) { return this.send('setOnlineOverride', { override: offline ? 'offline' : 'online' }) }
 
   /** With JavaScript off, promises never settle in the page's own world, so ours runs beside it. */
@@ -161,15 +162,66 @@ class FirefoxContext implements ContextDriver {
   }
   async clearPermissions() { await this.send('resetPermissions') }
   async setGeolocation(position?: { latitude: number; longitude: number; accuracy?: number }) { await this.send('setGeolocationOverride', { geolocation: position ? { accuracy: 0, ...position } : null }) }
+  async cancelDownload(uuid: string) { await this.browser.pipe.send('Browser.cancelDownload', { uuid }) }
   async close() {
     this.browser.forget(this.id)
     await this.send('removeBrowserContext').catch(() => {})
   }
 }
 
-/** One document's JavaScript world. Juggler counts its ids again in every process, so `serial` tells them apart. */
+/** One document's or worker's JavaScript world. Juggler counts its ids again in every process, so `serial` tells them apart. */
 type Realm = { id: string; serial: number; frameId: string }
 let realms = 0
+
+const params = {
+  evaluate: (expression: string) => ({ expression, returnByValue: false }),
+  // Juggler calls plain functions, so the object that is `this` goes in as the first argument. Its name must not hide one of the page's.
+  call: (objectId: string, declaration: string, args: RemoteArg[], returnByValue: boolean) => ({
+    functionDeclaration: `(__bonkerThis, ...__bonkerRest) => (${declaration}).apply(__bonkerThis, __bonkerRest)`, returnByValue,
+    args: [{ objectId: idOf(objectId) }, ...args.map((arg) => (arg.objectId ? { objectId: idOf(arg.objectId) } : { value: arg.value }))],
+  }),
+}
+/** Object ids carry their world's serial in front. */
+const idOf = (objectId: string) => objectId.slice(objectId.indexOf('|') + 1)
+
+async function answerOf(realm: Realm, sent: Promise<any>): Promise<Remote> {
+  const { result, exceptionDetails } = await sent.catch((error: Error) => {
+    if (error.message.includes('not serializable')) throw new Error('Object is not serializable')
+    if (error.message.includes(gone)) throw error
+    // What is left are the ways to say that the document went away while it was working.
+    throw new Error(destroyed)
+  })
+  if (exceptionDetails) throw asThrown(exceptionDetails)
+  return toRemote(realm, result)
+}
+const said = (realm: Realm | undefined, { args, type, location }: Json): ConsoleInfo => {
+  const remotes = realm ? args.map((arg: Json) => toRemote(realm, arg)) : []
+  return { type: type === 'warn' ? 'warning' : type, args: remotes, text: remotes.map(preview).join(' '), location: { url: location.url ?? '', lineNumber: location.lineNumber, columnNumber: location.columnNumber } }
+}
+
+class FirefoxWorker implements WorkerDriver {
+  readonly ready: Promise<void>
+  private readonly world: Promise<Realm>
+  constructor(readonly client: Line, readonly url: string, readonly frameId: string, heard: (message: ConsoleInfo) => void) {
+    let realm: Realm | undefined
+    this.world = new Promise((resolve) => {
+      client.on('Runtime.executionContextCreated', ({ executionContextId }) => resolve(realm = { id: executionContextId, serial: ++realms, frameId }))
+    })
+    this.ready = this.world.then(() => {})
+    client.on('Runtime.console', (event) => heard({ ...said(realm, event), worker: this }))
+  }
+  private async run(method: string, params: Json) {
+    const realm = await this.world
+    return answerOf(realm, this.client.send(method, { ...params, executionContextId: realm.id }))
+  }
+  evaluate(expression: string) { return this.run('Runtime.evaluate', params.evaluate(expression)) }
+  /** A promise that a debugger call settles in a worker is only noticed once the worker wakes up by itself,
+   *  five seconds later. A timer wakes it at once. */
+  call(objectId: string, declaration: string, args: RemoteArg[], byValue: boolean) {
+    return this.run('Runtime.callFunction', params.call(objectId, `function(...given) { setTimeout(() => {}); return (${declaration}).apply(this, given) }`, args, byValue))
+  }
+  release(objectId: string) { void this.world.then((realm) => this.client.post('Runtime.disposeObject', { executionContextId: realm.id, objectId: idOf(objectId) })) }
+}
 
 class FirefoxPage implements PageDriver {
   host!: PageHost
@@ -189,6 +241,7 @@ class FirefoxPage implements PageDriver {
   private readonly bySerial = new Map<string, Realm>()
   private readonly urls = new Map<string, string>()
   private readonly icons = new Set<string>()
+  private readonly crew = new Map<string, FirefoxWorker>()
   private scripts: string[] = []
   private clockOffset?: number
 
@@ -225,6 +278,8 @@ class FirefoxPage implements PageDriver {
       const at = left.indexOf(navigationId)
       this.leaving.set(frameId, left.slice(at + 1))
       this.errorPages.get(frameId)?.()
+      // Firefox says so late, or not at all, when the page that made a worker is gone.
+      for (const [id, worker] of this.crew) if (worker.frameId === frameId) this.workerGone(id)
       for (const older of left.slice(0, Math.max(0, at))) this.host.navigationFailed(frameId, older, 'Navigation is interrupted by another navigation')
     })
     on('Page.navigationAborted', ({ frameId, navigationId, errorText }) => {
@@ -255,11 +310,18 @@ class FirefoxPage implements PageDriver {
     }
     on('Runtime.executionContextDestroyed', ({ executionContextId }) => drop(this.realms.get(executionContextId)))
     on('Runtime.executionContextsCleared', () => { for (const realm of [...this.realms.values()]) drop(realm) })
-    on('Runtime.console', ({ executionContextId, args, type, location }) => {
-      const realm = this.realms.get(executionContextId)
-      const remotes = realm ? args.map((arg: Json) => toRemote(realm, arg)) : []
-      this.host.consoleMessage({ type: type === 'warn' ? 'warning' : type, args: remotes, text: remotes.map(preview).join(' '), contextId: realm, location: { url: location.url ?? '', lineNumber: location.lineNumber, columnNumber: location.columnNumber } })
+    on('Runtime.console', (event) => {
+      const realm = this.realms.get(event.executionContextId)
+      this.host.consoleMessage({ ...said(realm, event), contextId: realm })
     })
+    on('Page.workerCreated', ({ workerId, frameId, url }) => {
+      const line = new Line(workerId, (message) => this.send('Page.sendMessageToWorker', { frameId, workerId, message }))
+      const worker = new FirefoxWorker(line, url, frameId, (message) => this.host.consoleMessage(message))
+      this.crew.set(workerId, worker)
+      this.host.workerStarted(worker)
+    })
+    on('Page.workerDestroyed', ({ workerId }) => this.workerGone(workerId))
+    on('Page.dispatchMessageFromWorker', ({ workerId, message }) => this.crew.get(workerId)?.client.receive(message))
     on('Page.uncaughtError', ({ message, stack }) => {
       const match = /^(?:uncaught exception: )?([A-Za-z]\w*(?:Error|Exception)?): ([\s\S]*)$/.exec(message)
       this.host.pageError({ name: match?.[1] ?? 'Error', message: match?.[2] ?? message.replace(/^uncaught exception: /, ''), stack: `${message}\n${stackLines(stack)}` })
@@ -286,11 +348,16 @@ class FirefoxPage implements PageDriver {
     on('Page.webSocketFrameReceived', (event) => this.host.socketFrame(socket(event), 'received', payload(event)))
     on('Page.webSocketClosed', (event) => this.host.socketClosed(socket(event)))
     on('Network.requestWillBeSent', (event) => this.requestSent(event))
-    on('Network.responseReceived', ({ requestId, status, statusText, headers, fromCache, fromServiceWorker, remoteIPAddress, remotePort, timing }) => this.host.responseReceived({
-      id: requestId, url: this.urls.get(requestId) ?? '', status, statusText, headers: flat(headers), fromCache, fromServiceWorker, timing: sinceStart(timing),
-      remoteAddress: remoteIPAddress ? { ipAddress: remoteIPAddress, port: remotePort } : undefined,
-    }))
-    on('Network.requestFinished', ({ requestId }) => { if (this.icons.delete(requestId)) return; this.urls.delete(requestId); this.host.requestFinished(requestId) })
+    on('Network.responseReceived', ({ requestId, status, statusText, headers, fromCache, fromServiceWorker, remoteIPAddress, remotePort, timing, securityDetails }) => {
+      const url = this.urls.get(requestId)
+      if (url === undefined) return
+      this.host.responseReceived({
+        id: requestId, url, status, statusText, headers: flat(headers), fromCache, fromServiceWorker, timing: sinceStart(timing), raw: true, certificate: securityDetails ?? undefined,
+        remoteAddress: remoteIPAddress ? { ipAddress: remoteIPAddress, port: remotePort } : undefined,
+      })
+      this.host.rawHeaders(requestId, 'response', headers.flatMap(({ name, value }: Header) => (name.toLowerCase() === 'set-cookie' ? value.split('\n') : [value]).map((one) => ({ name, value: one }))))
+    })
+    on('Network.requestFinished', ({ requestId, encodedBodySize, protocolVersion }) => { if (this.icons.delete(requestId)) return; this.urls.delete(requestId); this.host.requestFinished(requestId, { bodySize: encodedBodySize, protocol: protocolVersion }) })
     on('Network.requestFailed', ({ requestId, errorCode }) => { if (this.icons.delete(requestId)) return; this.urls.delete(requestId); this.host.requestFailed(requestId, errorCode) })
   }
   private requestSent({ requestId, frameId, redirectedFrom, url, method, headers, postData, navigationId, cause, internalCause, isIntercepted }: Json) {
@@ -304,6 +371,7 @@ class FirefoxPage implements PageDriver {
     }
     this.urls.set(requestId, url)
     this.host.requestSent({ id: requestId, documentId: navigationId, redirectedFrom, time: Date.now(), ...info })
+    this.host.rawHeaders(requestId, 'request', headers)
     if (navigationId) this.asked.set(frameId, navigationId)
     if (isIntercepted) this.host.requestPaused({ id: requestId, requestId, ...info })
   }
@@ -316,7 +384,15 @@ class FirefoxPage implements PageDriver {
     this.leaving.set(frameId, left.filter((other) => other !== id))
     this.host.navigationFailed(frameId, id, 'Download is starting')
   }
+  private workerGone(id: string) {
+    const worker = this.crew.get(id)
+    if (!worker) return
+    this.crew.delete(id)
+    worker.client.end()
+    this.host.workerEnded(worker)
+  }
   destroyed() {
+    for (const id of [...this.crew.keys()]) this.workerGone(id)
     for (const report of [...this.errorPages.values()]) report()
     // A window that closed before it was a page is never announced as one.
     if (!this.openerId) this.settle.reject(new Error(gone))
@@ -324,31 +400,20 @@ class FirefoxPage implements PageDriver {
   }
 
   private realmOf(objectId: string) {
-    const [serial, id] = objectId.split('|') as [string, string]
-    const realm = this.bySerial.get(serial)
+    const realm = this.bySerial.get(objectId.split('|')[0]!)
     if (!realm) throw new Error(destroyed)
-    return { realm, id }
+    return { realm, id: idOf(objectId) }
   }
-  private async run(realm: Realm, method: string, params: Json): Promise<Remote> {
-    const { result, exceptionDetails } = await this.send(method, { ...params, executionContextId: realm.id }).catch((error: Error) => {
-      if (error.message.includes('not serializable')) throw new Error('Object is not serializable')
-      if (error.message.includes(gone)) throw error
-      // What is left are the ways to say that the document went away while it was working.
-      throw new Error(destroyed)
-    })
-    if (exceptionDetails) throw asThrown(exceptionDetails)
-    return toRemote(realm, result)
-  }
-  async evaluate(realm: Realm, expression: string) { return this.run(realm, 'Runtime.evaluate', { expression, returnByValue: false }) }
-  async call(objectId: string, declaration: string, args: RemoteArg[], returnByValue: boolean) {
-    const { realm, id } = this.realmOf(objectId)
-    // Juggler calls plain functions, so the object that is `this` goes in as the first argument.
-    const functionDeclaration = `(self, ...rest) => (${declaration}).apply(self, rest)`
-    return this.run(realm, 'Runtime.callFunction', { functionDeclaration, returnByValue, args: [{ objectId: id }, ...args.map((arg) => (arg.objectId ? { objectId: this.realmOf(arg.objectId).id } : { value: arg.value }))] })
+  async evaluate(realm: Realm, expression: string) { return answerOf(realm, this.send('Runtime.evaluate', { ...params.evaluate(expression), executionContextId: realm.id })) }
+  async call(...given: Parameters<PageDriver['call']>) {
+    // An argument may belong to a document that is gone by now, which is the same news.
+    for (const { objectId } of given[2]) if (objectId) this.realmOf(objectId)
+    const { realm } = this.realmOf(given[0])
+    return answerOf(realm, this.send('Runtime.callFunction', { ...params.call(...given), executionContextId: realm.id }))
   }
   release(objectId: string) {
     const realm = this.bySerial.get(objectId.split('|')[0]!)
-    if (realm) this.post('Runtime.disposeObject', { executionContextId: realm.id, objectId: objectId.split('|')[1] })
+    if (realm) this.post('Runtime.disposeObject', { executionContextId: realm.id, objectId: idOf(objectId) })
   }
 
   async navigate(frameId: string, url: string, referer?: string) {
@@ -462,10 +527,8 @@ const flat = (headers: Header[]) => {
 /** Juggler counts in microseconds, and zero is a step that did not happen. */
 function sinceStart(timing: Json) {
   const at = (time: number) => (time ? (time - timing.startTime) / 1000 : -1)
-  return {
-    dnsStart: at(timing.domainLookupStart), dnsEnd: at(timing.domainLookupEnd), connectStart: at(timing.connectStart), sslStart: at(timing.secureConnectionStart), connectEnd: at(timing.connectEnd),
-    sendStart: at(timing.requestStart), receiveHeadersEnd: at(timing.responseStart),
-  }
+  const { startTime: _, ...steps } = timing
+  return Object.fromEntries(Object.entries(steps).map(([name, time]) => [name, at(time as number)])) as ResponseTiming
 }
 const resourceTypes: Record<string, string> = {
   TYPE_DOCUMENT: 'document', TYPE_SUBDOCUMENT: 'document', TYPE_REFRESH: 'document', TYPE_SCRIPT: 'script', TYPE_STYLESHEET: 'stylesheet', TYPE_IMAGE: 'image', TYPE_IMAGESET: 'image', TYPE_FONT: 'font', TYPE_MEDIA: 'media',
