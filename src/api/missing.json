@@ -922,39 +922,7 @@
    "stopHar"
   ],
   "properties": [],
-  "options": {
-   "group": {
-    "1": [
-     "location"
-    ]
-   },
-   "start": {
-    "0": [
-     "live",
-     "name",
-     "screenshots",
-     "snapshots",
-     "sources",
-     "title"
-    ]
-   },
-   "startChunk": {
-    "0": [
-     "name",
-     "title"
-    ]
-   },
-   "stop": {
-    "0": [
-     "path"
-    ]
-   },
-   "stopChunk": {
-    "0": [
-     "path"
-    ]
-   }
-  }
+  "options": {}
  },
  "Screencast": {
   "whole": true,
@@ -1252,7 +1220,6 @@
   "properties": [
    "build",
    "captureGitInfo",
-   "failOnFlakyTests",
    "preserveOutput",
    "reportSlowTests",
    "respectGitIgnore",
@@ -1266,13 +1233,6 @@
   "members": [],
   "properties": [
    "respectGitIgnore"
-  ],
-  "options": {}
- },
- "TestConfigWebServer": {
-  "members": [],
-  "properties": [
-   "wait"
   ],
   "options": {}
  },

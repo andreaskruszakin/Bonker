@@ -98,7 +98,9 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
       context ??= await browser.newContext()
       if (canSpare(_options)) {
         spare.key = key
-        spare.ready = browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() }))
+        const prepare = () => browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() }))
+        // The next test's page is no part of this one's trace.
+        spare.ready = info._trace ? info._trace.quietly(prepare) : prepare()
         spare.ready.catch(() => {})
       }
     }
@@ -175,10 +177,13 @@ export class FixtureSet {
     let finish!: () => void
     const finished = new Promise<void>((resolve) => { finish = resolve })
     let used = false
-    const done = (async () => (definition.value as Function)(given, async (value: unknown) => { if (used) throw new Error(`Cannot provide fixture value for the second time`); used = true; live.value = value; ready(); await finished }, info))()
+    // Options and Bonker's own fixtures are machinery, not something the test did.
+    const step = definition.option || definition.name.startsWith('_') ? undefined : info?._trace?.fixture(definition.name)
+    const start = async () => (definition.value as Function)(given, async (value: unknown) => { if (used) throw new Error(`Cannot provide fixture value for the second time`); used = true; live.value = value; ready(); await finished }, info)
+    const done: Promise<void> = step ? step.run(start) : start()
     done.then(() => { if (!used) failed(new Error(`use() was not called in fixture "${definition.name}"`)) }, (error) => failed(error))
-    await started
-    live.end = async () => { finish(); await done }
+    await started.then(() => step?.ready(), (error) => { step?.ready(error); throw error })
+    live.end = async () => { step?.leave(); finish(); await done.then(() => step?.ready(), (error) => { step?.ready(error); throw error }) }
     this.live.set(definition, live)
     return live.value
   }

@@ -134,7 +134,7 @@ export class Route {
   private claim() { if (this.answered) throw new Error('Route is already handled!'); this.answered = true }
   private async finish(work: Promise<void>) {
     // The page may leave before the answer arrives. That is not the test's mistake.
-    try { await work } catch (error) { if (!/closed|Invalid InterceptionId|Invalid state|not found|Missing|No request|resource/i.test((error as Error).message)) throw error } finally { this._handled?.('done') }
+    try { await work } catch (error) { if (!/already been processed|closed|Invalid InterceptionId|Invalid state|not found|Missing|No request|resource/i.test((error as Error).message)) throw error } finally { this._handled?.('done') }
   }
   async fulfill({ status, headers = {}, contentType, body, json, path, response }: FulfillOptions = {}) {
     this.claim()

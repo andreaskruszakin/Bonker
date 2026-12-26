@@ -2,6 +2,7 @@
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { runTests, type Options } from './runner/run.ts'
+import { readTrace } from './trace/modes.ts'
 import type { Call } from './agent/session.ts'
 
 const entry = new URL('./shim.js', import.meta.url).href
@@ -17,11 +18,21 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --timeout <ms>                limit per test
   -x, --max-failures <n>        stop early (-x stops at the first)
   --last-failed                 only the tests that failed last time
+  --only-changed [ref]          only test files you changed, or that import a file you changed, since a
+                                commit or since the last one
+  --test-list <file>            only the tests this file names, one to a line as --list prints them
+                                (--test-list-invert leaves them out)
   --warm                        leave the config's web servers up for the next run (bonker servers)
   --hold                        leave the first failed test open, for bonker look, click and the rest
   --patient                     wait the full time for an element, also on a page where nothing happens
-  --reporter <name>             list, line, dot, json, junit, github
+  --reporter <name>             list, line, dot, json, junit, github, html
+  --trace <mode>                record a trace: on, off, retain-on-failure, on-first-retry,
+                                on-all-retries, retain-on-first-failure
   -u, --update-snapshots        save new pictures
+  --ignore-snapshots            skip every comparison with a saved picture or text
+  --fail-on-flaky-tests         a test that passed on a retry fails the run
+  --global-timeout <ms>         limit for the whole run
+  --add-reporter <name>         one more reporter beside those in the config
   --list                        print the tests, run nothing
   --shard <n/total>             one part of the suite
   --browser <name>              chromium, webkit or firefox, without a config
@@ -48,6 +59,14 @@ function parseTest(args: string[]): Options {
       case '-x': options.maxFailures = 1; break
       case '--max-failures': options.maxFailures = Number(value()); break
       case '--last-failed': options.lastFailed = true; break
+      case '--last-failed-file': options.lastFailedFile = value(); break
+      case '--only-changed': options.onlyChanged = inline ?? (args[i + 1] && !args[i + 1]!.startsWith('-') ? args[++i]! : 'HEAD'); break
+      case '--test-list': options.testList = value(); break
+      case '--test-list-invert': options.testListInvert = value(); break
+      case '--fail-on-flaky-tests': options.failOnFlakyTests = true; break
+      case '--ignore-snapshots': options.ignoreSnapshots = true; break
+      case '--global-timeout': options.globalTimeout = Number(value()); break
+      case '--add-reporter': options.addReporter = value(); break
       case '--reporter': options.reporter = value(); break
       case '-u': case '--update-snapshots': options.updateSnapshots = inline ?? (/^(all|changed|missing|none)$/.test(args[i + 1] ?? '') ? args[++i]! : 'changed'); break
       case '--list': options.list = true; break
@@ -60,11 +79,12 @@ function parseTest(args: string[]): Options {
       case '--forbid-only': options.forbidOnly = true; break
       case '--pass-with-no-tests': options.passWithNoTests = true; break
       case '--no-deps': options.noDeps = true; break
+      case '--trace': options.trace = readTrace(value())?.mode ?? 'off'; break
       case '--tsconfig': options.tsconfig = value(); break
       case '--warm': options.warm = true; break
       case '--hold': options.hold = true; break
       case '--patient': process.env.BONKER_PATIENT = '1'; break
-      case '--trace': case '--ui-host': case '--ui-port': value(); break
+      case '--ui-host': case '--ui-port': value(); break
       case '--debug': case '--ui': throw new Error(`${arg} is not available in Bonker. A failed test leaves error-context.md with the page, console and requests in it.`)
       default:
         if (arg.startsWith('-')) throw new Error(`unknown option '${arg}'\n\n${testHelp}`)
@@ -117,6 +137,7 @@ Every action answers with what changed, console errors and failed requests.
   bonker sessions                   what is open
 
   bonker test [files...]            run a project's tests, Playwright files included. bonker test --help
+  bonker trace <trace.zip>          what a recorded test did and where it failed, as text
   bonker flaky <file:line>          why a test only sometimes passes: alone, on a slow machine, next to others
   bonker servers [stop]             test servers that bonker test --warm left up
   bonker mcp                        the same commands as MCP tools on stdio
@@ -196,6 +217,7 @@ async function main() {
   if (command === '--version' || command === '-v') { process.stdout.write(`${await version()}\n`); return 0 }
   if (command === 'mcp') { const { mcp } = await import('./agent/mcp.ts'); await mcp(await version()); return 0 }
   if (command === 'doctor') return doctor()
+  if (command === 'trace') { const { readableTrace } = await import('./trace/read.ts'); process.stdout.write(readableTrace(rest)); return 0 }
   if (command === '__keep') { const { keep } = await import('./runner/warm.ts'); await keep(rest[0]!, rest[1]!); return 0 }
   if (command === 'flaky') {
     const { flaky } = await import('./runner/flaky.ts')

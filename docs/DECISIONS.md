@@ -80,6 +80,16 @@ Six workers that take files in order often leave one of them alone with the slow
 Bonker remembers how long each test took and starts the long ones first. With one worker the order in
 the files holds, because a suite may count on it.
 
+## Traces for the viewer people have
+
+Bonker writes version 8 of Playwright's trace format, from Playwright 1.53. The viewer upgrades an
+older version and refuses a newer one, so 8 opens in every viewer since then, and there is no viewer
+of ours to learn. A trace costs nothing until one is asked for: the code loads with the first trace.
+Only then are the methods of `Page`, `Locator` and the rest wrapped, once per worker.
+
+The HTML report is a page of ours. Playwright's own needs Playwright installed to build it, and
+people run Bonker without it.
+
 ## No browser download of its own
 
 Bonker uses the Chromium, WebKit and Firefox builds that `npx playwright install` puts on the machine. They are

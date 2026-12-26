@@ -47,10 +47,11 @@ export class Pipe {
   private stderr = ''
 
   constructor(command: string, args: string[], env: NodeJS.ProcessEnv) {
+    // First, or a signal that lands between the two leaves the browser behind.
+    watchForTheEnd()
     // A detached child leads its own process group, so closing it takes its helpers with it.
     this.process = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env, detached: true })
     live.add(this)
-    watchForTheEnd()
     this.out = this.process.stdio[3] as Writable
     const input = this.process.stdio[4] as Readable
     input.on('data', (data: Buffer) => this.read(data))

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { test, expect } from '@playwright/test'
 
 test('fills a field and clicks a button', async ({ page }) => {
@@ -89,7 +90,7 @@ test('a goto that shows no page ends at once, and the next one works', async ({ 
     response.end('<title>Next</title>')
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   page.setDefaultNavigationTimeout(5000)
   // A browser refuses port 1 before it asks for anything, and nothing listens on the second one.
   for (const url of [`${base}/file`, 'http://localhost:1/', 'http://127.0.0.1:9999/', 'http://nowhere.invalid/']) {
@@ -106,7 +107,7 @@ test('a tab icon is not one of the page\'s requests', async ({ page }) => {
   page.on('request', (request) => seen.push(new URL(request.url()).pathname))
   const server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end('<title>Icon</title>') })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  await page.goto(`http://127.0.0.1:${(server.address() as { port: number }).port}/`)
+  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
   await page.evaluate(() => fetch('/later').then((response) => response.text()))
   expect(seen).toEqual(['/', '/later'])
   server.closeAllConnections()
@@ -122,6 +123,28 @@ test('a page without JavaScript can be read and pressed', async ({ browser, brow
   await expect(page.getByLabel('Agree')).toBeChecked()
   expect(await page.locator('body').innerText()).not.toContain('ran')
   await context.close()
+})
+test('a service worker starts in every one of many new contexts', async ({ browser }) => {
+  test.skip(browser.browserType().name() !== 'chromium', 'only Chromium holds a new worker until we let it go')
+  const server = createServer((request, response) => {
+    const script = request.url === '/worker.js'
+    response.setHeader('content-type', script ? 'text/javascript' : 'text/html')
+    response.end(script ? 'self.onactivate = (event) => event.waitUntil(self.clients.claim())' : `<p>waiting</p><script>
+      navigator.serviceWorker.oncontrollerchange = () => { document.querySelector('p').textContent = 'ready' }
+      navigator.serviceWorker.register('/worker.js')</script>`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const contexts = await Promise.all(Array.from({ length: 8 }, () => browser.newContext()))
+  try {
+    await Promise.all(contexts.map(async (context) => {
+      const page = await context.newPage()
+      await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+      await expect(page.locator('p')).toHaveText('ready', { timeout: 15_000 })
+    }))
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()))
+    server.closeAllConnections(); server.close()
+  }
 })
 for (const [how, next] of [['in slices, the way React does', `const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { const end = performance.now() + 5; while (performance.now() < end); grow() }; const next = () => port2.postMessage(0)`], ['on a timer', `const next = () => setTimeout(grow, 4)`]]) {
   test(`the first read of an element waits until the page has built itself ${how}`, async ({ page }) => {
@@ -150,4 +173,24 @@ test('a promise in a worker is answered as soon as it settles', async ({ page })
   expect(await worker.evaluate(async () => { await null; return 2 })).toBe(2)
   // Firefox by itself takes five seconds to notice.
   expect(performance.now() - from).toBeLessThan(3000)
+})
+test('the window is as large as the viewport', async ({ page, browserName }) => {
+  // Firefox counts a toolbar nobody sees, under Playwright as well.
+  const bar = browserName === 'firefox' ? 86 : 0
+  const size = () => page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight])
+  expect(await size()).toEqual([1280, 720 + bar, 1280, 720])
+  await page.setViewportSize({ width: 700, height: 500 })
+  expect(await size()).toEqual([700, 500 + bar, 700, 500])
+})
+for (const answer of ['continue', 'fulfill', 'abort'] as const) test(`${answer} on a request the page has given up is no error`, async ({ page }) => {
+  await page.route('http://slow.test/', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Slow</h1>' }))
+  await page.goto('http://slow.test/')
+  let answered: Promise<void> | undefined
+  await page.route('**/late', async (route) => {
+    await page.evaluate('stop.abort()')
+    await (answered = answer === 'fulfill' ? route.fulfill({ body: 'late' }) : route[answer]())
+  })
+  const name = await page.evaluate(`globalThis.stop = new AbortController(); fetch('/late', { signal: stop.signal }).then(() => 'came', (error) => error.name)`)
+  expect(name).toBe('AbortError')
+  await answered
 })
