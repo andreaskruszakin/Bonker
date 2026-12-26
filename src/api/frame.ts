@@ -187,7 +187,18 @@ export class Frame extends LocatorOwner implements Realm {
   childFrames() { return [...this._children] }
   isDetached() { return this._detached }
   async title(): Promise<string> { return this.evaluate(() => document.title) }
-  async content(): Promise<string> { return this.evaluate(() => (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '') + (document.documentElement?.outerHTML ?? '')) }
+  /** The page's HTML. With `includeShadow` its open shadow roots are in it, as templates that build them again. */
+  async content({ includeShadow = false }: { includeShadow?: boolean } = {}): Promise<string> {
+    return this.evaluate((includeShadow) => {
+      const root = document.documentElement as HTMLElement | null
+      const shadowRoots: ShadowRoot[] = []
+      const collect = (from: Document | ShadowRoot) => { for (const { shadowRoot } of from.querySelectorAll('*')) if (shadowRoot) { shadowRoots.push(shadowRoot); collect(shadowRoot) } }
+      if (includeShadow) collect(document)
+      const open = root ? (root.cloneNode(false) as HTMLElement).outerHTML.replace(/<\/html>$/, '') : ''
+      const html = root && shadowRoots.length ? `${open}${root.getHTML({ shadowRoots })}</html>` : root?.outerHTML ?? ''
+      return (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '') + html
+    }, includeShadow)
+  }
   async setContent(html: string, options: NavigateOptions = {}) {
     const limit = deadline(options.timeout, this._page._navigationTimeout())
     this._events.clear()
@@ -324,17 +335,17 @@ export class Frame extends LocatorOwner implements Realm {
     return options ? made.filter(options) : made
   }
   frameLocator(selector: string): FrameLocator { return new FrameLocator(this.locator(selector)) }
-  async $(selector: string, options?: { strict?: boolean }): Promise<ElementHandle | null> { return one(await this.locator(selector).elementHandles(), selector, options?.strict ?? this._strict()) }
-  async $$(selector: string): Promise<ElementHandle[]> { return this.locator(selector).elementHandles() }
-  async $eval(selector: string, fn: (element: any, arg: any) => any, arg?: unknown) { return this.locator(selector).first().evaluate(fn, arg) }
-  async $$eval(selector: string, fn: (elements: any[], arg: any) => any, arg?: unknown) { return this.locator(selector).evaluateAll(fn, arg) }
+  async $(selector: string, options?: { strict?: boolean }): Promise<ElementHandle | null> { return one(await this.$$(selector), selector, options?.strict ?? this._strict()) }
+  async $$(selector: string): Promise<ElementHandle[]> { return this.locator(selector)._plain().elementHandles() }
+  async $eval(selector: string, fn: (element: any, arg: any) => any, arg?: unknown) { return this.locator(selector).first()._plain().evaluate(fn, arg) }
+  async $$eval(selector: string, fn: (elements: any[], arg: any) => any, arg?: unknown) { return this.locator(selector)._plain().evaluateAll(fn, arg) }
   async waitForSelector(selector: string, options: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number; strict?: boolean } = {}): Promise<ElementHandle | null> {
-    const locator = options.strict ?? this._strict() ? this.locator(selector) : this.locator(selector).first()
+    const locator = this._by(selector, options)
     await locator.waitFor(options)
     return options.state === 'hidden' || options.state === 'detached' ? null : (await locator.elementHandles())[0] ?? null
   }
   /** @internal */ _strict() { return Boolean(this._page.context()._options.strictSelectors) }
-  /** @internal */ _by(selector: string, { strict = this._strict() }: { strict?: boolean } = {}) { const locator = this.locator(selector); return strict ? locator : locator.first() }
+  /** @internal */ _by(selector: string, { strict = this._strict() }: { strict?: boolean } = {}) { const locator = this.locator(selector); return (strict ? locator : locator.first())._plain() }
   click(selector: string, options?: PointOptions) { return this._by(selector, options).click(options) }
   dblclick(selector: string, options?: PointOptions) { return this._by(selector, options).dblclick(options) }
   tap(selector: string, options?: PointOptions) { return this._by(selector, options).tap(options) }

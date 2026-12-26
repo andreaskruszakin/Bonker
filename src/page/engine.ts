@@ -194,7 +194,7 @@ const inView = (element: Element) => new Promise<number>((resolve) => {
 const revealed = () => new Promise<void>((resolve) => { real().setTimeout(resolve, 0) })
 
 export type TargetOptions = {
-  strict: boolean; timeout: Limit; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'
+  strict: boolean; timeout: Limit; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'; scroll?: 'auto' | 'none'
 }
 
 const guards: Record<string, string[]> = {
@@ -345,7 +345,7 @@ class Engine extends Values {
         const element = ready.done!
         if (options.stable !== false && !options.force && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
-        scrollTo(element, options.force ? 0 : attempt)
+        if (options.scroll !== 'none') scrollTo(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
         if (typeof point === 'string') {
           log = point

@@ -410,6 +410,12 @@ export class Page extends LocatorOwner implements PageHost {
   /** @internal */ _resolve(url: string) { return resolveUrl(this._baseURL(), url) }
   /** @internal */ _frameById(id: string) { return this.frameMap.get(id) }
   /** @internal */ _locate(steps: Step[], text: string) { return new Locator(this.main, [], steps, text) }
+  /** The element an outline calls `e12`, or `f1e3` for one inside the page's first iframe. */
+  getByRef(ref: string): Locator {
+    const [, frame = '0', id] = /^(?:f(\d+))?(e\d+)$/.exec(ref) ?? []
+    if (!id) throw new Error(`page.getByRef: "${ref}" is not a ref. They look like e2 or f1e3 and come from page.ariaSnapshot({ mode: 'ai' }).`)
+    return new Locator(this.frames()[Number(frame)] ?? this.main, [], [{ ref: id }], `getByRef('${ref}')`)
+  }
   /** @internal */ _routing() { return this.routes.length > 0 || this._context._routes.length > 0 }
   hasTouch() { return Boolean(this._emulation.hasTouch) }
   /** Runs handlers added with addLocatorHandler when their overlay is in the way.
@@ -518,7 +524,7 @@ export class Page extends LocatorOwner implements PageHost {
   }
   url() { return this.main._url }
   title() { return this.main.title() }
-  content() { return this.main.content() }
+  content(options?: { includeShadow?: boolean }) { return this.main.content(options) }
   setContent(html: string, options?: NavigateOptions) { return this.main.setContent(html, options) }
   goto(url: string, options?: NavigateOptions) { return this.main.goto(url, options) }
   private async travel(name: string, start: () => Promise<boolean>, options: NavigateOptions = {}): Promise<Response | null> {

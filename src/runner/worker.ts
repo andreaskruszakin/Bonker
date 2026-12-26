@@ -1,5 +1,6 @@
 // One process, one project. Runs the tests it is handed and reports each as it ends.
 import { readFileSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ambient } from '../api/ambient.ts'
@@ -210,6 +211,7 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
   // A trace that can't be written is a line in the report. It never fails a test that passed.
   await info._trace?.finish().catch((error: Error) => { process.stderr.write(`The trace of "${info.title}" could not be written: ${error.message}\n`) })
   info._trace = undefined
+  if (!holding && (config.preserveOutput === 'never' || (config.preserveOutput === 'failures-only' && (info.status === info.expectedStatus || info.status === 'skipped')))) await rm(info.outputDir, { recursive: true, force: true }).catch(() => {})
   ambient.left = undefined
   ambient.opened = undefined
   ambient.contextOptions = undefined

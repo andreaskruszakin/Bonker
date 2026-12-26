@@ -14,7 +14,7 @@ import type { Modifier } from './input.ts'
 import type { ScreenshotOptions } from './page.ts'
 
 export type ActionOptions = { timeout?: number; force?: boolean; noWaitAfter?: boolean; trial?: boolean; strict?: boolean }
-export type PointOptions = ActionOptions & { position?: { x: number; y: number }; modifiers?: Modifier[]; button?: MouseButton; clickCount?: number; delay?: number; steps?: number }
+export type PointOptions = ActionOptions & { position?: { x: number; y: number }; modifiers?: Modifier[]; button?: MouseButton; clickCount?: number; delay?: number; steps?: number; scroll?: 'auto' | 'none' }
 export type ReadOptions = { timeout?: number; strict?: boolean }
 export type KeyOptions = ActionOptions & { delay?: number }
 export type DragOptions = PointOptions & { sourcePosition?: { x: number; y: number }; targetPosition?: { x: number; y: number } }
@@ -134,12 +134,39 @@ const filterSteps = ({ hasText, hasNotText, has, hasNot, visible }: FilterOption
   return { steps, text }
 }
 
+/** Steps whose answer depends on where the search starts, so they can't just be added to another locator's. */
+const relative = (steps: Step[]) => steps.some((step) => 'nth' in step || 'and' in step || 'or' in step || 'inside' in step)
+/** What `locateOnlyVisible` means: `nth` counts visible elements, and what is found at the end is
+ *  visible, unless the locator says something about visibility itself. */
+function visibly(steps: Step[], ending: boolean): Step[] {
+  const out: Step[] = []
+  const add = () => { const last = out.findLast((step) => !('nth' in step)); if (last && !('visible' in last)) out.push({ visible: true }) }
+  for (const step of steps) {
+    if ('nth' in step) add()
+    if ('has' in step) out.push({ has: visibly(step.has, false) })
+    else if ('hasNot' in step) out.push({ hasNot: visibly(step.hasNot, false) })
+    else if ('and' in step) out.push({ and: visibly(step.and, false) })
+    else if ('or' in step) out.push({ or: visibly(step.or, false) })
+    else if ('inside' in step) out.push({ inside: visibly(step.inside, false) })
+    else out.push(step)
+  }
+  if (ending) add()
+  return out
+}
+
 export class Locator extends LocatorOwner {
   /** `path` leads through iframes: one list of steps per frame to enter.
    * @internal */
   constructor(readonly _frame: Frame, readonly _path: Step[][], readonly _steps: Step[], readonly _text: string, readonly _handles: ElementHandle[] = []) { super() }
   /** @internal */ _locate(steps: Step[], text: string) { return new Locator(this._frame, this._path, [...this._steps, ...steps], `${this._text}.${text}`, this._handles) }
   toString() { return this._text }
+  private plain = false
+  /** The same locator for the methods that take a selector, which `locateOnlyVisible` leaves alone.
+   * @internal */
+  _plain() { const made = new Locator(this._frame, this._path, this._steps, this._text, this._handles); made.plain = true; return made }
+  /** The steps to look with.
+   * @internal */
+  get _wanted(): Step[] { return this.plain || this._handles.length || !this.page().context()._options.locateOnlyVisible ? this._steps : visibly(this._steps, true) }
   private described?: string
   description() { return this.described ?? null }
   describe(text: string) { const made = new Locator(this._frame, this._path, this._steps, text, this._handles); made.described = text; return made }
@@ -150,9 +177,11 @@ export class Locator extends LocatorOwner {
   locator(selector: string | Locator, options?: FilterOptions): Locator {
     const made = typeof selector === 'string'
       ? (() => { const { path, steps } = parseSelector(selector); const text = `locator(${show(selector)})`; return path.length ? new Locator(this._frame, [...this._path, [...this._steps, ...path[0]!], ...path.slice(1)], steps, `${this._text}.${text}`, this._handles) : this._locate(steps, text) })()
-      : this._locate(selector._steps, `locator(${selector})`)
+      : this._locate(relative(selector._steps) ? [{ inside: selector._steps }] : selector._steps, `locator(${selector})`)
     return options ? made.filter(options) : made
   }
+  /** This locator, looked up inside each element that `parent` matches. */
+  within(parent: Locator): Locator { return parent.locator(this) }
   frameLocator(selector: string) { return new FrameLocator(this.locator(selector)) }
   contentFrame() { return new FrameLocator(this) }
   visible() { return this.filter({ visible: true }) }
@@ -170,7 +199,8 @@ export class Locator extends LocatorOwner {
    * @internal */
   async _enter(limit: Deadline): Promise<Frame> {
     let frame = this._frame
-    for (const steps of this._path) {
+    const path = this.page().context()._options.locateOnlyVisible ? this._path.map((steps) => visibly(steps, false)) : this._path
+    for (const steps of path) {
       for (;;) {
         const { objectId } = await frame._call('function(s, t) { return this.waitForHandle(s, [], t, true) }', [{ value: steps }, { value: limit.left() }], false, limit).catch((error) => {
           if (/__bonker_timeout__/.test(error.message)) throw new TimeoutError(`${this._text}: Timeout ${limit.limit}ms exceeded.\nCall log:\n  - waiting for the frame\n`)
@@ -194,7 +224,7 @@ export class Locator extends LocatorOwner {
   async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline, now = false): Promise<{ value: T; frame: Frame }> {
     for (;;) {
       const frame = await this._enter(limit)
-      try { return { value: await frame._ask<T>(method, this._steps, rest, { handles: this._handles, limit, now }), frame } } catch (error) {
+      try { return { value: await frame._ask<T>(method, this._wanted, rest, { handles: this._handles, limit, now }), frame } } catch (error) {
         if (this._path.length && isGone(error) && !this.page().isClosed() && !limit.over()) { await sleep(5); continue }
         throw error
       }
@@ -215,7 +245,7 @@ export class Locator extends LocatorOwner {
       const where = `${frame.url()}${title ? ` ("${title}")` : ''}`
       if (blank) return `The page is blank: ${where}`
       const elsewhere: string[] = []
-      for (const other of this.page().frames()) if (other !== frame && !this._path.length && !limit.over()) { const count = await other._ask<number>('count', this._steps, () => [], { limit }).catch(() => 0); if (count) elsewhere.push(`It is in the frame ${other.url()}. Reach it with ${other.name() ? `frameLocator('[name="${other.name()}"]')` : 'frameLocator()'}.`) }
+      for (const other of this.page().frames()) if (other !== frame && !this._path.length && !limit.over()) { const count = await other._ask<number>('count', this._wanted, () => [], { limit }).catch(() => 0); if (count) elsewhere.push(`It is in the frame ${other.url()}. Reach it with ${other.name() ? `frameLocator('[name="${other.name()}"]')` : 'frameLocator()'}.`) }
       return [`Nothing matches on ${where}.${why && ` ${why}`}`, ...elsewhere, ...(near.length && !elsewhere.length ? ['Closest:', ...near.map((line) => `  - ${line}`)] : [])].join('\n')
     } catch { return '' }
   }
@@ -268,7 +298,7 @@ export class Locator extends LocatorOwner {
     for (;;) {
       const frame = await this._enter(limit)
       try {
-        const result = await frame._evaluate(fn, arg, false, { steps: this._steps, all, limit, handles: this._handles })
+        const result = await frame._evaluate(fn, arg, false, { steps: this._wanted, all, limit, handles: this._handles })
         if (result?.failed === 'still' && this.page()._loading(patience.ms) && !limit.over()) continue
         if (result?.failed === 'timeout' || result?.failed === 'still') throw await this.fail('locator.evaluate', limit, '', result.failed === 'still')
         if (result?.failed) throw new Error(`locator.evaluate: ${result.failed === 'strict' ? 'Error: ' : ''}${String(result.log).replace('%LOCATOR%', this._text)}`)
@@ -288,7 +318,7 @@ export class Locator extends LocatorOwner {
     await this.page().beforeRead()
     const limit = this.limit(options.timeout)
     const frame = await this._enter(limit)
-    const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._steps }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch(async (error) => {
+    const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._wanted }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch(async (error) => {
       if (/__bonker_timeout__/.test(error.message)) throw await this.fail('locator.elementHandle', limit)
       throw new Error(`locator.elementHandle: ${error.message.replace('%LOCATOR%', this._text)}`)
     })
@@ -297,7 +327,7 @@ export class Locator extends LocatorOwner {
   async elementHandles(): Promise<ElementHandle[]> {
     const limit = deadline(0, 0)
     const frame = await this._enter(limit)
-    const list = await frame._call('function(s, ...h) { return this.find(s, h) }', [{ value: this._steps }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit)
+    const list = await frame._call('function(s, ...h) { return this.find(s, h) }', [{ value: this._wanted }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit)
     const { value: count } = await frame._call('function(l) { return l.length }', [{ objectId: list.objectId }], true, limit)
     return Promise.all(Array.from({ length: count }, async (_, index) => frame._handle(await frame._call('function(l, i) { return l[i] }', [{ objectId: list.objectId }, { value: index }], false, limit)) as ElementHandle))
   }
@@ -347,7 +377,7 @@ export class Locator extends LocatorOwner {
     const before = options.modifiers && (await page.keyboard.hold(options.modifiers))
     try {
       for (;;) {
-        const { done, frame } = await this.must<{ x: number; y: number }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, ...target }], limit)
+        const { done, frame } = await this.must<{ x: number; y: number }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, scroll: options.scroll, ...target }], limit)
         // A frame inside the page is only known now. If it had yet to be drawn, look for the spot again.
         if (frame._parent && (await frame._shown())) continue
         if (options.trial) { await frame._ask('landed', [], () => []).catch(() => {}); return }

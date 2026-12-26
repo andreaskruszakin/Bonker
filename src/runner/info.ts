@@ -50,6 +50,7 @@ export class TestInfoImpl {
   readonly fn: Function
   readonly testId: string
   readonly tags: string[]
+  readonly locks: string[]
   readonly annotations: Annotation[]
   readonly attachments: Attachment[] = []
   readonly errors: TestError[] = []
@@ -80,6 +81,7 @@ export class TestInfoImpl {
     this.fn = test.fn
     this.testId = test.id
     this.tags = test.tags()
+    this.locks = test.locks()
     this.annotations = [...test.annotations]
     this.expectedStatus = test.expectedStatus
     this._slot = new Slot(test.timeout ?? project.timeout)
@@ -130,12 +132,21 @@ export class TestInfoImpl {
     const start = performance.now()
     const step: StepRecord = { title, category, duration: 0 }
     const parent = this.stepStack.at(-1)
+    const above = this.stepStack.map((step) => step.title)
     if (parent) (parent.steps ??= []).push(step)
     else this._steps.push(step)
     if (category === 'test.step') this.stepStack.push(step)
     const traced = this._trace?.open(title, category)
     const done = (error?: Error) => { traced?.end(error); step.duration = performance.now() - start; if (error) step.error = { message: error.message }; const at = this.stepStack.indexOf(step); if (at >= 0) this.stepStack.splice(at, 1) }
-    return Object.assign(done, { run: traced?.run ?? (<T>(work: () => T) => work()) })
+    return Object.assign(done, { above, run: traced?.run ?? (<T>(work: () => T) => work()) })
   }
+}
+/** What the body of `test.step` is handed. */
+export interface TestStepInfo {
+  readonly annotations: Annotation[]
+  /** The names above this step, from the file down to itself. */
+  readonly titlePath: string[]
+  skip(condition?: boolean, description?: string): void
+  attach(name: string, options?: { path?: string; body?: string | Buffer; contentType?: string }): Promise<void>
 }
 export type TestInfo = Omit<TestInfoImpl, `_${string}`>

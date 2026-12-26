@@ -26,7 +26,7 @@ export type ContextOptions = {
   acceptDownloads?: boolean; baseURL?: string; bypassCSP?: boolean; colorScheme?: Emulation['colorScheme']; contrast?: Emulation['contrast']; deviceScaleFactor?: number; extraHTTPHeaders?: Record<string, string>; forcedColors?: Emulation['forcedColors']
   geolocation?: { latitude: number; longitude: number; accuracy?: number }; hasTouch?: boolean; httpCredentials?: Login | Login[]; ignoreHTTPSErrors?: boolean; isMobile?: boolean; javaScriptEnabled?: boolean; locale?: string
   offline?: boolean; permissions?: string[]; proxy?: LaunchOptions['proxy']; recordVideo?: { dir: string; size?: Size }; reducedMotion?: Emulation['reducedMotion']; screen?: Size; serviceWorkers?: 'allow' | 'block'; storageState?: string | StorageState
-  strictSelectors?: boolean; timezoneId?: string; userAgent?: string; viewport?: Size | null; recordHar?: RecordHar; defaultBrowserType?: string
+  strictSelectors?: boolean; locateOnlyVisible?: boolean; timezoneId?: string; userAgent?: string; viewport?: Size | null; recordHar?: RecordHar; defaultBrowserType?: string
 }
 
 export class Download {
