@@ -70,6 +70,25 @@ test.describe('waiting without a limit of its own', () => {
     await tab.setContent('<style>@keyframes turn{to{transform:rotate(1turn)}}</style><i style="display:block;width:9px;height:9px;animation:turn 1s linear infinite"></i><script>setTimeout(() => { document.body.innerHTML = "<button>done</button>" }, 6500)</script>')
     await tab.getByRole('button', { name: 'done' }).click()
   })
+  test('counts a request that Firefox reports before the page that sent it', async ({ page: tab, browserName }) => {
+    test.skip(browserName !== 'firefox', 'the other engines report both in order')
+    // The browser's process reports requests and the page's process everything else. One page in 25 comes in this order
+    // by itself, and here every one does, because the page's process is a little late with all of its news.
+    const events = (tab as any).driver.events
+    const emit = events.emit.bind(events)
+    events.emit = (name: string, event: unknown) => { if (name.startsWith('Network.')) emit(name, event); else setTimeout(() => emit(name, event), 50) }
+    let answer: (() => void) | undefined
+    await tab.route('**/slow', async (route) => { await new Promise<void>((resolve) => { answer = resolve }); await route.fulfill({ body: 'late' }) })
+    await tab.route('**/start', (route) => route.fulfill({ contentType: 'text/html', body: `<script>fetch('/slow')</script>` }))
+    await tab.goto('http://bonker.test/start')
+    await expect.poll(() => Boolean(answer)).toBe(true)
+    let idle = false
+    const done = tab.waitForLoadState('networkidle').then(() => { idle = true })
+    await tab.waitForTimeout(1000)
+    expect(idle).toBe(false)
+    answer!()
+    await done
+  })
   test('keeps to a limit that was given', async ({ page: tab }) => {
     await tab.setContent('<script>setTimeout(() => { document.body.innerHTML = "<button>done</button>" }, 6500)</script>')
     await tab.getByRole('button', { name: 'done' }).click({ timeout: 9000 })

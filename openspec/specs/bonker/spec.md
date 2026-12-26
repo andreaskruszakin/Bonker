@@ -157,6 +157,11 @@ Bonker SHALL drive the Chromium, WebKit and Firefox builds that Playwright insta
 
 Bonker SHALL press a control only once it is attached, visible, still, enabled and uncovered, and SHALL send real input through the browser.
 
+#### Scenario: A page that fetches at once
+
+- **WHEN** a new page sends a request before the browser has reported the page itself, as Firefox does now and then
+- **THEN** the request counts as on its way until its answer is there
+
 #### Scenario: A control that arrives late
 
 - **WHEN** a test clicks a button that appears after 300 ms

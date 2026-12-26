@@ -62,18 +62,30 @@ export class Frame extends LocatorOwner implements Realm {
 
   /** @internal */ _changed() { for (const watcher of [...this.watchers]) watcher() }
   /** @internal */ _committed(url: string, name: string | undefined, loaderId: string | undefined) {
+    const before = this._url
     this._url = url
     this._name = name ?? ''
     this._loaderId = loaderId
     if (!this._parent) this._page._goingTo = false
     this._events.clear()
     this._events.add('commit')
-    this._inflight.clear()
-    this._code.clear()
+    for (const id of new Set([...this._inflight, ...this._code])) this.keep(id, before, loaderId)
     this.late = -Infinity
     if (!this._leaving?.loaderId || this._leaving.loaderId === loaderId) this._leaving = undefined
     this._idle()
     this._changed()
+  }
+  /** Forgets a request of the document that was here, and keeps one that the new document has sent already. Firefox can
+   *  report that one first, and never says that the old page's last requests came to nothing. The referrer tells them
+   *  apart. After a reload it is the same for both, so then the request counts for two more seconds at most. */
+  private keep(id: string, before: string, loaderId: string | undefined) {
+    const forget = () => { const known = this._inflight.delete(id); return this._code.delete(id) || known }
+    const request = this._page._requestOf(id)
+    if (!loaderId || request?.upcoming !== loaderId) return void forget()
+    const sentBy = (page: string) => URL.canParse(page) && [new URL(page).origin + '/', page.split('#')[0]].includes(request.headers.referer)
+    const [old, now] = [sentBy(before), sentBy(this._url)]
+    if (old && !now) forget()
+    else if (old || !now) setTimeout(() => { if (forget()) { this._idle(); this._changed() } }, 2000).unref()
   }
   /** @internal */ _idle() {
     clearTimeout(this.idleTimer)

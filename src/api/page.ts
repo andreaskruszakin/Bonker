@@ -278,6 +278,7 @@ export class Page extends LocatorOwner implements PageHost {
       this.emit('filechooser', new FileChooser(this, handle, multiple || (await handle.evaluate((node: HTMLInputElement) => node.multiple))))
     })().catch(() => {})
   }
+  /** @internal */ _requestOf(id: string) { return this.network.get(id)?._info }
   requestSent(info: RequestInfo) {
     ambient.asked?.(this._context, info.url)
     const from = info.redirectedFrom ? this.network.get(info.redirectedFrom) : undefined
