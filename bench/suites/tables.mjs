@@ -18,6 +18,7 @@ export const scenarioNames = {
   'workload:assertion': 'A check on something that comes late', 'workload:navigation': 'Opening pages', 'workload:setup': 'Fixtures only',
   'workload:backend': 'A form sent to a server', 'workload:failure': 'Checks that fail on purpose', 'workload:broken': 'Every third test fails',
   'workload:screenshot': 'Comparing a screenshot', 'workload:capture': 'Taking a screenshot',
+  'one:click': 'One test alone, a click and a check', 'one:todomvc': 'One test alone, from TodoMVC',
 };
 const names = { playwright: 'Playwright', flashwright: 'Flashwright', bonker: 'Bonker', 'flashwright-strict': 'Flashwright, strict', 'bonker-strict': 'Bonker, strict' };
 

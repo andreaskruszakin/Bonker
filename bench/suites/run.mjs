@@ -4,6 +4,7 @@
  *   node bench/suites/run.mjs <scenario> <workers> <rounds> [tool,...]
  *
  * Scenarios: todomvc, svgomg, shop, inventory, or workload:<name> (workloads/server.mjs lists them).
+ * one:click and one:todomvc run a single test of a suite, the way an agent repeats the test it is fixing.
  * Tools: playwright, flashwright, flashwright-strict (a new context for every test, like Playwright), bonker, bonker-strict.
  * `bonker+NAME=value` starts a tool with that in its environment, to race two settings of one tool.
  * Every run is checked: the right number of tests passed, and the ones that should fail did.
@@ -21,10 +22,14 @@ import { headlessShell } from './browsers.mjs';
 import { summarize, validateRun, verifyIntentionalFailures } from './results.mjs';
 import { startWorkloadServer, workloadFiles } from './workloads/server.mjs';
 
-const [app = 'todomvc', workersArg = '1', roundsArg = '3', enginesArg = 'playwright,flashwright,bonker'] = process.argv.slice(2);
+const [scenario = 'todomvc', workersArg = '1', roundsArg = '3', enginesArg = 'playwright,flashwright,bonker'] = process.argv.slice(2);
 const workers = Number(workersArg), rounds = Number(roundsArg), engines = enginesArg.split(',');
-if (![workers, rounds].every(n => Number.isSafeInteger(n) && n > 0) || !/^[a-z]+(:[a-z-]+)?$/.test(app) || new Set(engines).size !== engines.length)
+if (![workers, rounds].every(n => Number.isSafeInteger(n) && n > 0) || !/^[a-z]+(:[a-z-]+)?$/.test(scenario) || new Set(engines).size !== engines.length)
   throw new Error('Usage: node bench/suites/run.mjs <scenario> <workers> <rounds> [tool,...]');
+
+/** The suite to run, and the one test to pick from it. */
+const [app, only] = { 'one:click': ['workload:interaction', 'interaction 1$'], 'one:todomvc': ['todomvc', 'should-complete-single-todo'] }[scenario] ?? [scenario];
+const picked = only ? 1 : undefined;
 
 const here = import.meta.dirname;
 const root = resolve(here, '../..');
@@ -54,7 +59,7 @@ for (const engine of engines) {
   versions[engine] = await versionOf(engine);
 }
 
-const base = join(root, 'out/bench', `${app.replace(':', '-')}-w${workers}`);
+const base = join(root, 'out/bench', `${scenario.replace(':', '-')}-w${workers}`);
 await rm(base, { recursive: true, force: true });
 const workload = app.startsWith('workload:') ? app.slice('workload:'.length) : undefined;
 const shop = app === 'shop', inventory = app === 'inventory';
@@ -100,7 +105,7 @@ async function runOnce(engine, extraArgs = []) {
   await rm(join(project, 'report.json'), { force: true });
   const env = { ...process.env, FORCE_COLOR: '0', FLASHWRIGHT_APPLICATION_URL: server.url, ...(corpus ? {} : { BENCH_BASE_URL: server.url }), ...definition.env };
   const started = performance.now();
-  const child = spawn(process.execPath, [definition.cli, 'test', '--config', join(project, 'runner.config.mjs'), ...extraArgs], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [definition.cli, 'test', '--config', join(project, 'runner.config.mjs'), ...(only ? ['--grep', only] : []), ...extraArgs], { cwd: project, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout.on('data', chunk => output += chunk);
   child.stderr.on('data', chunk => output += chunk);
@@ -135,15 +140,15 @@ try {
     for (const engine of engines.map((_, index) => engines[(index + round) % engines.length])) {
       const sample = { ...await runOnce(engine), busy: server.takeBusyTime?.() };
       server.takeCounts?.();
-      validateRun(app, sample);
+      validateRun(app, sample, picked);
       results[engine].push(sample);
-      console.log(`${app} w${workers} ${round + 1}/${rounds} ${engine.padEnd(20)} ${sample.elapsed.toFixed(0).padStart(6)} ms`);
+      console.log(`${scenario} w${workers} ${round + 1}/${rounds} ${engine.padEnd(20)} ${sample.elapsed.toFixed(0).padStart(6)} ms`);
     }
   }
 } finally {
   await server.close();
 }
-const record = { scenario: app, workers, iterations: rounds, engines, versions, results, chromium: execFileSync(chromium, ['--version'], { encoding: 'utf8' }).trim() };
+const record = { scenario: app, filtered: Boolean(only), workers, iterations: rounds, engines, versions, results, chromium: execFileSync(chromium, ['--version'], { encoding: 'utf8' }).trim() };
 if (process.env.BENCH_RESULT_FILE)
   await writeFile(process.env.BENCH_RESULT_FILE, JSON.stringify(record));
 const summary = summarize(record);

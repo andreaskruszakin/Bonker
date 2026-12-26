@@ -4,7 +4,7 @@ Two races. Both time the complete command, from the moment it is typed until it 
 for.
 
 - **[The matrix](matrix.mjs)** runs the same Playwright test files in Playwright, in
-  [Flashwright](https://github.com/xcodebeast/flashwright) and in Bonker. 14 suites, each with 1 and with 4 workers.
+  [Flashwright](https://github.com/xcodebeast/flashwright) and in Bonker. 16 suites. The four that have several files run with 1 and with 4 workers.
 - **[Ten tools](frameworks)** run the same 24 TodoMVC tests, each written the way that tool wants them.
 
 The suites, the apps and the ports for eight of the ten tools are Flashwright's own benchmark. We kept them on purpose: nobody can
@@ -42,7 +42,7 @@ the machine isn't ours either.
 - **No head start.** Flashwright can keep a browser open between two runs. That is off, as it is in CI and in its own benchmark,
   and Bonker has nothing like it.
 
-## The 14 suites
+## The 16 suites
 
 | Name | Tests | What it is |
 | --- | ---: | --- |
@@ -60,8 +60,11 @@ the machine isn't ours either.
 | `workload:broken` | 15 | Every third test fails |
 | `workload:screenshot` | 15 | `toHaveScreenshot()` against a saved picture |
 | `workload:capture` | 15 | `page.screenshot()` into a file |
+| `one:click` | 1 | One test of `workload:interaction` alone, the way an agent repeats the test it is fixing |
+| `one:todomvc` | 1 | One test of TodoMVC alone |
 
-The ten small ones hold a single file, so four workers don't help them.
+The ones with a colon in their name hold a single file, and a file runs in one worker. So four workers don't help them, and the matrix
+runs them with one.
 
 Add `flashwright-strict` or `bonker-strict` to see what a new browser context for every test costs:
 `node bench/suites/matrix.mjs 5 1 todomvc playwright,flashwright-strict,bonker-strict`.

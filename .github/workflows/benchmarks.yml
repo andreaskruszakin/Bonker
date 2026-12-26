@@ -29,7 +29,7 @@ jobs:
         scenarios:
           - { name: examples, list: 'todomvc,svgomg' }
           - { name: apps, list: 'shop,inventory' }
-          - { name: small, list: 'workload:noop,workload:interaction,workload:assertion,workload:navigation,workload:setup,workload:backend' }
+          - { name: small, list: 'workload:noop,workload:interaction,workload:assertion,workload:navigation,workload:setup,workload:backend,one:click,one:todomvc' }
           - { name: failing, list: 'workload:failure,workload:broken' }
           - { name: pictures, list: 'workload:screenshot,workload:capture' }
     steps:

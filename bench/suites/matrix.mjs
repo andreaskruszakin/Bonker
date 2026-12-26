@@ -14,13 +14,16 @@ import { availableParallelism, cpus, loadavg, platform, tmpdir, totalmem } from 
 import { join } from 'node:path';
 import { summarize } from './results.mjs';
 
-const every = ['todomvc', 'svgomg', 'shop', 'inventory', ...['noop', 'interaction', 'assertion', 'navigation', 'setup', 'backend', 'failure', 'broken', 'screenshot', 'capture'].map(name => `workload:${name}`)];
+const every = ['todomvc', 'svgomg', 'shop', 'inventory', ...['noop', 'interaction', 'assertion', 'navigation', 'setup', 'backend', 'failure', 'broken', 'screenshot', 'capture'].map(name => `workload:${name}`), 'one:click', 'one:todomvc'];
 const [rounds = '3', workers = '1,4', scenarios = every.join(','), engines = 'playwright,flashwright,bonker'] = process.argv.slice(2);
 const file = join(mkdtempSync(join(tmpdir(), 'bonker-bench-')), 'cell.json');
 const rows = [];
 let versions, chromium;
 for (const scenario of scenarios.split(',')) {
   for (const count of workers.split(',')) {
+    // The small suites and the single tests are one file, and a file runs in one worker whatever the setting.
+    if (count !== '1' && scenario.includes(':'))
+      continue;
     const load = loadavg()[0];
     const { status, stdout, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, 'run.mjs'), scenario, count, rounds, engines], { encoding: 'utf8', env: { ...process.env, BENCH_RESULT_FILE: file } });
     if (status !== 0)

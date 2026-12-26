@@ -1,0 +1,532 @@
+[
+ {
+  "layout": "files",
+  "workers": 1,
+  "rounds": 3,
+  "tests": 24,
+  "date": "2026-12-26T12:19:12.446Z",
+  "load": 1,
+  "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux",
+  "node": "v24.22.3",
+  "chromium": "Google Chrome for Testing 161.0.8219.4",
+  "tools": {
+   "bonker": {
+    "label": "Bonker",
+    "version": "0.4.0",
+    "ms": 5514,
+    "runs": [
+     5659,
+     5415,
+     5514
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "flashwright": {
+    "label": "Flashwright",
+    "version": "1.64.1-flashwright.19",
+    "ms": 4526,
+    "runs": [
+     4966,
+     4526,
+     4301
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "playwright": {
+    "label": "Playwright",
+    "version": "1.66.1",
+    "ms": 8299,
+    "runs": [
+     8299,
+     8304,
+     8118
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "cypress": {
+    "label": "Cypress",
+    "version": "16.7.0",
+    "ms": 37904,
+    "runs": [
+     44549,
+     37904,
+     36515
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "webdriverio": {
+    "label": "WebdriverIO",
+    "version": "10.2.0",
+    "ms": 37418,
+    "runs": [
+     37418,
+     37361,
+     37715
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "selenium": {
+    "label": "Selenium + Mocha",
+    "version": "4.55.0",
+    "ms": 16628,
+    "runs": [
+     16939,
+     16628,
+     16294
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "puppeteer": {
+    "label": "Puppeteer + Jest",
+    "version": "26.3.0",
+    "ms": 8413,
+    "runs": [
+     8638,
+     8390,
+     8413
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "testcafe": {
+    "label": "TestCafe",
+    "version": "3.7.9",
+    "ms": 25595,
+    "runs": [
+     25836,
+     25462,
+     25595
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "nightwatch": {
+    "label": "Nightwatch",
+    "version": "3.16.0",
+    "ms": 17547,
+    "runs": [
+     17547
+    ],
+    "failed": 2,
+    "workers": 1
+   },
+   "bun": {
+    "label": "Bun test + Bun.WebView",
+    "version": "1.5.0",
+    "ms": 6684,
+    "runs": [
+     6882,
+     6684,
+     6616
+    ],
+    "failed": 0,
+    "workers": 1
+   }
+  }
+ },
+ {
+  "layout": "files",
+  "workers": 4,
+  "rounds": 3,
+  "tests": 24,
+  "date": "2026-12-26T12:16:03.351Z",
+  "load": 1,
+  "machine": "Intel(R) Xeon(R) 6975P-C, 4 cores, 15 GB, linux",
+  "node": "v24.22.3",
+  "chromium": "Google Chrome for Testing 161.0.8219.4",
+  "tools": {
+   "bonker": {
+    "label": "Bonker",
+    "version": "0.4.0",
+    "ms": 3987,
+    "runs": [
+     3997,
+     3987,
+     3906
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "flashwright": {
+    "label": "Flashwright",
+    "version": "1.64.1-flashwright.19",
+    "ms": 3315,
+    "runs": [
+     3699,
+     3315,
+     3249
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "playwright": {
+    "label": "Playwright",
+    "version": "1.66.1",
+    "ms": 5284,
+    "runs": [
+     5412,
+     5284,
+     5283
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "cypress": {
+    "label": "Cypress",
+    "version": "16.7.0",
+    "ms": 31641,
+    "runs": [
+     48260,
+     31641,
+     31631
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "webdriverio": {
+    "label": "WebdriverIO",
+    "version": "10.2.0",
+    "ms": 16866,
+    "runs": [
+     16572,
+     16899,
+     16866
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "selenium": {
+    "label": "Selenium + Mocha",
+    "version": "4.55.0",
+    "ms": 8086,
+    "runs": [
+     7975,
+     8090,
+     8086
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "puppeteer": {
+    "label": "Puppeteer + Jest",
+    "version": "26.3.0",
+    "ms": 5116,
+    "runs": [
+     5136,
+     5074,
+     5116
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "testcafe": {
+    "label": "TestCafe",
+    "version": "3.7.9",
+    "ms": 10919,
+    "runs": [
+     10957,
+     10861,
+     10919
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "nightwatch": {
+    "label": "Nightwatch",
+    "version": "3.16.0",
+    "ms": 9503,
+    "runs": [
+     9634,
+     9372,
+     9503
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "bun": {
+    "label": "Bun test + Bun.WebView",
+    "version": "1.5.0",
+    "ms": 6719,
+    "runs": [
+     6650,
+     6790,
+     6719
+    ],
+    "failed": 0,
+    "workers": 4
+   }
+  }
+ },
+ {
+  "layout": "grouped",
+  "workers": 1,
+  "rounds": 3,
+  "tests": 24,
+  "date": "2026-12-26T12:16:43.480Z",
+  "load": 2,
+  "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux",
+  "node": "v24.22.3",
+  "chromium": "Google Chrome for Testing 161.0.8219.4",
+  "tools": {
+   "bonker": {
+    "label": "Bonker",
+    "version": "0.4.0",
+    "ms": 5671,
+    "runs": [
+     5697,
+     5671,
+     5617
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "flashwright": {
+    "label": "Flashwright",
+    "version": "1.64.1-flashwright.19",
+    "ms": 4499,
+    "runs": [
+     4825,
+     4447,
+     4499
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "playwright": {
+    "label": "Playwright",
+    "version": "1.66.1",
+    "ms": 8345,
+    "runs": [
+     8402,
+     8345,
+     8180
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "cypress": {
+    "label": "Cypress",
+    "version": "16.7.0",
+    "ms": 18685,
+    "runs": [
+     29715,
+     18685,
+     18596
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "webdriverio": {
+    "label": "WebdriverIO",
+    "version": "10.2.0",
+    "ms": 17200,
+    "runs": [
+     17526,
+     16940,
+     17200
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "selenium": {
+    "label": "Selenium + Mocha",
+    "version": "4.55.0",
+    "ms": 9456,
+    "runs": [
+     10798,
+     9456,
+     9339
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "puppeteer": {
+    "label": "Puppeteer + Jest",
+    "version": "26.3.0",
+    "ms": 8760,
+    "runs": [
+     8760,
+     8859,
+     8754
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "testcafe": {
+    "label": "TestCafe",
+    "version": "3.7.9",
+    "ms": 25800,
+    "runs": [
+     27194,
+     25538,
+     25800
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "nightwatch": {
+    "label": "Nightwatch",
+    "version": "3.16.0",
+    "ms": 10772,
+    "runs": [
+     11019,
+     10772,
+     10346
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "bun": {
+    "label": "Bun test + Bun.WebView",
+    "version": "1.5.0",
+    "ms": 6806,
+    "runs": [
+     6760,
+     6806,
+     6876
+    ],
+    "failed": 0,
+    "workers": 1
+   }
+  }
+ },
+ {
+  "layout": "grouped",
+  "workers": 4,
+  "rounds": 3,
+  "tests": 24,
+  "date": "2026-12-26T12:16:00.892Z",
+  "load": 1,
+  "machine": "AMD EPYC 7763 64-Core Processor, 4 cores, 16 GB, linux",
+  "node": "v24.22.3",
+  "chromium": "Google Chrome for Testing 161.0.8219.4",
+  "tools": {
+   "bonker": {
+    "label": "Bonker",
+    "version": "0.4.0",
+    "ms": 6153,
+    "runs": [
+     6314,
+     5954,
+     6153
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "flashwright": {
+    "label": "Flashwright",
+    "version": "1.64.1-flashwright.19",
+    "ms": 5234,
+    "runs": [
+     5792,
+     5234,
+     5224
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "playwright": {
+    "label": "Playwright",
+    "version": "1.66.1",
+    "ms": 8315,
+    "runs": [
+     8315,
+     8345,
+     8112
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "cypress": {
+    "label": "Cypress",
+    "version": "16.7.0",
+    "ms": 21369,
+    "runs": [
+     32191,
+     21369,
+     21277
+    ],
+    "failed": 0,
+    "workers": 1
+   },
+   "webdriverio": {
+    "label": "WebdriverIO",
+    "version": "10.2.0",
+    "ms": 12997,
+    "runs": [
+     12997,
+     12838,
+     13033
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "selenium": {
+    "label": "Selenium + Mocha",
+    "version": "4.55.0",
+    "ms": 7629,
+    "runs": [
+     7780,
+     7628,
+     7629
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "puppeteer": {
+    "label": "Puppeteer + Jest",
+    "version": "26.3.0",
+    "ms": 7920,
+    "runs": [
+     8069,
+     7759,
+     7920
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "testcafe": {
+    "label": "TestCafe",
+    "version": "3.7.9",
+    "ms": 13316,
+    "runs": [
+     13394,
+     13184,
+     13316
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "nightwatch": {
+    "label": "Nightwatch",
+    "version": "3.16.0",
+    "ms": 9240,
+    "runs": [
+     9193,
+     9271,
+     9240
+    ],
+    "failed": 0,
+    "workers": 4
+   },
+   "bun": {
+    "label": "Bun test + Bun.WebView",
+    "version": "1.5.0",
+    "ms": 6743,
+    "runs": [
+     6763,
+     6743,
+     6682
+    ],
+    "failed": 0,
+    "workers": 4
+   }
+  }
+ }
+]

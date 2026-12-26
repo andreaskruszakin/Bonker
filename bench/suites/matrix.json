@@ -1,0 +1,826 @@
+{
+ "date": "2026-12-26T12:13:26.091Z",
+ "rounds": 3,
+ "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux",
+ "node": "v24.22.3",
+ "chromium": "Google Chrome for Testing 161.0.8219.4",
+ "versions": {
+  "playwright": "1.66.1",
+  "flashwright": "1.64.1-flashwright.19",
+  "bonker": "0.4.0"
+ },
+ "rows": [
+  {
+   "scenario": "todomvc",
+   "workers": 1,
+   "tests": 24,
+   "load": 1,
+   "ms": {
+    "playwright": 5605,
+    "flashwright": 2475,
+    "bonker": 1908
+   },
+   "runs": {
+    "playwright": [
+     5944,
+     5526,
+     5605
+    ],
+    "flashwright": [
+     2814,
+     2320,
+     2475
+    ],
+    "bonker": [
+     1913,
+     1908,
+     1871
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "todomvc",
+   "workers": 4,
+   "tests": 24,
+   "load": 2,
+   "ms": {
+    "playwright": 4467,
+    "flashwright": 2600,
+    "bonker": 2229
+   },
+   "runs": {
+    "playwright": [
+     4568,
+     4467,
+     4355
+    ],
+    "flashwright": [
+     2785,
+     2599,
+     2600
+    ],
+    "bonker": [
+     2510,
+     2229,
+     2071
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "svgomg",
+   "workers": 1,
+   "tests": 6,
+   "load": 6,
+   "ms": {
+    "playwright": 2637,
+    "flashwright": 1341,
+    "bonker": 1684
+   },
+   "runs": {
+    "playwright": [
+     2668,
+     2556,
+     2637
+    ],
+    "flashwright": [
+     1341,
+     1218,
+     1482
+    ],
+    "bonker": [
+     1764,
+     1684,
+     1604
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "svgomg",
+   "workers": 4,
+   "tests": 6,
+   "load": 5,
+   "ms": {
+    "playwright": 2615,
+    "flashwright": 1772,
+    "bonker": 1486
+   },
+   "runs": {
+    "playwright": [
+     2754,
+     2615,
+     2604
+    ],
+    "flashwright": [
+     1772,
+     1823,
+     1666
+    ],
+    "bonker": [
+     1512,
+     1486,
+     1383
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "shop",
+   "workers": 1,
+   "tests": 18,
+   "load": 1,
+   "ms": {
+    "playwright": 8396,
+    "flashwright": 4278,
+    "bonker": 4314
+   },
+   "runs": {
+    "playwright": [
+     8396,
+     8575,
+     8156
+    ],
+    "flashwright": [
+     4732,
+     4255,
+     4278
+    ],
+    "bonker": [
+     4372,
+     4225,
+     4314
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "shop",
+   "workers": 4,
+   "tests": 18,
+   "load": 2,
+   "ms": {
+    "playwright": 4915,
+    "flashwright": 2931,
+    "bonker": 2432
+   },
+   "runs": {
+    "playwright": [
+     4989,
+     4915,
+     4771
+    ],
+    "flashwright": [
+     2948,
+     2879,
+     2931
+    ],
+    "bonker": [
+     2470,
+     2432,
+     2319
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "inventory",
+   "workers": 1,
+   "tests": 19,
+   "load": 6,
+   "ms": {
+    "playwright": 11584,
+    "flashwright": 6495,
+    "bonker": 4521
+   },
+   "runs": {
+    "playwright": [
+     11770,
+     11510,
+     11584
+    ],
+    "flashwright": [
+     6854,
+     6392,
+     6495
+    ],
+    "bonker": [
+     4831,
+     4521,
+     4489
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "inventory",
+   "workers": 4,
+   "tests": 19,
+   "load": 3,
+   "ms": {
+    "playwright": 8558,
+    "flashwright": 4906,
+    "bonker": 3850
+   },
+   "runs": {
+    "playwright": [
+     8558,
+     8582,
+     8483
+    ],
+    "flashwright": [
+     5129,
+     4890,
+     4906
+    ],
+    "bonker": [
+     3760,
+     3904,
+     3850
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:noop",
+   "workers": 1,
+   "tests": 15,
+   "load": 1,
+   "ms": {
+    "playwright": 1738,
+    "flashwright": 796,
+    "bonker": 753
+   },
+   "runs": {
+    "playwright": [
+     2316,
+     1735,
+     1738
+    ],
+    "flashwright": [
+     1135,
+     769,
+     796
+    ],
+    "bonker": [
+     761,
+     723,
+     753
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:noop",
+   "workers": 4,
+   "tests": 15,
+   "load": 2,
+   "ms": {
+    "playwright": 1779,
+    "flashwright": 788,
+    "bonker": 719
+   },
+   "runs": {
+    "playwright": [
+     1803,
+     1779,
+     1703
+    ],
+    "flashwright": [
+     1013,
+     773,
+     788
+    ],
+    "bonker": [
+     718,
+     719,
+     763
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:interaction",
+   "workers": 1,
+   "tests": 15,
+   "load": 2,
+   "ms": {
+    "playwright": 2418,
+    "flashwright": 888,
+    "bonker": 795
+   },
+   "runs": {
+    "playwright": [
+     2471,
+     2417,
+     2418
+    ],
+    "flashwright": [
+     952,
+     877,
+     888
+    ],
+    "bonker": [
+     795,
+     776,
+     1541
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:interaction",
+   "workers": 4,
+   "tests": 15,
+   "load": 2,
+   "ms": {
+    "playwright": 2426,
+    "flashwright": 898,
+    "bonker": 803
+   },
+   "runs": {
+    "playwright": [
+     2476,
+     2426,
+     2421
+    ],
+    "flashwright": [
+     1102,
+     878,
+     898
+    ],
+    "bonker": [
+     804,
+     803,
+     778
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:assertion",
+   "workers": 1,
+   "tests": 15,
+   "load": 2,
+   "ms": {
+    "playwright": 1982,
+    "flashwright": 913,
+    "bonker": 799
+   },
+   "runs": {
+    "playwright": [
+     2035,
+     1982,
+     1973
+    ],
+    "flashwright": [
+     975,
+     897,
+     913
+    ],
+    "bonker": [
+     797,
+     799,
+     806
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:assertion",
+   "workers": 4,
+   "tests": 15,
+   "load": 3,
+   "ms": {
+    "playwright": 1995,
+    "flashwright": 903,
+    "bonker": 805
+   },
+   "runs": {
+    "playwright": [
+     2044,
+     1975,
+     1995
+    ],
+    "flashwright": [
+     1129,
+     895,
+     903
+    ],
+    "bonker": [
+     805,
+     804,
+     815
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:navigation",
+   "workers": 1,
+   "tests": 15,
+   "load": 3,
+   "ms": {
+    "playwright": 2093,
+    "flashwright": 939,
+    "bonker": 832
+   },
+   "runs": {
+    "playwright": [
+     2153,
+     2093,
+     2086
+    ],
+    "flashwright": [
+     1022,
+     935,
+     939
+    ],
+    "bonker": [
+     827,
+     858,
+     832
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:navigation",
+   "workers": 4,
+   "tests": 15,
+   "load": 3,
+   "ms": {
+    "playwright": 2092,
+    "flashwright": 925,
+    "bonker": 836
+   },
+   "runs": {
+    "playwright": [
+     2254,
+     2087,
+     2092
+    ],
+    "flashwright": [
+     1186,
+     925,
+     925
+    ],
+    "bonker": [
+     850,
+     836,
+     821
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:setup",
+   "workers": 1,
+   "tests": 15,
+   "load": 4,
+   "ms": {
+    "playwright": 1937,
+    "flashwright": 803,
+    "bonker": 712
+   },
+   "runs": {
+    "playwright": [
+     2049,
+     1936,
+     1937
+    ],
+    "flashwright": [
+     838,
+     779,
+     803
+    ],
+    "bonker": [
+     712,
+     702,
+     789
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:setup",
+   "workers": 4,
+   "tests": 15,
+   "load": 4,
+   "ms": {
+    "playwright": 1999,
+    "flashwright": 800,
+    "bonker": 732
+   },
+   "runs": {
+    "playwright": [
+     2060,
+     1962,
+     1999
+    ],
+    "flashwright": [
+     990,
+     794,
+     800
+    ],
+    "bonker": [
+     735,
+     732,
+     712
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:backend",
+   "workers": 1,
+   "tests": 15,
+   "load": 4,
+   "ms": {
+    "playwright": 2891,
+    "flashwright": 1233,
+    "bonker": 1075
+   },
+   "runs": {
+    "playwright": [
+     2920,
+     2826,
+     2891
+    ],
+    "flashwright": [
+     1289,
+     1213,
+     1233
+    ],
+    "bonker": [
+     1080,
+     1072,
+     1075
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:backend",
+   "workers": 4,
+   "tests": 15,
+   "load": 3,
+   "ms": {
+    "playwright": 2888,
+    "flashwright": 1233,
+    "bonker": 1078
+   },
+   "runs": {
+    "playwright": [
+     2926,
+     2888,
+     2846
+    ],
+    "flashwright": [
+     1448,
+     1233,
+     1209
+    ],
+    "bonker": [
+     1074,
+     1089,
+     1078
+    ]
+   },
+   "machine": "AMD EPYC 9V74 80-Core Processor, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:failure",
+   "workers": 1,
+   "tests": 15,
+   "load": 1,
+   "ms": {
+    "playwright": 5216,
+    "flashwright": 1854,
+    "bonker": 1550
+   },
+   "runs": {
+    "playwright": [
+     5592,
+     5198,
+     5216
+    ],
+    "flashwright": [
+     2107,
+     1854,
+     1836
+    ],
+    "bonker": [
+     1738,
+     1541,
+     1550
+    ]
+   },
+   "machine": "Intel(R) Xeon(R) 6975P-C, 4 cores, 15 GB, linux"
+  },
+  {
+   "scenario": "workload:failure",
+   "workers": 4,
+   "tests": 15,
+   "load": 1,
+   "ms": {
+    "playwright": 5250,
+    "flashwright": 1885,
+    "bonker": 1562
+   },
+   "runs": {
+    "playwright": [
+     5298,
+     5250,
+     5233
+    ],
+    "flashwright": [
+     2060,
+     1885,
+     1875
+    ],
+    "bonker": [
+     1560,
+     1562,
+     1602
+    ]
+   },
+   "machine": "Intel(R) Xeon(R) 6975P-C, 4 cores, 15 GB, linux"
+  },
+  {
+   "scenario": "workload:broken",
+   "workers": 1,
+   "tests": 15,
+   "load": 1,
+   "ms": {
+    "playwright": 5492,
+    "flashwright": 2049,
+    "bonker": 1676
+   },
+   "runs": {
+    "playwright": [
+     5509,
+     5492,
+     5491
+    ],
+    "flashwright": [
+     2291,
+     2049,
+     2008
+    ],
+    "bonker": [
+     1751,
+     1669,
+     1676
+    ]
+   },
+   "machine": "Intel(R) Xeon(R) 6975P-C, 4 cores, 15 GB, linux"
+  },
+  {
+   "scenario": "workload:broken",
+   "workers": 4,
+   "tests": 15,
+   "load": 3,
+   "ms": {
+    "playwright": 5534,
+    "flashwright": 2092,
+    "bonker": 1752
+   },
+   "runs": {
+    "playwright": [
+     5609,
+     5534,
+     5470
+    ],
+    "flashwright": [
+     2246,
+     2092,
+     1959
+    ],
+    "bonker": [
+     1752,
+     1698,
+     1777
+    ]
+   },
+   "machine": "Intel(R) Xeon(R) 6975P-C, 4 cores, 15 GB, linux"
+  },
+  {
+   "scenario": "workload:screenshot",
+   "workers": 1,
+   "tests": 15,
+   "load": 1,
+   "ms": {
+    "playwright": 3343,
+    "flashwright": 2133,
+    "bonker": 1777
+   },
+   "runs": {
+    "playwright": [
+     3345,
+     3343,
+     3338
+    ],
+    "flashwright": [
+     2148,
+     1954,
+     2133
+    ],
+    "bonker": [
+     1686,
+     1777,
+     1778
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:screenshot",
+   "workers": 4,
+   "tests": 15,
+   "load": 2,
+   "ms": {
+    "playwright": 3324,
+    "flashwright": 1982,
+    "bonker": 1737
+   },
+   "runs": {
+    "playwright": [
+     3311,
+     3324,
+     3331
+    ],
+    "flashwright": [
+     2198,
+     1896,
+     1982
+    ],
+    "bonker": [
+     1737,
+     1703,
+     1751
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:capture",
+   "workers": 1,
+   "tests": 15,
+   "load": 2,
+   "ms": {
+    "playwright": 3307,
+    "flashwright": 1658,
+    "bonker": 1456
+   },
+   "runs": {
+    "playwright": [
+     3422,
+     3297,
+     3307
+    ],
+    "flashwright": [
+     1693,
+     1622,
+     1658
+    ],
+    "bonker": [
+     1445,
+     1471,
+     1456
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  },
+  {
+   "scenario": "workload:capture",
+   "workers": 4,
+   "tests": 15,
+   "load": 2,
+   "ms": {
+    "playwright": 3327,
+    "flashwright": 1713,
+    "bonker": 1445
+   },
+   "runs": {
+    "playwright": [
+     3376,
+     3299,
+     3327
+    ],
+    "flashwright": [
+     1974,
+     1713,
+     1688
+    ],
+    "bonker": [
+     1482,
+     1445,
+     1435
+    ]
+   },
+   "machine": "INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, 16 GB, linux"
+  }
+ ]
+}
