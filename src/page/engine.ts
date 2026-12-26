@@ -452,6 +452,12 @@ class Engine extends Values {
     this.growing.disconnect()
     return true
   }
+  /** Waits a frame when the focus is on nothing, or on something hidden that is about to pass it on. */
+  async focusLanded(most: number) {
+    const at = document.activeElement
+    if (!at || at === document.body || at === document.documentElement || at.getAttribute('aria-hidden') === 'true' || !isVisible(at)) await this.drawn(most)
+    return true
+  }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
   /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does
@@ -459,6 +465,10 @@ class Engine extends Values {
    *  because a browser reports sizes last, once every animation callback of the frame has run. */
   async inFrame<T>(work: () => T, most: number): Promise<T> {
     const clock = real()
+    // What the input set off in slices comes first: a list that React filters a little at a time, say. An idle
+    // page takes these turns in well under a millisecond.
+    const late = clock.now() + 100
+    await this.turns(20, () => clock.now() > late)
     await new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
       clock.requestAnimationFrame(() => {

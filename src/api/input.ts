@@ -59,7 +59,16 @@ export class Keyboard {
     this.pressed.delete(entry.code)
     await this.page.driver.key({ type: 'up', ...entry, modifiers: this.modifiers(), repeat: false })
   }
-  async press(combo: string, options: { delay?: number } = {}) { await this.page.beforeInput(); await this.strike(combo, options); await this.page.afterInput() }
+  async press(combo: string, options: { delay?: number } = {}) {
+    await this.page.beforeInput()
+    const tab = /(^|\+)Tab$/.test(combo)
+    if (tab || this.tabbed) await this.page.focusLanded()
+    this.tabbed = tab
+    await this.strike(combo, options)
+    await this.page.afterInput()
+  }
+  /** Whether the last key was Tab, and the page may still be moving the focus. */
+  private tabbed = false
   private async strike(combo: string, options: { delay?: number }) {
     const parts: string[] = []
     let part = ''
@@ -74,6 +83,8 @@ export class Keyboard {
   }
   async type(text: string, options: { delay?: number } = {}) {
     await this.page.beforeInput()
+    if (this.tabbed) await this.page.focusLanded()
+    this.tabbed = false
     for (const char of text) {
       if (keys.has(char)) await this.strike(char, options)
       else {

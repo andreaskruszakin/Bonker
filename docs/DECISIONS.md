@@ -43,6 +43,15 @@ Waiting less than Playwright broke real tests, so these rules hold:
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
   Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
   a short animation right after the click, and WebKit missed it in 27% of the runs.
+- That look, and the next action on an element, first let the page take 20 turns, 100 ms at most. React applies a
+  slow change in slices, and our one message fell between two of them: a test that filtered a list and pressed
+  the arrow got the old list in 13 of 24 runs on a development server. Playwright passed because it sends more
+  messages and arrives later. An idle page takes 20 turns in well under a millisecond.
+- Tab, and the key after a Tab, wait a frame when the focus is on nothing or on something hidden. A dialog's
+  focus trap has a hidden guard past its last field, and puts the focus back a frame after Tab got there. Bonker
+  sent the next Tab a millisecond later, and the focus walked out of the dialog in 42 of 90 runs on a busy
+  machine. Playwright takes a few milliseconds per key, so it fell into the same gap in 11 of 280. We tried a
+  frame after every key first. A test with 230 arrow presses ran out of its 30 seconds.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.
@@ -171,3 +180,16 @@ it opens no tab of its own and reads the sites that are open.
 `scripts/compare-playwright.mjs` reads Playwright's type files and writes `docs/PLAYWRIGHT.md`. A test
 fails when the list and the code disagree. Using something on the list throws one sentence that names it,
 because an option that is ignored without a word turns a test into one that proves less than it says.
+
+## A change to the app picks its tests, 26 December 2026
+
+Playwright's `--only-changed` follows imports, and no browser test imports the app it opens. Change a
+button and it runs nothing. Vite's development server sends every source file on its own, so the address a page
+asks for names the file. Bonker writes down what each test's pages asked a local server for, in
+`test-results/.loaded.json`, and reads it back on the next run. The addresses were there already, because the
+engine reports every request.
+
+A changed file belongs to an address when its path ends with it. In a repo with two apps that can pick the tests of
+both. What it can't see: code a bundler has joined into one file, code that runs only on the
+server, and a login that one test does for the others. The first two are named in the output. So this is for
+the loop while you work, and the whole suite still runs before a merge.

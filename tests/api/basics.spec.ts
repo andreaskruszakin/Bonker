@@ -81,6 +81,33 @@ test('a press counts when the page draws over the spot as it goes down', async (
   await page.getByRole('button', { name: 'Pick' }).click({ timeout: 2000 })
   expect(await page.title()).toBe('1')
 })
+test('Tab waits until the page has dealt with the last one', async ({ page }) => {
+  // A dialog's focus trap: a guard sits past the last field, and a frame later the page moves the focus back to the first.
+  await page.setContent(`<!doctype html><input id="before"><div role="dialog"><input id="first"><input id="last"><span id="guard" tabindex="0"></span></div><input id="after">
+    <script>guard.onfocus = () => { guard.blur(); requestAnimationFrame(() => first.focus()) }</script>`)
+  await page.locator('#first').focus()
+  for (let lap = 0; lap < 10; lap++) {
+    for (let step = 0; step < 3; step++) await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    expect(await page.evaluate(() => document.activeElement!.id)).toBe('first')
+  }
+})
+test('the next key comes after what the last input set off, also when the page does that in slices', async ({ page }) => {
+  // React renders a slow list this way: a few milliseconds at a time, one message to itself per slice.
+  await page.setContent(`<!doctype html><input id="search"><p id="list">all</p><p id="chosen"></p><script>
+    const { port1, port2 } = new MessageChannel()
+    let left = 0
+    port1.onmessage = () => { for (const end = performance.now() + 4; performance.now() < end;); if (--left) port2.postMessage(0); else list.textContent = search.value }
+    search.oninput = () => { left = 10; port2.postMessage(0) }
+    search.onkeydown = () => { chosen.textContent = list.textContent }
+  </script>`)
+  const search = page.locator('#search')
+  for (const word of ['one', 'two', 'three', 'four', 'five']) {
+    await search.fill(word)
+    await search.press('ArrowDown')
+    expect(await page.locator('#chosen').textContent()).toBe(word)
+  }
+})
 test('the next look after a resize or a wheel sees what the page did about it', async ({ page }) => {
   await page.setContent(`<body style="height:4000px"><p>wide</p><script>
     addEventListener('resize', () => requestAnimationFrame(() => { document.querySelector('p').textContent = innerWidth < 500 ? 'narrow' : 'wide' }))
