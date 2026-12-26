@@ -2,6 +2,13 @@
 
 ## 26-12-2026
 
+- Version 0.4.1. It fixes what a harder look at 0.4.0 found, and nothing in a test or a command has to change for it.
+- A page whose script never ends no longer holds up every command after it. `bonker` says that the page has stopped answering after 10 seconds, and `open` and `close` work (`Session.run` in `src/agent/session.ts`). Each command used to queue behind a question the page never answered, which is how a run on GitHub's Mac sat there until its limit of 30 minutes.
+- When a page crashes, everything that waits for it fails with "Page crashed" (`Page.crashed` in `src/api/page.ts`). It used to wait for an answer out of a process that was gone. `page.waitForEvent('crash')` resolves, as in Playwright.
+- A read right after a click waits for the frame that brings the page's answer, up to 2 seconds (`Engine.inFrame` in `src/page/engine.ts`). The limit was 200 ms. With eight WebKit workers on two processors, all 60 tests that read an answer brought by a scroll or a size read it too early, and with the new limit none of the 60 did.
+- A check that can't pass any more fails at once on a page with iframes of its own site too (`realms` in `src/page/engine.ts`, `Page._alone`). Each frame is asked what it has left to do, and one from another site still gets the full time. Such a page used to take 5 seconds.
+- The outline an agent reads says each thing once (`tidy` in `src/page/snapshot.ts`). A row no longer repeats its cells, a list item with one link in it is that link, and the marks between links are gone. Under column headings an empty cell stays, or the next one would read as the wrong column. Hacker News takes 3,594 tokens, from 7,107, and GitHub's page of Playwright 8,407, from 10,608.
+- A picture that a script loads before it puts it into the page counts as something on its way, and a smooth scroll gets up to 1.5 seconds between two steps (`src/page/work.ts`).
 - `bench/suites/where.mjs` times the steps inside a test in Playwright, Flashwright and Bonker, and `bench/report.mjs` draws it for the README (`assets/where.svg`). Two people asked why Bonker is faster, and the biggest part of the answer is what happens between two tests.
 - `bonker click Save` on a page with two Save buttons lists both with their refs (`Session.refOf` in `src/agent/session.ts`). It answered `limit.page is not a function`, in 0.3.0 too. Refs inside an iframe come as `f1e3`, as `look` writes them.
 - `select` with an option that isn't there says which ones are (`selectOption` in `src/page/engine.ts`).

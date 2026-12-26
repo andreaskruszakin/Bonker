@@ -67,7 +67,7 @@ function watch(start: () => void) {
 }
 
 export class PageError extends Error {}
-type Failure = { failed: string; log?: string }
+type Failure = { failed: string; log?: string; windows?: number }
 const oneLine = (text: string, max = 100) => { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat }
 
 /** `<button id="go" class="big">Go</button>`, short enough to read in an error. */
@@ -88,7 +88,7 @@ type Check<T> = () => { done: T } | { wait: string }
 export type Limit = number | { most: number; still: number; sure: number }
 const most = (limit: Limit) => (typeof limit === 'number' ? limit : limit.most)
 const less = (limit: Limit, left: number): Limit => (typeof limit === 'number' ? left : { ...limit, most: left })
-const arriving = () => document.readyState !== 'complete' || [document, ...shadowRoots(document)].some((root) => root.querySelector('[aria-busy=true]') || root.getAnimations().some((animation) => animation.playState === 'running'))
+const arriving = (page = document) => page.readyState !== 'complete' || [page, ...shadowRoots(page)].some((root) => root.querySelector('[aria-busy=true]') || root.getAnimations().some((animation) => animation.playState === 'running'))
 /** Hears of every change in the page, inside its web components too. */
 class Changes {
   private readonly heard = new WeakSet<ShadowRoot>()
@@ -113,8 +113,21 @@ async function turns(count: number, enough: () => boolean = () => false) {
   port1.close()
 }
 /** What brings about a change with no script of the page: a picture or a font on its way, something that plays, a page that reloads itself. */
-const busy = () => arriving() || document.fonts?.status === 'loading' || document.querySelector('animate,animateTransform,animateMotion,set,meta[http-equiv=refresh i],marquee') !== null
-  || [...document.images].some((image) => !image.complete && image.loading !== 'lazy') || [...document.querySelectorAll<HTMLMediaElement>('video,audio')].some((media) => (!media.paused && !media.ended) || media.networkState === media.NETWORK_LOADING)
+const busy = (page: Document) => arriving(page) || page.fonts?.status === 'loading' || page.querySelector('animate,animateTransform,animateMotion,set,meta[http-equiv=refresh i],marquee') !== null
+  || [...page.images].some((image) => !image.complete && image.loading !== 'lazy') || [...page.querySelectorAll<HTMLMediaElement>('video,audio')].some((media) => (!media.paused && !media.ended) || media.networkState === media.NETWORK_LOADING)
+type Realm = Window & { __bonkerWork?: Work; __bonkerClock?: unknown }
+/** The page and every frame in it, from wherever this runs. A frame of the same site can change the page at any time, and
+ *  the page can change the frame, so a wait asks them all. None when one belongs to another site, because nothing
+ *  of that can be seen from here. A frame inside a web component isn't in this list, so whoever asked counts them too.
+ *  Nor from a frame without an origin of its own: Chromium 161 crashes when a `blob:` frame in a page without an address
+ *  looks at the page around it. */
+function realms(): Realm[] | undefined {
+  if (window !== window.parent && window.origin === 'null') return
+  const all: Realm[] = []
+  const visit = (at: Realm) => { if (!at.document) throw undefined; all.push(at); for (let i = 0; i < at.length; i++) visit(at[i] as Realm) }
+  try { visit(window.top as Realm) } catch { return }
+  return all
+}
 /** Whether a change can be a sign that something is on its way. Pages that shift a theme's colours write to the
  *  style of the root for as long as they are open, and that never brings an element. */
 const stirs = (records: MutationRecord[]) => records.some(({ type, attributeName, target }) => type !== 'attributes' || attributeName !== 'style' || (target !== document.documentElement && target !== document.body))
@@ -136,15 +149,20 @@ class Stillness {
     if (this.ms || this.sure) this.changes = new Changes((records) => { this.count++; if (stirs(records)) this.moved = real().now() })
   }
   private proof?: { marks: string; done: boolean }
+  /** How many windows had their say in the last answer of `settled`. */
+  windows = 0
   /**
    * Whether nothing can change the page in the next `left` milliseconds. It has no timer due by then, no frame,
    * request or animation, and no way in from outside. That is asked twice, with everything the page may still
    * have been told in between: two frames, the browser having time to spare and 40 turns. So a slow machine takes
-   * longer to be sure. `again` hears when there is something to ask for the second time.
+   * longer to be sure. `again` hears when there is something to ask for the second time. The frames of the page are
+   * asked the same.
    */
   settled(left: number, again: () => void): boolean {
-    if (!this.sure || !work || window !== window.parent || (window as any).__bonkerClock || !work.shut() || !work.over(left) || busy() || this.changes!.widen()) { this.proof = undefined; return false }
-    const marks = `${work.marks} ${this.count}`
+    const all = this.sure && work ? realms() : undefined
+    if (!all || all.some(({ __bonkerWork: work, __bonkerClock: clock, document }) => !work || clock || !work.shut() || !work.over(left) || busy(document)) || this.changes!.widen()) { this.proof = undefined; return false }
+    this.windows = all.length
+    const marks = `${all.map(({ __bonkerWork: work }) => work!.marks)} ${this.count}`
     if (this.proof?.marks === marks) return this.proof.done && real().now() - this.from >= this.sure
     const proof: { marks: string; done: boolean } = { marks, done: false }
     this.proof = proof
@@ -211,7 +229,7 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
       const left = end - clock.now()
       if (left <= 0) return finish(() => resolve({ failed: 'timeout', log: reason }))
       if (stillness.over()) return finish(() => resolve({ failed: 'still', log: reason }))
-      if (stillness.settled(left, wake)) return finish(() => resolve({ failed: 'idle', log: reason }))
+      if (stillness.settled(left, wake)) return finish(() => resolve({ failed: 'idle', log: reason, windows: stillness.windows }))
       clock.clearTimeout(timer)
       timer = clock.setTimeout(run, Math.min(pause, left))
       pause = Math.min(pause * 1.5, 100)
@@ -498,16 +516,16 @@ class Engine extends Values {
           if (options.editable && !this.editable(element)) return { wait: `${found}\nelement is not editable` }
           return { done: element }
         })
-        if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
+        if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n'), windows: ready.windows }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting()) && !(await still(element, end, options.arrive ? () => this.arrive(element) : undefined))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
+        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting()) && !(await still(element, end, options.arrive ? () => this.arrive(element) : undefined))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log, windows: stillness.windows } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         if (options.scroll !== 'none') bring(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
         if (typeof point === 'string') {
           log = point
           const late = over()
-          if (options.force || late) return { failed: options.force ? 'error' : late!, log: options.force ? 'Element is outside of the viewport' : log }
+          if (options.force || late) return { failed: options.force ? 'error' : late!, log: options.force ? 'Element is outside of the viewport' : log, windows: stillness.windows }
           await frame()
           continue
         }
@@ -516,7 +534,7 @@ class Engine extends Values {
           if (hit !== true) {
             log = hit
             const late = over()
-            if (late) return { failed: late, log }
+            if (late) return { failed: late, log, windows: stillness.windows }
             await new Promise((resolve) => clock.setTimeout(resolve, attempt < 2 ? 16 : 60))
             continue
           }
@@ -649,6 +667,8 @@ class Engine extends Values {
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
+  /** Whether the page let a long wait pass without a frame, as one that nobody can see does. True until it draws again. */
+  private undrawn = false
   /** Runs `look` in the next frame, or after `most` milliseconds without one: after everything the page does
    *  in it, and before it is painted. Painting can take a busy machine 200 ms, and an animation goes on meanwhile. The size of the root is observed
    *  because a browser reports sizes last, once every animation callback of the frame has run. A page that
@@ -660,11 +680,13 @@ class Engine extends Values {
     // moves: a slow machine would then look at the end of the animation instead of its start.
     const always = most > 50
     const closed = document.querySelectorAll('dialog[open]').length < dialogs
-    if ((closed || work?.framed()) && !document.getAnimations().some(running)) most = Math.max(most, 200)
+    const sure = (closed || work?.framed()) && !document.getAnimations().some(running)
+    if (sure) most = Math.max(most, this.undrawn ? 200 : 2000)
     // Asked for before the turns below, or the look would just miss this frame and wait for the one after.
     const frame = new Promise<void>((resolve) => {
-      const late = clock.setTimeout(resolve, most)
+      const late = clock.setTimeout(() => { this.undrawn ||= !!sure; resolve() }, most)
       clock.requestAnimationFrame(() => {
+        this.undrawn = false
         const last = new ResizeObserver(() => { last.disconnect(); clock.clearTimeout(late); resolve() })
         if (document.documentElement) watch(() => last.observe(document.documentElement))
         clock.setTimeout(resolve, 0)

@@ -85,6 +85,14 @@ export class Frame extends LocatorOwner implements Realm {
   /** The document's world if it can be asked something right now, without waiting for one.
    * @internal */
   _live() { return this.world?.dead ? undefined : this.world }
+  /** Whether the page gets round to a script of ours within `ms` milliseconds. One that never ends keeps it from that.
+   *  True when there is no page to ask yet.
+   * @internal */
+  async _answers(ms: number): Promise<boolean> {
+    const world = this._live()
+    if (!world) return true
+    return Promise.race([this._page.driver.evaluate(world.id, '1').then(() => true, () => true), world.gone.catch(() => true), sleep(ms).then(() => false)])
+  }
   /** @internal */ _setWorld(world: World) { this.world?.destroy('Execution context was destroyed, most likely because of a navigation'); this.world = world; this._changed() }
   /** @internal */ _dropWorld(match: (world: World) => boolean, reason = 'Execution context was destroyed, most likely because of a navigation') { if (this.world && match(this.world)) { this.world.destroy(reason); this.world = undefined } }
   /** @internal */ _detach() {
@@ -165,7 +173,7 @@ export class Frame extends LocatorOwner implements Realm {
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         // Something outside may still change it, so ask again. Mostly that is over in a moment. When it isn't, the page
         // takes twice as long to say so each time, and in the end it waits as if it didn't know.
-        if (value?.failed === 'idle' && !this._page._alone()) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
+        if (value?.failed === 'idle' && !this._page._alone(value.windows)) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error

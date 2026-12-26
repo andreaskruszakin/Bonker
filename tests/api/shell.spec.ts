@@ -156,6 +156,21 @@ test('a page is not still while a web component in it changes', async ({}, info)
   } finally { await bonker('close') }
 })
 
+test('a page whose script never ends holds up no command for long', async ({}, info) => {
+  test.setTimeout(60_000)
+  const bonker = shell(info.outputDir, `stuck-${process.pid}`)
+  await writeFile(info.outputPath('page.html'), `<button onclick="setTimeout(() => { for (;;); })">Go</button>`)
+  try {
+    await bonker('open', 'page.html')
+    expect(await bonker('click', 'Go')).toMatchObject({ code: 1, text: expect.stringContaining('The page has stopped answering') })
+    const from = performance.now()
+    expect((await bonker('look')).text).toContain('The page has stopped answering')
+    expect((await bonker('open', 'page.html')).text).toContain('button "Go"')
+    expect((await bonker('click', 'Go')).code).toBe(1)
+    expect((await bonker('close')).text).toBe('closed\n')
+    expect(performance.now() - from).toBeLessThan(30_000)
+  } finally { await bonker('close') }
+})
 test('proof compares finished pages, and never calls two blank ones proof', async ({}, info) => {
   const bonker = shell(info.outputDir, `proof-${process.pid}`)
   await writeFile(info.outputPath('.keep'), '')

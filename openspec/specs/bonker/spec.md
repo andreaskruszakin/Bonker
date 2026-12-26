@@ -251,6 +251,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** an assertion or an action fails, the page has no timer due before the limit, no request, animation or connection, and the test has nothing else going
 - **THEN** it fails within a second, also when the test chose a timeout, and says how long it waited and that nothing was left
 
+#### Scenario: A page with frames
+
+- **WHEN** the page holds iframes of its own site and none of them has anything left to do either
+- **THEN** a check that can't pass fails within a second, and with a frame from another site it takes the time it was given
+
 #### Scenario: Something still on its way
 
 - **WHEN** what a check waits for comes late from a timer, a request, a worker, a frame, a socket, another tab or the test itself
@@ -374,12 +379,26 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 
 ### Requirement: A look at the page sees the last action's result
 
-After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting, or after 20 ms when no frame comes. An assertion SHALL look at once and keep looking.
+After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting. When the page is known to hear something in that frame, Bonker waits up to 2 seconds for it, and otherwise 20 ms. An assertion SHALL look at once and keep looking.
 
 #### Scenario: Reading right after a click
 
 - **WHEN** a test clicks a tab and reads the panel's text on the next line
 - **THEN** the text is the one the click brought up
+
+### Requirement: A page that is gone says so
+
+A call SHALL fail as soon as the page it waits for has crashed, and a command SHALL end when the page has stopped answering.
+
+#### Scenario: A crash
+
+- **WHEN** a page crashes while a test waits for something on it
+- **THEN** the call fails with "Page crashed", and so does every later one on that page
+
+#### Scenario: A script that never ends
+
+- **WHEN** an agent's click starts a script that never ends
+- **THEN** the command says after 10 seconds that the page has stopped answering, and `bonker open` and `bonker close` still work
 
 ### Requirement: One background session per agent
 
@@ -417,6 +436,11 @@ On Linux and macOS an installed `bonker` SHALL reach the open page through a com
 ### Requirement: Every action reports what changed
 
 A command that acts SHALL answer with what changed on the page, console errors and failed requests since the last command.
+
+#### Scenario: A long table
+
+- **WHEN** an agent looks at a page with a table or a list
+- **THEN** each text is there once, and an empty cell under column headings keeps its place
 
 #### Scenario: A button that breaks
 

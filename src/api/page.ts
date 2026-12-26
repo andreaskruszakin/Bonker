@@ -109,16 +109,17 @@ export class Page extends LocatorOwner implements PageHost {
    *  that waits for that looks finished.
    *  @internal */
   _loading(ms: number) { return performance.now() - this.traffic < ms || this.live.size > 0 || this.frames().some((frame) => frame._inflight.size > 0) }
-  /** Whether a page like this one can be told to have nothing left to do. Not with a second tab, a frame, a worker or a
+  /** Whether a page like this one can be told to have nothing left to do. Not with a second tab, a worker or a
    *  socket, because each of those can change it from outside, and neither can what an owner of the window does be known.
    *  @internal */
-  _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context._pages().length === 1 && this.frameMap.size === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
+  _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context._pages().length === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
   /** Whether a click may end the transition that carries its element. Not when somebody watches, in a window or a video.
    *  @internal */
   _arrives() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && !this._context._options.waitForAnimations && !this.video() }
   /** Whether nothing outside the page is about to change it either: no request, no navigation, nothing the test started.
+   *  `windows` is how many the page has asked, and there may be frames it didn't see.
    *  @internal */
-  _alone() { return this._knowable() && !this._loading(50) && !this._goingTo && !this.main._leaving && !this._dialogs && !this.calling && !this.events.busy() && !this._context._busy() && nothingElseGoing() }
+  _alone(windows = 1) { return this._knowable() && windows === this.frameMap.size && !this._loading(50) && !this._goingTo && !this.frames().some((frame) => frame._leaving) && !this._dialogs && !this.calling && !this.events.busy() && !this._context._busy() && nothingElseGoing() }
   /** Calls of the page to functions of the test that have not been answered. */
   private calling = 0
   /** A site can ask for the page to be loaded again after a while. */
@@ -380,7 +381,13 @@ export class Page extends LocatorOwner implements PageHost {
   socketClosed(id: string) { this.live.delete(id); this.sockets.get(id)?._close(); this.sockets.delete(id) }
   /** @internal */ _onFrameShot?: (data: Buffer, timestamp: number) => void
   screencastFrame(data: Buffer, timestamp: number) { this._onFrameShot?.(data, timestamp) }
-  crashed() { this._context._spoil('a crash'); this._gone.end(new Error('Page crashed')); this.emit('crash', this) }
+  crashed() {
+    this._context._spoil('a crash')
+    this._gone.end(new Error('Page crashed'))
+    // Nothing answers from there any more, so whoever waits for an answer hears it now.
+    for (const frame of this.frameMap.values()) frame._dropWorld(() => true, 'Page crashed')
+    this.emit('crash', this)
+  }
   /** Navigations that a recording sent elsewhere, by the document they started as.
    * @internal */
   readonly _moved = new Map<string, { loaderId?: string }>()
@@ -651,7 +658,7 @@ export class Page extends LocatorOwner implements PageHost {
       source.on(name, handler)
       stop = () => source.off(name, handler)
     })
-    try { return await within(name === 'close' ? wait : Promise.race([wait, this._gone.promise]), limit, () => `${label}: Timeout ${limit.limit}ms exceeded while waiting for event "${name}"`) } finally { stop() }
+    try { return await within(name === 'close' || name === 'crash' ? wait : Promise.race([wait, this._gone.promise]), limit, () => `${label}: Timeout ${limit.limit}ms exceeded while waiting for event "${name}"`) } finally { stop() }
   }
   waitForEvent(name: string, options?: EventOptions): Promise<any> { return this._waitForEvent(this, name, options) }
   waitForRequest(match: UrlMatch | ((request: Request) => boolean | Promise<boolean>), options: { timeout?: number } = {}): Promise<Request> {

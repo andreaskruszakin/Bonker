@@ -169,8 +169,23 @@ export class Session {
   /** Between two commands: waits out what the next one would have to wait for, while the agent is thinking. */
   async ready() {
     if (!this.opened || this.page.isClosed()) return
-    await this.page.mainFrame()._call('function() { return this.watch() }', [], true, deadline(1000, 1000)).catch(() => {})
-    await this.page.mainFrame()._shown().catch(() => {})
+    const frame = this.page.mainFrame()
+    // The next command waits behind this, so a page that answers nothing must not keep it.
+    await Promise.race([frame._call('function() { return this.watch() }', [], true, deadline(1000, 1000)).then(() => frame._shown()), sleep(2500)]).catch(() => {})
+  }
+  /** Set once the page has answered nothing for 10 seconds, so that the commands after that hear of it sooner. */
+  private stuck = false
+  /** Fails when the page stops answering before `over`. A script that never ends holds up everything asked of its page,
+   *  and every command after the first with it. */
+  private async frozen(over: () => boolean, most: number): Promise<never> {
+    if (!this.stuck) await sleep(2000)
+    while (!over()) {
+      const answers = await this.page.mainFrame()._answers(this.stuck ? Math.min(most, 1000) : most)
+      if (!answers && !over()) { this.stuck = true; throw new Error('The page has stopped answering. One of its scripts has been running for more than 10 seconds.\nbonker open starts over, and bonker close ends it.') }
+      this.stuck = false
+      await sleep(1000)
+    }
+    return new Promise(() => {})
   }
   /** Whether the page has been still for so long that nothing more is on its way. A page with frames in it is
    *  never sure, because only the top one is watched. */
@@ -309,10 +324,15 @@ export class Session {
   // ---- the commands
 
   async run(call: Call): Promise<Reply> {
-    const { name, args, flags, cwd } = call
-    if (name === 'open') return this.open(call)
-    if (name === 'proof') return proof(call)
+    if (call.name === 'open') return this.open(call)
+    if (call.name === 'proof') return proof(call)
     if (!this.opened) throw new Error('No page is open. Start with: bonker open <url>')
+    let over = false
+    // A page that is being left for another may take its time.
+    try { return await Promise.race([this.perform(call), this.frozen(() => over, ['goto', 'back', 'reload'].includes(call.name) ? 30_000 : 10_000)]) } finally { over = true }
+  }
+  private async perform(call: Call): Promise<Reply> {
+    const { name, args, flags, cwd } = call
     // Without one the context's own limit counts, and a wait on a page that has come to rest ends sooner.
     const timeout = flags.timeout === undefined ? undefined : milliseconds(flags.timeout, 10_000)
     const page = this.page

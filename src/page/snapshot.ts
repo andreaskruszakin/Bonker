@@ -41,7 +41,7 @@ export function snapshot(root: Element, options: SnapshotOptions = {}): string {
   if (options.refs === 'usable') {
     const holds = (item: Item): boolean => item.children.some((child) => typeof child !== 'string' && ((child.role !== 'generic' && usable.has(child.role)) || holds(child)))
     const flatten = (items: (Item | string)[]): (Item | string)[] => items.flatMap((item) => { if (typeof item === 'string') return [item]; const wraps = holds(item); item.children = flatten(item.children); return item.role === 'generic' && !item.name && (wraps || !item.children.length) ? item.children : [item] })
-    top.splice(0, top.length, ...flatten(top))
+    top.splice(0, top.length, ...tidy(flatten(top)))
   }
   const lines: string[] = []
   const quote = (value: string) => (/^[\w][^:#"'{}[\]\n]*$/.test(value) ? value : JSON.stringify(value))
@@ -65,6 +65,32 @@ export function snapshot(root: Element, options: SnapshotOptions = {}): string {
   }
   print(top, '')
   return lines.join('\n')
+}
+/** Parts of a list or a table that say nothing by themselves. */
+const wrapping = new Set(['list', 'listitem', 'cell', 'row', 'table', 'directory', 'group'])
+const words = (items: (Item | string)[]): string => items.map((item) => (typeof item === 'string' ? item : item.name || words(item.children))).join(' ')
+/** What a page draws between two links to keep them apart. */
+const between = /^[|·•(),.;:/›»\s]+$/
+const bare = (text: string) => text.replace(/[|·•(),.;:/›»\s]+/g, '')
+const tells = (child: Item | string): boolean => typeof child !== 'string' && (usable.has(child.role) || child.role === 'heading' || child.states.length > 0 || child.value !== undefined || child.children.some(tells))
+const headed = (item: Item): boolean => item.children.some((child) => typeof child !== 'string' && (child.role === 'columnheader' || (child.role !== 'table' && headed(child))))
+/** Says each thing once, because an agent pays for every word it reads. A row is named after all that is in it, so
+ *  either the name goes or what is inside, whichever says less. */
+function tidy(items: (Item | string)[], columns = false): (Item | string)[] {
+  const kept = items.filter((item, at) => typeof item !== 'string' || !between.test(item) || items.length === 1 || typeof items[at - 1] === 'string' || typeof items[at + 1] === 'string')
+  return kept.flatMap((item) => {
+    if (typeof item === 'string') return [item]
+    const { role, states } = item
+    // Under column headings an empty cell holds its place, or the ones after it would read as the wrong column.
+    item.children = tidy(item.children, role === 'table' ? headed(item) : columns)
+    if (item.name && item.children.length && bare(words(item.children)) === bare(item.name)) {
+      if (!item.children.some(tells) && (role !== 'row' || item.children.length === 1)) item.children = []
+      else if (!usable.has(role)) item.name = ''
+    }
+    if (!wrapping.has(role) || item.name || item.value !== undefined) return [item]
+    if (!item.children.length && states.every((state) => state === '[offscreen]')) return columns && role === 'cell' ? [item] : []
+    return !states.length && item.children.length === 1 && typeof item.children[0] !== 'string' && role !== 'table' ? item.children : [item]
+  })
 }
 const box = (element: Element) => { const { x, y, width, height } = element.getBoundingClientRect(); return `[box=${[x, y, width, height].map(Math.round).join(',')}]` }
 function states(element: Element, role: string) {
