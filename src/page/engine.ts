@@ -760,7 +760,7 @@ class Engine extends Values {
         chosen.push(option)
         left.splice(at, 1)
       })
-      if (left.length) return { wait: 'did not find some options' }
+      if (left.length) return { wait: `did not find some options, only ${[...select.options].slice(0, 20).map(({ label }) => JSON.stringify(label)).join(', ') || 'an empty list'}` }
       if (chosen.some(isDisabled)) return { wait: 'option being selected is not enabled' }
       if (select.multiple) for (const option of select.options) option.selected = false
       for (const option of chosen) option.selected = true

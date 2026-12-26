@@ -193,7 +193,7 @@ export class Session {
   private async read(options: { depth?: number } = {}): Promise<string> {
     const frames = this.page.frames()
     const parts = await Promise.all(frames.map(async (frame, index) => {
-      const text = await Promise.race([frame._call('function(o) { return this.snapshot(o) }', [{ value: { refs: 'usable', ...options } }], true, { end: Date.now() + 5000, limit: 5000, left: () => 5000, over: () => false } as any).then(({ value }) => String(value)), sleep(5000).then(() => '')]).catch(() => '')
+      const text = await Promise.race([frame._call('function(o) { return this.snapshot(o) }', [{ value: { refs: 'usable', ...options } }], true, deadline(5000, 5000)).then(({ value }) => String(value)), sleep(5000).then(() => '')]).catch(() => '')
       if (!index) return text
       return text && `- frame ${JSON.stringify(frame.name() || frame.url())}:\n${text.replaceAll('[ref=', `[ref=f${index}`).split('\n').map((line) => `  ${line}`).join('\n')}`
     }))
@@ -214,7 +214,7 @@ export class Session {
     this.shownUrl = url
     this.shownTitle = title
     const from = whole || turned ? undefined : this.top
-    const view = await page.mainFrame()._call('function(from, jumped) { return this.view(from, jumped) }', [{ value: from }, { value: moved && !turned }], true, { end: Date.now() + 5000, limit: 5000, left: () => 5000, over: () => false } as any).then(({ value }) => value as { top: number; height: number; heading?: string; blocked?: string }, () => undefined)
+    const view = await page.mainFrame()._call('function(from, jumped) { return this.view(from, jumped) }', [{ value: from }, { value: moved && !turned }], true, deadline(5000, 5000)).then(({ value }) => value as { top: number; height: number; heading?: string; blocked?: string }, () => undefined)
     const jump = view && from !== undefined ? view.top - from : 0
     this.top = view?.top
     const far = Math.abs(jump) > (view?.height ?? 0) / 2
@@ -273,7 +273,12 @@ export class Session {
       await sleep(50)
     }
   }
-  private async refOf(locator: Locator) { return (await locator._ask<string | null>('refFor', () => [], { end: Date.now() + 2000, limit: 2000, left: () => 2000, over: () => false } as any)).value ?? '?' }
+  /** What `look` calls it: `e12`, or `f1e3` for something in the page's first iframe. */
+  private async refOf(locator: Locator) {
+    const { value, frame } = await locator._ask<string | null>('refFor', () => [], deadline(2000, 2000))
+    const index = this.page.frames().indexOf(frame)
+    return value === null ? '?' : `${index > 0 ? `f${index}` : ''}${value}`
+  }
   private async code(locator: Locator) {
     const own = await locator.toCode({ timeout: 5000 }).catch(() => String(locator))
     let inside = ''

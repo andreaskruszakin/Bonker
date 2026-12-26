@@ -2,6 +2,8 @@
 
 ## 26-12-2026
 
+- `bonker click Save` on a page with two Save buttons lists both with their refs (`Session.refOf` in `src/agent/session.ts`). It answered `limit.page is not a function`, in 0.3.0 too. Refs inside an iframe come as `f1e3`, as `look` writes them.
+- `select` with an option that isn't there says which ones are (`selectOption` in `src/page/engine.ts`).
 - A click on something in a box that scrolls smoothly waits for the browser to say that the scroll is over (`scrolling` in `src/page/work.ts`). It used to go by 100 ms without a step. In Firefox 11 of 12 clicks came too early because of that, and GitHub's slow Mac did the same in WebKit.
 - In a whole Chrome on Windows a worker always has two contexts (`clearsSlowly` in `src/runner/fixtures.ts`), and a browser that took more than two seconds to pass one on is not asked again (`Browser._slowToPass`). Its first `Network.clearBrowserCache` took 0.6 s in the middle of 576 tries and 2.2 s at worst, and in a small file the next test waited for that.
 - A click on something that slides in no longer waits for it to arrive. It takes the transition to its end and presses there (`Engine.arrive` in `src/page/engine.ts`). `use: { waitForAnimations: true }` turns that off. The README has a table of the three places where Bonker works differently from Playwright.
