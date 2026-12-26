@@ -10744,6 +10744,11 @@ var FirefoxBrowser = class _FirefoxBrowser {
     this.pipe.abandon(sessionId);
     page?.destroyed();
   }
+  /** Closes a page without waiting for it to say so. */
+  drop(page) {
+    void page.close(false);
+    this.detached(page.sessionId, page.id);
+  }
   downloadCreated({ uuid, pageTargetId, frameId, url: url2, suggestedFileName }) {
     const page = this.pages.get(pageTargetId);
     if (!page) return;
@@ -10861,11 +10866,20 @@ var FirefoxContext = class {
     }
     await Promise.all(jobs);
   }
+  /** On Windows the process of a page dies while it starts about once in 60 times, before anything has run in
+   *  it. Firefox says so and then nothing more, so the page is given up and another one takes its place. */
   async newPage() {
-    const { targetId } = await this.send("newPage");
-    const page = this.browser.page(targetId);
-    await page.ready;
-    return page;
+    for (let tries = 1; ; tries++) {
+      const { targetId } = await this.send("newPage");
+      const page = this.browser.page(targetId);
+      try {
+        await page.ready;
+        return page;
+      } catch (error) {
+        if (!page.crashed || tries === 3) throw error;
+        this.browser.drop(page);
+      }
+    }
   }
   async cookies() {
     const { cookies: cookies2 } = await this.send("getCookies");
@@ -10987,6 +11001,7 @@ var FirefoxPage = class {
   ready;
   /** The page is past its first document, so it counts as one. */
   started = false;
+  crashed = false;
   events = new Hub();
   settle;
   mainFrameId = "";
@@ -11112,7 +11127,11 @@ ${stackLines(stack)}` });
       const realm = this.realms.get(executionContextId);
       if (realm) this.host.fileChooserOpened(realm.frameId, { objectId: toRemote(realm, element).objectId }, false);
     });
-    on2("Page.crashed", () => this.host.crashed());
+    on2("Page.crashed", () => {
+      this.crashed = true;
+      this.settle.reject(new Error("Page crashed"));
+      this.host.crashed();
+    });
     on2("Page.screencastFrame", ({ data, timestamp }) => {
       this.post("Page.screencastFrameAck");
       this.clockOffset ??= Date.now() / 1e3 - timestamp;
