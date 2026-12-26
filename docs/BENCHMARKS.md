@@ -65,6 +65,21 @@ Playwright 1.66.1, Flashwright 1.64.1-flashwright.19 and Bonker 0.4.0, all in Ch
 Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker. These are geometric means, so a long suite counts as much as a short one.
 The small suites hold a single file, and a file runs in one worker, so they aren't run with four.
 
+## What an agent reads
+
+Four whole web pages read to the end, in tokens, and four commands in a row, open, fill, click and close.
+
+| Tool | Version | Tokens | Time |
+| --- | --- | ---: | ---: |
+| FlashBrowse | 1.14.1 | 35,200 | 2.35 s |
+| Bonker | 0.4.2 | 35,303 | **0.50 s** |
+| agent-browser | 0.45.1 | 56,487 | 0.57 s |
+| Playwright CLI | 0.1.27 | 81,018 | 3.67 s |
+
+FlashBrowse and Bonker tie on tokens. After a click Bonker says a few words more than FlashBrowse and agent-browser, 91
+tokens against 69 and 74, and Playwright CLI says 214. [bench/agents](../bench/agents/README.md) has the scripts, every
+round and what is counted.
+
 ## Where the difference comes from
 
 - Bonker passes a cleared context on to the next test in Chromium, and so does Flashwright. Playwright makes a new one. That is a real difference
