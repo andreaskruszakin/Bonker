@@ -33,7 +33,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install the browsers
         run: |
-          pnpm exec playwright install --only-shell chromium
+          pnpm exec playwright install chromium
           pnpm exec playwright install webkit firefox
       - name: Install FFmpeg
         run: ${{ runner.os == 'Windows' && 'choco install ffmpeg --no-progress -y' || 'brew install ffmpeg' }}

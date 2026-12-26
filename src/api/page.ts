@@ -112,7 +112,7 @@ export class Page extends LocatorOwner implements PageHost {
   /** Whether a page like this one can be told to have nothing left to do. Not with a second tab, a frame, a worker or a
    *  socket, because each of those can change it from outside, and neither can what an owner of the window does be known.
    *  @internal */
-  _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context.pages().length === 1 && this.frameMap.size === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
+  _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context._pages().length === 1 && this.frameMap.size === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
   /** Whether nothing outside the page is about to change it either: no request, no navigation, nothing the test started.
    *  @internal */
   _alone() { return this._knowable() && !this._loading(50) && !this._goingTo && !this.main._leaving && !this._dialogs && !this.calling && !this.events.busy() && !this._context._busy() && nothingElseGoing() }
@@ -351,7 +351,7 @@ export class Page extends LocatorOwner implements PageHost {
     request._settle()
     const frame = this.frameMap.get(request._info.frameId ?? '')
     if (frame?._inflight.delete(id)) frame._idle()
-    if (frame?._code.delete(id) && !frame._code.size) frame._changed()
+    if (frame?._code.delete(id)) frame._codeCame()
     // An answer without content (204, a download) ends a navigation that never commits.
     if (frame?._leaving && request.isNavigationRequest() && [204, 205].includes(request._response?.status() ?? 0)) { frame._leaving = undefined; frame._changed() }
   }

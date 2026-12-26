@@ -12,7 +12,7 @@ import { nearest } from './nearest.ts'
 import type { Work } from './work.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
-let work = (window as any).__bonkerWork as Work | undefined
+const work = (window as any).__bonkerWork as Work | undefined
 const own: Real = {
   setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), ...work?.native, now: performance.now.bind(performance),
 }
@@ -546,11 +546,10 @@ class Engine extends Values {
     for (let round = 0; round < 4 && !quiet(20); round++) { if (!work || document.getAnimations().some(moving)) return false; await this.turns(20) }
     return quiet(20)
   }
-  /** Notes the page's work from here on, in an empty page that no script of ours has run in. */
-  adopt(script: string) { this.evaluateText(script, null, []); work = (window as any).__bonkerWork }
   async turns(count: number, enough?: () => boolean) { await turns(count, enough); return true }
-  /** The same for a page that has just arrived. One that has set nothing for later is done as it is. */
-  async built(count: number) { if (!finished()) await turns(count); return true }
+  /** The same for a page that has just arrived. One that has set nothing for later is done as it is, unless a `fresh`
+   *  script has come that may not have run yet. */
+  async built(count: number, fresh: boolean) { if (fresh || !finished()) await turns(count); return true }
   /** How often the page added or removed something, and when it last did, from the moment the engine arrives. */
   private growth = { count: 0, at: real().now() }
   private readonly growing = new MutationObserver(() => { this.growth = { count: this.growth.count + 1, at: real().now() } })
@@ -560,9 +559,9 @@ class Engine extends Values {
    *  because they count the page's work and never the clock. The 20 ms are for what the page has set for
    *  later, so a page that has set nothing doesn't wait them. A page that never stops gets `most`
    *  milliseconds. Time in which it was frozen is given back, up to `limit` in all: a new page in WebKit
-   *  on a Mac can stop for over a second and then carry on building. */
-  async calm(most: number, limit = most) {
-    if (finished()) { this.growing.disconnect(); return true }
+   *  on a Mac can stop for over a second and then carry on building. Behind a `fresh` script nothing is skipped. */
+  async calm(most: number, limit: number, fresh: boolean) {
+    if (!fresh && finished()) { this.growing.disconnect(); return true }
     const clock = real()
     const last = clock.now() + limit
     let end = clock.now() + most
@@ -571,10 +570,10 @@ class Engine extends Values {
       seen = this.growth.count
       const grew = () => seen !== this.growth.count
       await this.turns(30, grew)
-      if (!grew() && quiet(20)) break
+      if (!fresh && !grew() && quiet(20)) break
       // Asked for even when the 20 ms are over. Timers run in the order they are due, so one the page set
       // earlier and a slow machine is late with still runs before this one.
-      if (!grew()) await new Promise((resolve) => clock.setTimeout(resolve, Math.max(0, 20 - (clock.now() - this.growth.at))))
+      if (!grew()) await new Promise((resolve) => clock.setTimeout(resolve, Math.max(0, 20 - (clock.now() - (fresh ? from : this.growth.at)))))
       // One round takes about 20 ms. What is far over that is the page standing still.
       end = Math.min(last, end + Math.max(0, clock.now() - from - 100))
     }
@@ -588,18 +587,18 @@ class Engine extends Values {
     return true
   }
   /** Resolves once the page has drawn a frame after the last input and done the work that frame set off,
-   *  such as a list that draws more rows when it scrolls. */
+   *  such as a list that draws more rows when it scrolls. A timer that is about to run belongs to the answer too. */
   async answered(most: number) {
     const { typed } = this
     if (typed) {
       await this.turns(20)
-      const idle = !typed.stirred() && done(0)
+      const idle = !typed.stirred() && done(20)
       typed.end()
       if (idle) return true
     }
     const { now } = real()
     const end = now() + 50
-    do { await this.inFrame(() => {}, most); await this.turns(20) } while (work?.idling() && now() < end)
+    do { await this.inFrame(() => {}, most); await this.turns(20) } while ((work?.idling() || work?.due(20)) && now() < end)
     return true
   }
   /** Text went into a field, and from here on this knows whether the page did anything about it. A frame
@@ -630,7 +629,8 @@ class Engine extends Values {
     // The page is known to hear something in that frame, so a late one is worth its wait. Not while something
     // moves: a slow machine would then look at the end of the animation instead of its start.
     const always = most > 50
-    if (work?.framed() && !document.getAnimations().some(running)) most = Math.max(most, 200)
+    const closed = document.querySelectorAll('dialog[open]').length < dialogs
+    if ((closed || work?.framed()) && !document.getAnimations().some(running)) most = Math.max(most, 200)
     // Asked for before the turns below, or the look would just miss this frame and wait for the one after.
     const frame = new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
@@ -1000,21 +1000,29 @@ export function deepActive() {
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
   return active
 }
-/** Still means the same box on two looks at least most of a frame apart. */
+/** Still means the same box on two looks, with a frame of the page between them and whatever its timers owed it in 12 ms.
+ *  A slow machine draws several frames before it gets to a timer, and a box that a timer moves stands still in all of
+ *  them. Timers run in the order they are due, so one of ours is behind the page's. */
 async function still(element: Element, end: number) {
   const look = () => { const { x, y, width, height } = element.getBoundingClientRect(); return `${x},${y},${width},${height}` }
   const clock = real()
   let before = look()
-  let at = clock.now()
+  let moved = -Infinity
+  let again = true
   for (;;) {
-    const now = await frame()
+    await Promise.all([frame(), new Promise((resolve) => clock.setTimeout(resolve, 12))])
     if (!element.isConnected) return false
-    if (now - at < 12) continue
     const after = look()
-    if (after === before) return true
-    if (clock.now() >= end) return false
+    const now = clock.now()
+    if (after === before) {
+      // With a timer set for the next moment it may be between two steps. That is worth one more look, and more of
+      // them for something that has just moved.
+      if (!work?.due(20)) return true
+      if (now - moved > 250) { if (!again) return true; again = false }
+    }
+    if (now >= end) return false
+    if (after !== before) moved = now
     before = after
-    at = now
   }
 }
 

@@ -79,10 +79,11 @@ test('storage can be read and written from the test', async ({ page }) => {
 test('dropping the routes can wait for the ones at work', async ({ page }) => {
   await page.goto(base)
   let ended = false
-  await page.route('**/late', async (route) => { await new Promise((done) => setTimeout(done, 300)); ended = true; await route.fulfill({ body: 'late' }) })
+  let begin = () => {}
+  const begun = new Promise<void>((done) => { begin = done })
+  await page.route('**/late', async (route) => { begin(); await new Promise((done) => setTimeout(done, 300)); ended = true; await route.fulfill({ body: 'late' }) })
   const call = page.evaluate(() => fetch('/late').then((answer) => answer.text()))
-  await expect.poll(() => page.evaluate(() => 1)).toBe(1)
-  await page.waitForTimeout(100)
+  await begun
   await page.unrouteAll({ behavior: 'wait' })
   expect(ended).toBe(true)
   expect(await call).toBe('late')
@@ -177,4 +178,16 @@ test('Chromium counts the code and the styles a page used', async ({ page, brows
   await page.coverage.startJSCoverage({ resetOnNavigation: false })
   await page.goto('http://covered.test/again')
   expect((await page.coverage.stopJSCoverage()).some(({ url }) => url.endsWith('/a.js'))).toBe(true)
+})
+
+test('a message into a frame comes from the page around it', async ({ page }) => {
+  await page.setContent(`<iframe srcdoc="<script>addEventListener('message', ({ source, origin, data }) => { document.title = [data, source === parent, source === window, origin === String(parent.origin)].join() })</script>"></iframe>
+    <button onclick="document.querySelector('iframe').contentWindow.postMessage('page', '*')">Send</button>`)
+  const title = () => page.frames()[1]!.title()
+  await page.evaluate(() => { document.querySelector('iframe')!.contentWindow!.postMessage('test', '*') })
+  await expect.poll(title).toBe('test,true,false,true')
+  await page.getByRole('button').click()
+  await expect.poll(title).toBe('page,true,false,true')
+  // A page may put its own function there.
+  expect(await page.evaluate(() => { const own = () => 'own'; window.postMessage = own; return window.postMessage === own })).toBe(true)
 })

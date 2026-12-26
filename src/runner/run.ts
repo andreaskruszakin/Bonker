@@ -14,10 +14,10 @@ import { loadsFile, readLoads, saveLoads } from './loads.ts'
 import { changedFiles, reach, readTestList } from './pick.ts'
 import { makeReporters, type Reporter } from './reporters.ts'
 import { ServerPool } from './server.ts'
-import { readFile, readFixture, type Suite, type TestCase } from './suite.ts'
+import { browserOptions, readFile, type FixtureTable, type Suite, type TestCase } from './suite.ts'
 
 export type ToWorker =
-  | { kind: 'init'; configFile?: string; folder: string; overrides: Overrides; project: number; workerIndex: number; parallelIndex: number; entry: string; warm?: string; browser?: 'now' | 'read' }
+  | { kind: 'init'; configFile?: string; folder: string; overrides: Overrides; project: number; workerIndex: number; parallelIndex: number; entry: string; warm?: string; browser?: 'now' | 'read'; /** About how many tests it will run. */ share: number }
   | { kind: 'run'; file: string; hold: boolean; tests: { id: string; retry: number; repeat: number }[] }
   | { kind: 'end' }
 export type FromWorker =
@@ -222,7 +222,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
       if (job) job.results.at(-1)?.[stream].push(text)
       if (!config.quiet) void tell('output', stream, text, job)
     }
-    worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: browserFor(group) })
+    worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: browserFor(group), share: jobs.length / run.workers })
     return worker
   }
   // The longest work goes first, or one big file ends up running alone at the end. With --repeat-each
@@ -407,16 +407,15 @@ function browserFor(group: Group): 'now' | 'read' | undefined {
   const [job] = group.jobs
   if (!needsBrowser(job!)) return
   const named = [...job!.test.type.tables, ...job!.test.parent.chain().flatMap((suite) => suite.use)].flatMap((table) => Object.keys(table))
-  return named.some((name) => name === 'browser' || workerOptions.includes(name)) ? 'read' : 'now'
+  return named.some((name) => name === 'browser' || browserOptions.has(name)) ? 'read' : 'now'
 }
-const workerOptions = ['isolation', 'browserName', 'defaultBrowserType', 'headless', 'channel', 'launchOptions', 'connectOptions', 'screenshot', 'video', 'trace']
-/** Tests that need a different browser setup can't share a worker. */
+/** Tests that need a different browser setup can't share a worker. Options of a page, such as its size or its login, need none. */
 function hashOf(group: Group): string {
   const { test } = group.jobs[0]!
   const uses = test.parent.chain().flatMap((suite) => suite.use)
-  const own = test.type.tables.flatMap((table) => Object.keys(table).filter((name) => readFixture(table[name]).options?.scope === 'worker'))
   // Repeats of a test start from nothing too.
-  return JSON.stringify([group.project, group.jobs[0]!.repeat, uses.map((use) => [...workerOptions, ...own].filter((name) => name in use).map((name) => [name, use[name]]))], (_, value) => (typeof value === 'function' ? String(value) : value))
+  const chosen: FixtureTable = Object.assign({}, ...uses)
+  return JSON.stringify([group.project, group.jobs[0]!.repeat, test.type.ofWorker(chosen).sort().map((name) => [name, chosen[name]])], (_, value) => (typeof value === 'function' ? String(value) : value))
 }
 /** Projects in the order their dependencies allow, the independent ones together. */
 function order(projects: FullProject[], config: FullConfig): FullProject[][] {

@@ -239,3 +239,31 @@ for (const nth of [1, 2, 3, 4, 5]) test(\`test \${nth}\`, async ({ page }) => { 
     for (const pid of new Set(notes.map((entry) => entry.pid))) expect(() => process.kill(pid, 0)).toThrow('ESRCH')
   }
 })
+test('settings of a page need no other worker, and settings of a browser do', async () => {
+  rmSync(join(folder, 'e2e'), { recursive: true })
+  const log = join(folder, 'log.txt')
+  write('playwright.config.ts', "export default { testDir: 'e2e', workers: 1 }\n")
+  const uses = { a: '', b: 'test.use({ viewport: { width: 500, height: 400 } })', c: 'test.use({ storageState: { cookies: [], origins: [] } })', d: 'test.use({ launchOptions: { args: [] } })', e: 'test.use({ room: 2 })' }
+  const body = (file: string, use: string) => `import { appendFileSync } from 'node:fs'
+import { test as base } from '@playwright/test'
+const test = base.extend<{}, { room: number }>({ room: [1, { scope: 'worker', option: true }] })
+${use}
+test('writes down its worker', async ({ page, room }) => { appendFileSync(process.env.LOG!, ['${file}', process.env.TEST_WORKER_INDEX, page.viewportSize()!.width, room].join(' ') + '\\n') })
+test.describe('a group', () => { test.use({ locale: 'de-DE' }); test('too', async ({ page }) => { appendFileSync(process.env.LOG!, ['${file}', process.env.TEST_WORKER_INDEX, await page.evaluate(() => navigator.language)].join(' ') + '\\n') }) })
+`
+  for (const [file, use] of Object.entries(uses)) write(`e2e/${file}.spec.ts`, body(file, use))
+  for (const tool of ['bonker', 'playwright'] as const) {
+    writeFileSync(log, '')
+    process.env.LOG = log
+    const { code, out } = await run(tool, folder)
+    expect([tool, code, out]).toEqual([tool, 0, out])
+    expect([tool, readFileSync(log, 'utf8').trim().split('\n').sort()]).toEqual([tool, ['a 0 1280 1', 'a 0 de-DE', 'b 0 500 1', 'b 0 de-DE', 'c 0 1280 1', 'c 0 de-DE', 'd 1 1280 1', 'd 1 de-DE', 'e 2 1280 2', 'e 2 de-DE']])
+  }
+  // One browser can't change halfway through a file, so a group that asks for that is told.
+  write('e2e/a.spec.ts', "import { test } from '@playwright/test'\ntest.describe('a group', () => { test.use({ launchOptions: { args: [] } }); test('x', async () => {}) })\n")
+  for (const tool of ['bonker', 'playwright'] as const) {
+    const { code, out } = await run(tool, folder, 'a.spec')
+    expect([tool, code, out.includes('Cannot use({ launchOptions }) in a describe group, because it forces a new worker.')]).toEqual([tool, 1, true])
+  }
+  delete process.env.LOG
+})

@@ -211,6 +211,14 @@ for (const [how, next] of [['in slices, the way React does', `const { port1, por
     expect(await page.locator('main').evaluate((main) => main.querySelector('h2')?.textContent)).toBe('Last')
   })
 }
+test('the first read of an element waits for a late script that has come and not run yet', async ({ page }) => {
+  // Nothing in the page tells that a module is about to run, and nothing on the network either. Each `data:` import is such a moment.
+  await page.route('http://late.test/**', (route) => route.fulfill(route.request().url().endsWith('.js')
+    ? { contentType: 'text/javascript', body: `for (let i = 0; i < 4; i++) await import('data:text/javascript,//' + i); document.querySelector('main').innerHTML = '<h2>Last</h2>'` }
+    : { contentType: 'text/html', body: `<main></main><script type="module">import('/lazy.js')</script>` }))
+  await page.goto('http://late.test/')
+  expect(await page.locator('main').evaluate((main) => main.textContent)).toBe('Last')
+})
 test('moving on from a page that still loads is not an error in it', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -230,11 +238,12 @@ test('a promise in a worker is answered as soon as it settles', async ({ page })
   // Firefox by itself takes five seconds to notice.
   expect(performance.now() - from).toBeLessThan(3000)
 })
-test('the window is as large as the viewport', async ({ page, browserName }) => {
+test('the window is as large as the viewport', async ({ page, browserName, channel }) => {
   const size = () => page.evaluate(() => [innerWidth, innerHeight, outerWidth, outerHeight])
   // WebKit draws a window frame on Windows, headless too. Firefox counts a toolbar nobody sees, under
-  // Playwright as well, and each system draws it at its own height. Both add that to the outer size.
-  const framed = browserName === 'firefox' || (browserName === 'webkit' && process.platform === 'win32')
+  // Playwright as well, and each system draws it at its own height. The whole Chrome has a frame everywhere. All
+  // of them add that to the outer size.
+  const framed = channel === 'chromium' || browserName === 'firefox' || (browserName === 'webkit' && process.platform === 'win32')
   const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height])]
   expect(await size()).toEqual(expected(1280, 720))
   await page.setViewportSize({ width: 700, height: 500 })
