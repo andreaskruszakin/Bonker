@@ -29,6 +29,8 @@ export type ContextOptions = {
   geolocation?: { latitude: number; longitude: number; accuracy?: number }; hasTouch?: boolean; httpCredentials?: Login | Login[]; ignoreHTTPSErrors?: boolean; isMobile?: boolean; javaScriptEnabled?: boolean; locale?: string
   offline?: boolean; permissions?: string[]; proxy?: LaunchOptions['proxy']; recordVideo?: { dir: string; size?: Size }; reducedMotion?: Emulation['reducedMotion']; screen?: Size; serviceWorkers?: 'allow' | 'block'; storageState?: string | StorageState
   strictSelectors?: boolean; locateOnlyVisible?: boolean; timezoneId?: string; userAgent?: string; viewport?: Size | null; recordHar?: RecordHar; defaultBrowserType?: string
+  /** Watch an element that slides in until it stands still, as Playwright does. Otherwise a click takes a transition to its end and presses there. */
+  waitForAnimations?: boolean
 }
 
 export class Download {

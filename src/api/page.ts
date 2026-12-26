@@ -113,6 +113,9 @@ export class Page extends LocatorOwner implements PageHost {
    *  socket, because each of those can change it from outside, and neither can what an owner of the window does be known.
    *  @internal */
   _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context.pages().length === 1 && this.frameMap.size === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
+  /** Whether a click may end the transition that carries its element. Not when somebody watches, in a window or a video.
+   *  @internal */
+  _arrives() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && !this._context._options.waitForAnimations && !this.video() }
   /** Whether nothing outside the page is about to change it either: no request, no navigation, nothing the test started.
    *  @internal */
   _alone() { return this._knowable() && !this._loading(50) && !this._goingTo && !this.main._leaving && !this._dialogs && !this.calling && !this.events.busy() && !this._context._busy() && nothingElseGoing() }
