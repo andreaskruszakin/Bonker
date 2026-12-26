@@ -3,7 +3,8 @@
 import { expect, test } from 'bonker-browser/test'
 import type { Page } from 'bonker-browser'
 
-/** Ways a page moves a button 40 steps to the right, then stops. */
+/** Ways a page moves a button 40 steps to the right, then stops. The smooth scroll comes two frames after the jump:
+ *  asked for in the same moment as one, WebKit on a Mac never starts it, and the button would rest where it is. */
 const movers = {
   'animation frames': `let left = 40; const step = () => { move(); if (--left) requestAnimationFrame(step) }; requestAnimationFrame(step)`,
   'a quick interval': `let left = 40; const id = setInterval(() => { move(); if (!--left) clearInterval(id) }, 8)`,
@@ -12,7 +13,8 @@ const movers = {
   'a transition': `button.style.transition = 'margin-left 400ms linear'; getComputedStyle(button).marginLeft; button.style.marginLeft = '400px'`,
   'a script animation': `button.animate([{ transform: 'none' }, { transform: 'translateX(400px)' }], { duration: 400, fill: 'forwards' })`,
   'a smooth scroll': `const box = document.createElement('div'); box.style.cssText = 'position: absolute; inset: 0; overflow: auto'; box.innerHTML = '<div style="width: 9000px"></div>'
-    document.body.append(box); box.prepend(button); button.style.marginLeft = '400px'; box.scrollLeft = 390; box.scrollTo({ left: 0, behavior: 'smooth' })`,
+    document.body.append(box); box.prepend(button); button.style.marginLeft = '400px'; box.scrollLeft = 390
+    return new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { box.scrollTo({ left: 0, behavior: 'smooth' }); done() })))`,
 }
 for (const [how, script] of Object.entries(movers)) {
   test(`a click waits for a button that moves by ${how}`, async ({ page }) => {
