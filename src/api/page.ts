@@ -120,6 +120,9 @@ export class Page extends LocatorOwner implements PageHost {
    *  `windows` is how many the page has asked, and there may be frames it didn't see.
    *  @internal */
   _alone(windows = 1) { return this._knowable() && windows === this.frameMap.size && !this._loading(50) && !this._goingTo && !this.frames().some((frame) => frame._leaving) && !this._dialogs && !this.calling && !this.events.busy() && !this._context._busy() && nothingElseGoing() }
+  /** The same, asked again once the test has had its turn. An event and the page's answer can come in together, and then
+   *  the test has heard what it waited for and not yet done anything about it. @internal */
+  async _leftAlone(windows?: number) { return this._alone(windows) && (await new Promise((resolve) => setImmediate(resolve)), this._alone(windows)) }
   /** Calls of the page to functions of the test that have not been answered. */
   private calling = 0
   /** A site can ask for the page to be loaded again after a while. */

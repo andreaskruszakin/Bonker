@@ -182,6 +182,11 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** the context has `waitForAnimations: true`, the run has `--patient`, the browser has a window or the test records a video
 - **THEN** the click waits until the control stands still by itself
 
+#### Scenario: A machine that falls behind
+
+- **WHEN** the click waits for a movement and the machine draws two frames with the same time on them
+- **THEN** those two frames don't count as standing still, and the click waits on
+
 #### Scenario: A control under something else
 
 - **WHEN** another element covers the button until the timeout
@@ -280,6 +285,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 - **WHEN** the test or the config sets a timeout and Bonker can't be sure that nothing is left
 - **THEN** the wait takes that long
+
+#### Scenario: An event and the end of a page in the same instant
+
+- **WHEN** the event a test waits for arrives together with the page's word that it has nothing left to do
+- **THEN** the test gets its turn first, and the wait goes on if the test then does something
 
 #### Scenario: Patience
 

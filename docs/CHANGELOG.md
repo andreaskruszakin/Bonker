@@ -1,5 +1,10 @@
 # Changelog
 
+## 27-12-2026
+
+- Version 0.4.4. Two fixes for a machine that falls behind.
+- A wait is no longer cut short in the instant its event arrives (`_leftAlone` in `src/api/page.ts`). A test had heard the event it was waiting for and hadn't acted on it yet, and in that gap Bonker took the page at its word that nothing was coming. With 30 tests at once on 12 cores, 4 of 200 runs failed, and now none of 600 do.
+
 ## 26-12-2026
 
 - `--patient` no longer presses something that is still sliding when the machine falls behind (`still` in `src/page/engine.ts`). Such a machine can draw two frames with the same time on them, and the element stood still between those two. With 36 tests at once on 12 cores, 13 of 150 runs pressed too early, and now none of 450 do. GitHub's Mac found it.

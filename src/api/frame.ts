@@ -185,7 +185,7 @@ export class Frame extends LocatorOwner implements Realm {
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         // Something outside may still change it, so ask again. Mostly that is over in a moment. When it isn't, the page
         // takes twice as long to say so each time, and in the end it waits as if it didn't know.
-        if (value?.failed === 'idle' && !this._page._alone(value.windows)) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
+        if (value?.failed === 'idle' && !(await this._page._leftAlone(value.windows))) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error
