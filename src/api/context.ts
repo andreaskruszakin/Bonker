@@ -1,5 +1,4 @@
 import KEEP from 'injected:keep'
-import WORK from 'injected:work'
 import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -18,11 +17,10 @@ import type { Frame } from './frame.ts'
 import type { Browser } from './browser.ts'
 import { socketScript, type SocketEntry } from './sockets.ts'
 import { Video } from './video.ts'
+import { workScript } from './work.ts'
 import { Tracing } from '../trace/tracing.ts'
 import type { Kept } from '../page/keep.ts'
 
-/** Notes what a page has set for later. First in line, so that it hears of everything the others do. */
-const workScript = `(() => {${WORK}})()`
 export type StorageState = { cookies: Cookie[]; origins: ({ origin: string } & Kept)[] }
 const originOf = (url: string) => { try { const { origin, protocol } = new URL(url); return /^https?:$/.test(protocol) ? origin : undefined } catch { return undefined } }
 export type ContextOptions = {

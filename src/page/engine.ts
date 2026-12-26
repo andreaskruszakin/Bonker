@@ -12,7 +12,7 @@ import { nearest } from './nearest.ts'
 import type { Work } from './work.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
-const work = (window as any).__bonkerWork as Work | undefined
+let work = (window as any).__bonkerWork as Work | undefined
 const own: Real = {
   setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), ...work?.native, now: performance.now.bind(performance),
 }
@@ -39,10 +39,15 @@ const moving = (animation: Animation) => {
   return !(effect instanceof KeyframeEffect) || effect.getKeyframes().some((frame) => Object.keys(frame).some((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name) && !paint.test(name)))
 }
 const running = ({ playState }: Animation) => playState === 'running'
+/** How many dialogs were open at the last look. Chromium tells the page of a closed one in the next frame. */
+let dialogs = 0
 /** Whether the page is known to have nothing left to do in the next `ms` milliseconds, so that a wait for it
  *  can be skipped. Not in a frame inside a page, which can be moved from outside, nor under a clock of ours,
  *  which holds the page's timers. */
 function quiet(ms: number, matters = moving) {
+  const before = dialogs
+  dialogs = document.querySelectorAll('dialog[open]').length
+  if (dialogs < before) return false
   if (!work || (window as any).__bonkerClock || window !== window.parent || document.readyState !== 'complete') return false
   return !document.getAnimations().some(matters) && work.over(ms)
 }
@@ -273,6 +278,16 @@ function scrollTo(element: Element, attempt: number) {
   else element.scrollIntoView({ block: blocks[(attempt + 2) % 3 as 0 | 1 | 2], inline: blocks[(attempt + 2) % 3 as 0 | 1 | 2], behavior: 'instant' })
   scrollers.forEach((node, index) => { node.style.scrollBehavior = before[index]! })
 }
+/** The same, and the page counts as busy until it has heard of the scroll, if there was one. */
+function bring(element: Element, attempt: number) {
+  if (!work) return scrollTo(element, attempt)
+  work.scroll(() => {
+    const { x, y } = element.getBoundingClientRect()
+    scrollTo(element, attempt)
+    const now = element.getBoundingClientRect()
+    return now.x !== x || now.y !== y
+  })
+}
 
 const inView = (element: Element) => new Promise<number>((resolve) => {
   const observer = new IntersectionObserver((entries) => { observer.disconnect(); resolve(entries[0]!.intersectionRatio) })
@@ -435,7 +450,7 @@ class Engine extends Values {
         const element = ready.done!
         if (options.stable !== false && !options.force && !this.atRest() && !quiet(20) && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
-        if (options.scroll !== 'none') scrollTo(element, options.force ? 0 : attempt)
+        if (options.scroll !== 'none') bring(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
         if (typeof point === 'string') {
           log = point
@@ -477,7 +492,10 @@ class Engine extends Values {
     }
     for (const name of names) window.addEventListener(name, listen, { capture: true, passive: false })
     this.guard = guard
+    dialogs = document.querySelectorAll('dialog[open]').length
   }
+  /** Notes the page's work from here on, in an empty page that no script of ours has run in. */
+  adopt(script: string) { this.evaluateText(script, null, []); work = (window as any).__bonkerWork }
   /** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
    *  in slices posts its next slice the same way, so its slices run in between. */
   async turns(count: number, enough = () => false) {
@@ -532,8 +550,9 @@ class Engine extends Values {
       typed.end()
       if (idle) return true
     }
-    await this.inFrame(() => {}, most)
-    await this.turns(20)
+    const { now } = real()
+    const end = now() + 50
+    do { await this.inFrame(() => {}, most); await this.turns(20) } while (work?.idling() && now() < end)
     return true
   }
   /** Text went into a field, and from here on this knows whether the page did anything about it. A frame
@@ -554,13 +573,17 @@ class Engine extends Values {
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
-  /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does
+  /** Runs `look` in the next frame, or after `most` milliseconds without one: after everything the page does
    *  in it, and before it is painted. Painting can take a busy machine 200 ms, and an animation goes on meanwhile. The size of the root is observed
    *  because a browser reports sizes last, once every animation callback of the frame has run. A page that
    *  has nothing to do in that frame is looked at right away. */
-  async inFrame<T>(work: () => T, most: number, own = true): Promise<T> {
+  async inFrame<T>(look: () => T, most: number, own = true): Promise<T> {
     this.typed?.end()
     const clock = real()
+    // The page is known to hear something in that frame, so a late one is worth its wait. Not while something
+    // moves: a slow machine would then look at the end of the animation instead of its start.
+    const always = most > 50
+    if (work?.framed() && !document.getAnimations().some(running)) most = Math.max(most, 200)
     // Asked for before the turns below, or the look would just miss this frame and wait for the one after.
     const frame = new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
@@ -575,8 +598,8 @@ class Engine extends Values {
     // machine needs 300 ms for work that takes 40 on a quiet one.
     const late = clock.now() + 500
     await this.turns(20, () => clock.now() > late)
-    if (most > 50 || !done(16, own ? moving : running)) await frame
-    return work()
+    if (always || !done(16, own ? moving : running)) await frame
+    return look()
   }
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
    *  in a row within 40 ms. No person could press sooner, and a short animation that such a press starts is
@@ -682,7 +705,7 @@ class Engine extends Values {
   blur(steps: Step[], handles: Element[], timeout: Limit) { return this.settle(() => until(timeout, () => { const element = one(steps, handles, true) as HTMLElement | undefined; if (!element) return { wait: '' }; element.blur(); return { done: true } })) }
   async scroll(steps: Step[], handles: Element[], timeout: Limit) {
     const ready = await this.target(steps, handles, { strict: true, timeout, point: false, enabled: false })
-    if ('done' in ready) { const element = one(steps, handles, true); if (element) scrollTo(element, 0) }
+    if ('done' in ready) { const element = one(steps, handles, true); if (element) bring(element, 0) }
     return ready
   }
   dispatch(steps: Step[], handles: Element[], type: string, init: any, timeout: Limit) {

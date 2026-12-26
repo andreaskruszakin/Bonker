@@ -84,7 +84,9 @@ const chromiumArgs = (options: LaunchOptions) => [
   '--disable-popup-blocking', '--disable-prompt-on-repost', '--disable-search-engine-choice-screen', '--disable-infobars', '--allow-pre-commit-input',
   // One process per tab: every frame answers on the page's own session.
   '--disable-site-isolation-trials',
-  '--disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,IsolateOrigins,site-per-process,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,OptimizationHints,RenderDocument',
+  // DeferRendererTasksAfterInput holds a page's timers and messages back after every click and key until a frame
+  // is on the screen. Nobody watches this screen, and each click cost 16 ms.
+  '--disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DeferRendererTasksAfterInput,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,IsolateOrigins,site-per-process,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,OptimizationHints,RenderDocument',
   '--enable-features=CDPScreenshotNewSurface', '--force-color-profile=srgb', '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
   '--export-tagged-pdf', '--edge-skip-compat-layer-relaunch', '--enable-automation', '--unsafely-disable-devtools-self-xss-warnings',
   ...(options.headless === false ? [] : ['--headless', '--hide-scrollbars', '--mute-audio', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']),

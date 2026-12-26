@@ -6,6 +6,7 @@ import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
 import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
 import type { Response } from './network.ts'
+import { workScript } from './work.ts'
 
 export type WaitUntil = 'load' | 'domcontentloaded' | 'networkidle' | 'commit'
 export type NavigateOptions = { timeout?: number; waitUntil?: WaitUntil; referer?: string }
@@ -209,6 +210,8 @@ export class Frame extends LocatorOwner implements Realm {
     this._events.clear()
     this._events.add('commit')
     // document.open keeps the world, so load events of the new content reach us as usual.
+    // WebKit runs no script of ours in the empty page a tab opens with.
+    if (this._page.context().browser()?.browserType().name() === 'webkit') await this._send('function(t) { return this.adopt(t) }', [{ value: workScript }], true, limit)
     await this.evaluate((text) => { document.open(); document.write(text); document.close() }, html)
     const state = options.waitUntil ?? 'load'
     const ready = await this.evaluate(() => document.readyState)

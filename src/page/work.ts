@@ -12,6 +12,12 @@ export type Work = {
   over(ms: number): boolean
   /** Whether the page watches sizes or positions. It hears of those only in a frame. */
   watching: boolean
+  /** Whether the page has asked to be called in the next frame, or hears something there. */
+  framed(): boolean
+  /** Whether the page has asked to be called once the browser has time. */
+  idling(): boolean
+  /** Runs a scroll of ours, which counts only when it says that it moved something. */
+  scroll(run: () => boolean): void
 }
 
 const w = window as any
@@ -21,8 +27,11 @@ if (!w.__bonkerWork && w.Proxy) {
   const idly = w.requestIdleCallback?.bind(w)
   /** The page's timers that have yet to run, with when they are due and how often they come back. */
   const timers = new Map<number, { due: number; every?: number }>()
-  let frame = false
-  let idle = false
+  /** Animation frames and idle work the page has asked for and not been given yet. */
+  let frames = 0
+  let idles = 0
+  let ours = false
+  const soon = () => { if (ours) return; frames++; native.requestAnimationFrame(() => { frames-- }) }
   let asked = 0
   /** When the page last scrolled, or last said or heard something over a socket or from a worker. */
   let stirred = -Infinity
@@ -46,9 +55,17 @@ if (!w.__bonkerWork && w.Proxy) {
   })
   wrap(w, 'setInterval', ([, delay], id) => { const every = Math.max(1, Number(delay) || 0); timers.set(id, { due: now() + every, every }) })
   for (const name of ['clearTimeout', 'clearInterval']) wrap(w, name, ([id]) => { timers.delete(id) })
-  // Asked for right after the page's own, so it is called right after it too.
-  wrap(w, 'requestAnimationFrame', () => { if (!frame) { frame = true; native.requestAnimationFrame(() => { frame = false }) } })
-  wrap(w, 'requestIdleCallback', () => { if (!idle) { idle = true; idly(() => { idle = false }) } })
+  // One of ours for each of the page's, asked for right after it and so called right after it. One for all
+  // of them would be over while a page that asks for the next frame from within this one still has work.
+  wrap(w, 'requestAnimationFrame', soon)
+  wrap(w, 'requestIdleCallback', () => { idles++; idly(() => { idles-- }) })
+  // A scroll moves the page at once, and the page hears of it in the next frame, before its own callbacks.
+  for (const name of ['scroll', 'scrollTo', 'scrollBy']) wrap(w, name, soon)
+  for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(w.Element.prototype, name, soon)
+  for (const name of ['scrollTop', 'scrollLeft']) {
+    const own = Object.getOwnPropertyDescriptor(w.Element.prototype, name)
+    if (own?.set) { wrap(own, 'set', soon); Object.defineProperty(w.Element.prototype, name, own) }
+  }
   wrap(w, 'fetch', () => { asked++ })
   wrap(w.XMLHttpRequest?.prototype, 'send', () => { asked++ })
   for (const name of ['WebSocket', 'EventSource', 'Worker', 'SharedWorker']) wrap(w, name, (_, made) => { stir(); for (const event of ['open', 'message']) (made.port ?? made).addEventListener?.(event, stir) })
@@ -64,8 +81,16 @@ if (!w.__bonkerWork && w.Proxy) {
   }
   const work: Work = {
     native, watching: false,
+    framed: () => frames > 0 || work.watching,
+    idling: () => idles > 0,
+    scroll(run) {
+      ours = true
+      let moved = true
+      try { moved = run() } finally { ours = false }
+      if (moved) soon()
+    },
     over(ms) {
-      if (frame || idle || now() - stirred < 100 || waiting()) return false
+      if (frames || idles || now() - stirred < 100 || waiting()) return false
       const at = now()
       for (const timer of timers.values()) {
         // How far an interval is from its next turn is a guess, so a quick one never counts as done.
