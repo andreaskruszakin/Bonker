@@ -184,7 +184,7 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 #### Scenario: A page where nothing happens
 
 - **WHEN** a locator finds nothing, no timeout was chosen, and the page has been still for 5 seconds without a request, an animation or a busy region
-- **THEN** the test fails then, and says that the wait was cut short
+- **THEN** the test fails then, and says how long it waited, out of how long, and why it stopped
 
 #### Scenario: A timeout somebody chose
 

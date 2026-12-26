@@ -140,6 +140,7 @@ Every action answers with what changed, console errors and failed requests.
   bonker test [files...]            run a project's tests, Playwright files included. bonker test --help
   bonker trace <trace.zip>          what a recorded test did and where it failed, as text
   bonker flaky <file:line>          why a test only sometimes passes: alone, on a slow machine, next to others
+      --times 30  --project webkit      10 times each way without it, and it stops once it knows
   bonker servers [stop]             test servers that bonker test --warm left up
   bonker mcp                        the same commands as MCP tools on stdio
   bonker doctor                     what is installed
@@ -147,6 +148,17 @@ Every action answers with what changed, console errors and failed requests.
   --session <name>                  a browser of your own, for agents that work side by side
   --on <url>                        open, run one command, close: bonker shot --on localhost:3000 home.png
 `
+
+/** The part of the help that is about one command. A line can name more of them after "also". */
+function helpFor(command: string): string | undefined {
+  const lines = help.split('\n')
+  const names = (line: string) => [line.trim().split(' ')[1], ...(line.split(/\balso\b/i)[1] ?? '').split(',').map((part) => part.trim().split(/[ .]/)[0])]
+  const at = lines.findIndex((line) => line.startsWith('  bonker ') && names(line).includes(command))
+  if (at < 0) return
+  let end = at + 1
+  while (/^ {6,}\S/.test(lines[end] ?? '')) end++
+  return `${lines.slice(at, end).join('\n')}\n\nbonker help lists every command.\n`
+}
 
 async function doctor() {
   const { findBrowser } = await import('./engine/launch.ts')
@@ -215,6 +227,7 @@ async function main() {
     return runTests(parseTest(rest), entry)
   }
   if (!command || ['help', '--help', '-h'].includes(command)) { process.stdout.write(help); return 0 }
+  if (rest.includes('--help')) { process.stdout.write(helpFor(command) ?? help); return 0 }
   if (command === '--version' || command === '-v') { process.stdout.write(`${await version()}\n`); return 0 }
   if (command === 'mcp') { const { mcp } = await import('./agent/mcp.ts'); await mcp(await version()); return 0 }
   if (command === 'doctor') return doctor()

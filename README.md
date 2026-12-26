@@ -53,7 +53,7 @@ It reads your `playwright.config.ts`, starts the same web servers and runs the s
 **A failing locator says what it nearly matched**, so you don't have to open the page to find out:
 
 ```
-TimeoutError: locator.click: Timeout 29639ms cut short after 5.1 s. The page had stopped changing and nothing was loading.
+TimeoutError: locator.click: Timeout after 5.1 s of 30 s, because the page had stopped changing and nothing was loading.
 Call log:
   - waiting for getByRole('button', { name: 'Save changes' })
 

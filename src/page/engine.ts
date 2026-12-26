@@ -34,9 +34,12 @@ type Failure = { failed: string; log?: string }
 const oneLine = (text: string, max = 100) => { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat }
 
 /** `<button id="go" class="big">Go</button>`, short enough to read in an error. */
-export function describe(element: Element) {
+const opening = (element: Element) => {
   const attributes = [...element.attributes].filter(({ name }) => name !== 'style').map(({ name, value }) => (value === '' ? name : `${name}="${oneLine(value, 60)}"`)).sort((a, b) => a.length - b.length)
-  const open = oneLine(`${element.localName}${attributes.length ? ` ${attributes.join(' ')}` : ''}`, 200)
+  return oneLine(`${element.localName}${attributes.length ? ` ${attributes.join(' ')}` : ''}`, 200)
+}
+export function describe(element: Element) {
+  const open = opening(element)
   const text = oneLine(element.textContent ?? '', 50)
   return element.childElementCount || text ? `<${open}>${element.childElementCount && !text ? '…' : text}</${element.localName}>` : `<${open}/>`
 }
@@ -169,11 +172,11 @@ function hits(target: Element, hit: Element | null | undefined): true | string {
   const what = layer === hit ? `${describe(hit)} intercepts pointer events` : `${describe(hit)} from ${describe(layer)} subtree intercepts pointer events`
   // Nothing lies on top in these two cases. The click goes through the target, and what gets it is not to blame.
   const inert = target.closest('[inert]')
-  if (inert) return `${what}, because ${inert === target ? 'the element' : describe(inert)} is inert`
+  if (inert) return `${what}, because ${inert === target ? 'the element' : `<${opening(inert)}>`} is inert`
   if (getComputedStyle(target).pointerEvents !== 'none') return what
   let source = target
   for (let above = parentOf(source); above && getComputedStyle(above).pointerEvents === 'none'; above = parentOf(above)) source = above
-  return `${what}, because ${source === target ? 'the element' : describe(source)} has pointer-events: none`
+  return `${what}, because ${source === target ? 'the element' : `<${opening(source)}>`} has pointer-events: none`
 }
 
 function clickablePoint(element: Element, position?: { x: number; y: number }): { x: number; y: number } | string {
@@ -762,6 +765,13 @@ class Engine extends Values {
     for (const element of document.querySelectorAll('body *')) if (element.clientHeight > innerHeight / 2 && element.scrollHeight > Math.max(element.clientHeight + 1, best === root ? 0 : best.scrollHeight) && /auto|scroll/.test(getComputedStyle(element).overflowY)) best = element
     return best
   }
+  /** What keeps a person from using the page, or a large part of it. An outline lists the controls all the same. */
+  private blocked(): string | undefined {
+    const open = [...document.querySelectorAll('dialog:modal')].at(-1)
+    if (open) return `only the ${nameOf(open) ? `dialog "${nameOf(open)}"` : 'open dialog'} can be used now, not the page behind it`
+    const inert = [...document.querySelectorAll('[inert]')].find((element) => isVisible(element) && element.querySelector('a[href],button,input,select,textarea,[tabindex]'))
+    return inert && `nothing in <${opening(inert)}> can be used now, because it is inert`
+  }
   /** Waits for a scroll that is under way, then says how far down the page is and which heading is on
    *  top. `jumped` is for a click on a link to a place on this page. A smooth scroll there starts on a
    *  later frame, and a busy machine can pause it half-way, so while the place is still far away the
@@ -778,7 +788,7 @@ class Engine extends Values {
       if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= (away() ? 500 : 100)) break
     }
     const heading = [...document.querySelectorAll('h1,h2,h3,h4,[role=heading]')].find((element) => { const { top, height } = element.getBoundingClientRect(); return height > 0 && top > -height / 2 && top < innerHeight && isVisible(element) })
-    return { top: Math.round(box.scrollTop), height: innerHeight, heading: heading && squash(textOf(heading).full).slice(0, 80) }
+    return { top: Math.round(box.scrollTop), height: innerHeight, heading: heading && squash(textOf(heading).full).slice(0, 80), blocked: this.blocked() }
   }
   track = (steps: Step[], handles: Element[], options: any) => track(() => query(steps, document, handles), options)
   film = filmControl

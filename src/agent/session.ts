@@ -69,6 +69,10 @@ export class Session {
   private shownTitle = ''
   /** How far down the page was after the last action. */
   private top: number | undefined
+  /** What keeps the page from being used, as last reported. */
+  private blocked: string | undefined
+  /** What the page showed after the last few actions, for a text that has come and gone. */
+  private seen: { done: string; text: string; at: number }[] = []
   /** The test so far, one line per step. */
   private script: string[] = []
   /** What the saved test calls the tab in use. */
@@ -95,6 +99,7 @@ export class Session {
     this.script = []
     this.who = 'page'
     this.notes = []
+    this.seen = []
     this.outline = ''
     this.shownUrl = ''
     // In somebody's own browser only our tab and what it opens are ours.
@@ -194,15 +199,18 @@ export class Session {
     this.shownUrl = url
     this.shownTitle = title
     const from = whole || turned ? undefined : this.top
-    const view = await page.mainFrame()._call('function(from, jumped) { return this.view(from, jumped) }', [{ value: from }, { value: moved && !turned }], true, { end: Date.now() + 5000, limit: 5000, left: () => 5000, over: () => false } as any).then(({ value }) => value as { top: number; height: number; heading?: string }, () => undefined)
+    const view = await page.mainFrame()._call('function(from, jumped) { return this.view(from, jumped) }', [{ value: from }, { value: moved && !turned }], true, { end: Date.now() + 5000, limit: 5000, left: () => 5000, over: () => false } as any).then(({ value }) => value as { top: number; height: number; heading?: string; blocked?: string }, () => undefined)
     const jump = view && from !== undefined ? view.top - from : 0
     this.top = view?.top
     const far = Math.abs(jump) > (view?.height ?? 0) / 2
     if (far) lines.push(`the page scrolled ${Math.abs(jump)} px ${jump > 0 ? 'down' : 'up'}${view?.heading ? `, to "${view.heading}"` : ''}`)
+    if (view?.blocked && (whole || view.blocked !== this.blocked)) lines.push(view.blocked)
+    this.blocked = view?.blocked
     if (!flags.quiet) {
       const before = this.outline
       const after = await this.read()
       this.outline = after
+      this.seen = [...this.seen.slice(-4), { done, text: after, at: Date.now() }]
       if (whole || turned || !before) lines.push('', list(after, flags.all ? Infinity : 160))
       else {
         const changes = difference(before, after)
@@ -358,11 +366,19 @@ export class Session {
     }
   }
 
+  /** Says when a text was on the page after an earlier action. A message that lasts a second is often gone
+   *  before the next command. */
+  private gone(text: string | undefined): string {
+    const plain = (value: string) => value.replace(/\s+/g, ' ').toLowerCase()
+    const last = text && this.seen.findLast((one) => plain(one.text).includes(plain(text)))
+    return last ? `\n${JSON.stringify(text)} was there ${Math.round((Date.now() - last.at) / 1000)} s ago, right after this: ${last.done}. It has gone since.\nTo check something short-lived, send both commands at once: bonker do '<the action>' 'expect ${JSON.stringify(text)}'\n` : ''
+  }
+
   /** expect "Paid by Alex" | expect <target> <text> | expect <target> --hidden, --count 3, --value x, --focused … */
   private async check({ args, flags }: Call): Promise<Reply> {
     const timeout = milliseconds(flags.timeout, 5000)
     const options = { timeout }
-    const wrong = async (work: Promise<unknown>) => { try { await work } catch (error) { throw new Error(`${(error as Error).message}\n\n${list(await this.read(), 60)}`) } }
+    const wrong = async (work: Promise<unknown>) => { try { await work } catch (error) { throw new Error(`${(error as Error).message}\n${flags.gone || flags.hidden ? '' : this.gone(args.length > 1 ? args.slice(1).join(' ') : args[0])}\n${list(await this.read(), 60)}`) } }
     if (flags.url !== undefined) { await wrong(expect(this.page).toHaveURL(new RegExp(String(flags.url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), options)); this.write(`await expect(page).toHaveURL(new RegExp(${js(String(flags.url).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))}))`); return { text: `yes: the address has ${flags.url}` } }
     const words = args[0] ?? ''
     if (flags.gone || flags.hidden) {
