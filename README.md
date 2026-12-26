@@ -67,7 +67,7 @@ That test had 30 seconds. Bonker stopped after 5, because the page had no reques
 We read a month of our own agents' logs before writing this part. They had waited 79 hours for tests, half of that on runs that failed, and half of the runs repeated the file that had just run. Four commands came out of it:
 
 - **`bonker test --only-changed`** runs the tests your change can touch. Edit the cart and it runs the tests that opened the cart, because Bonker remembers which source files each test's page loaded. That needs a server that sends every file on its own, as Vite does in development. Playwright's switch of the same name looks at the imports of the test files alone.
-- **`bonker test --warm`** keeps your dev server up between runs. It goes away after 10 quiet minutes, or when the config or a dependency changes.
+- **`bonker test --warm`** keeps your dev server up between runs. It goes away after 10 minutes without a run or a visitor, or when the config or a dependency changes.
 - **`bonker test --hold`** leaves the page of the first failed test open. `bonker look`, `click` and `shot` then work on it, right where the test stopped.
 - **`bonker flaky tests/cart.spec.ts:41`** runs one test alone, on a slowed machine and next to the rest of its file, and says which of the three breaks it.
 

@@ -202,8 +202,13 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 #### Scenario: Nobody comes back
 
-- **WHEN** 10 minutes pass without a run
+- **WHEN** 10 minutes pass without a run on the server and without a connection to it
 - **THEN** the kept servers stop
+
+#### Scenario: Somebody else uses the server
+
+- **WHEN** a run without `--warm` reuses the server, or a page is open on it
+- **THEN** it stays up until 10 minutes after they are done
 
 #### Scenario: Looking at a failure
 

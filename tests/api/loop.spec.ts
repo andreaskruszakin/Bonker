@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { connect, createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -114,6 +115,32 @@ test.describe('the commands', () => {
     const [note] = (await readdir(notes)).filter((name) => name.endsWith('.json'))
     process.kill(JSON.parse(await readFile(join(notes, note!), 'utf8')).pid, 'SIGKILL')
     await expect.poll(() => fetch(`http://127.0.0.1:${port}`).then(() => 'up', () => 'gone')).toBe('gone')
+  })
+
+  test('a kept server stays for as long as somebody uses it', async ({}, info) => {
+    const folder = info.outputPath('used')
+    const port = await project(folder, { 'born.spec.ts': `import { test } from 'bonker-browser/test'; test('born', async ({ page }) => { await page.goto('/'); console.log('born', await page.locator('p').textContent()) })` })
+    await writeFile(join(folder, 'bonker.config.ts'), (await readFile(join(folder, 'bonker.config.ts'), 'utf8')).replace('reuseExistingServer: false', 'reuseExistingServer: true'))
+    const born = async (...flags: string[]) => /born (\d+)/.exec((await bonker(folder, 'test', ...flags)).text)?.[1]
+    try {
+      const first = await born('--warm')
+      const notes = join(runtime, 'bonker', 'servers')
+      const written = (await readdir(notes)).filter((name) => name.endsWith('.json')).map((name) => join(notes, name))
+      const note = written[(await Promise.all(written.map((path) => readFile(path, 'utf8')))).findIndex((text) => text.includes(`:${port}`))]!
+      const age = async () => (Date.now() - (await stat(note)).mtimeMs) / 60_000
+      const makeOld = (minutes: number) => { const then = new Date(Date.now() - minutes * 60_000); return utimes(note, then, then) }
+      // A run that only finds the server uses it as much as one that asked for it.
+      await makeOld(9)
+      expect(await born()).toBe(first)
+      expect(await age()).toBeLessThan(1)
+      // So does a page that is open on it, which no run knows about.
+      const visitor = connect(port, '127.0.0.1')
+      await once(visitor, 'connect')
+      await makeOld(30)
+      await expect.poll(age).toBeLessThan(1)
+      visitor.destroy()
+      expect((await fetch(`http://127.0.0.1:${port}`)).ok).toBe(true)
+    } finally { await bonker(folder, 'servers', 'stop') }
   })
 
   test('--hold leaves the failed test open for the commands', async ({}, info) => {

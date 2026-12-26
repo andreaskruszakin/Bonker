@@ -195,7 +195,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
 
   // ---- running them
 
-  const servers = new ServerPool((text) => process.stderr.write(text), options.warm || options.hold ? { configFile } : undefined)
+  const servers = new ServerPool((text) => process.stderr.write(text), Boolean(options.warm || options.hold), configFile)
   const teardowns: (() => unknown)[] = []
   const workers = new Set<Worker>()
   let stopped: 'limit' | 'signal' | undefined

@@ -68,8 +68,10 @@ the early stop off.
 ## Warm servers go away by themselves
 
 Starting the dev server was the longest part of a run with one test in it. `--warm` leaves it up, in a
-small process of its own that counts the quiet time and stops it after 10 minutes. It starts over when
-the config, `package.json`, the lockfile or an `.env` file changes. A command with `build` in it is
+small process of its own that counts the quiet time and stops it after 10 minutes. Quiet means that no
+run used it and nobody is connected to it. The first version counted only runs with `--warm`, and one
+night it stopped a server halfway through a run that had reused it without the flag. It starts over
+when the config, `package.json`, the lockfile or an `.env` file changes. A command with `build` in it is
 never kept, because its output would be old. It's a switch and not the default, since a server that
 outlives its command surprises people.
 
