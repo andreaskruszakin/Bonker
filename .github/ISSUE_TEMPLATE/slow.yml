@@ -1,0 +1,16 @@
+name: Bonker is slow here
+description: A suite, a test or a command that takes longer than it should, or longer than in another tool.
+labels: [speed]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What is slow?
+      description: The command, how long it takes, and how long it takes in the other tool. Let the two take turns on the same machine.
+    validations:
+      required: true
+  - type: textarea
+    id: page
+    attributes:
+      label: What is the page like?
+      description: Its framework, its size, and whether it keeps a socket open or animates all the time. A trace helps (`--trace on`).

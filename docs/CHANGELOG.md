@@ -2,6 +2,7 @@
 
 ## 26-12-2026
 
+- The license is Apache 2.0 from 0.4.0 on, as Playwright's is. It was MIT. New are `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `CODE_OF_CONDUCT.md`, the forms for issues and pull requests, and three parts of the README: why Bonker is fast, where it differs from Playwright, and what each folder holds.
 - Version 0.4.0. On Linux and macOS a small C program sends the shell commands to the open browser (`starter/bonker.c`), because Node needed 40 ms to start for each of them. `scripts/install.mjs` puts it in place, from the package and without a download, and `bonker doctor` says whether it is in use. Where it isn't, on Windows for example, Node does the same through `src/agent/remote.ts`. Our six commands went from slightly slower than Vercel's `agent-browser` to faster.
 - `bonker open` starts the browser while the rest of Bonker is still loading (`startAhead` in `src/engine/launch.ts`), and Node's `http`, `https` and `tls` load when something uses them (`src/api/builtin.ts`). That saves 20 ms in every test worker and script too.
 - `bench/steps.mjs` can leave time between two commands, as an agent does, and `bench/report.mjs` tells both ways apart.
