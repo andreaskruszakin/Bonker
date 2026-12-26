@@ -2,6 +2,7 @@
 
 ## 26-12-2026
 
+- `--patient` no longer presses something that is still sliding when the machine falls behind (`still` in `src/page/engine.ts`). Such a machine can draw two frames with the same time on them, and the element stood still between those two. With 36 tests at once on 12 cores, 13 of 150 runs pressed too early, and now none of 450 do. GitHub's Mac found it.
 - The benchmark against other tools for agents is in the repo (`bench/agents`), with its scripts and every round, and its table is in `docs/BENCHMARKS.md`. The numbers had been quoted without a way to check them.
 - Version 0.4.3. One fix, for pages that draw with WebGL.
 - A page gets WebGL in Chromium on a machine without a graphics card (`chromiumArgs` in `src/engine/launch.ts`). `getContext('webgl2')` gave `null` there, on most Linux servers and in CI, so a 3D scene or a map stayed empty in a picture and in a test. Chromium wants to be asked before it draws WebGL on the processor, and Playwright asks. Building a page with a 3D dog on it brought it up.
