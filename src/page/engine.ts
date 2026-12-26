@@ -3,7 +3,7 @@
 import {
   cached, checkedState, descriptionOf, isAriaHidden, isDisabled, isReadOnly, isVisible, nameOf, parentOf, roleOf, squash, styleOf, textOf,
 } from './dom.ts'
-import { query, refOf, toRegExp, type Step } from './select.ts'
+import { query, refOf, shadowRoots, toRegExp, type Step } from './select.ts'
 import { snapshot, type SnapshotOptions } from './snapshot.ts'
 import { filmControl, track } from './motion.ts'
 import { Values } from './values.ts'
@@ -50,27 +50,46 @@ type Check<T> = () => { done: T } | { wait: string }
 export type Limit = number | { most: number; still: number }
 const most = (limit: Limit) => (typeof limit === 'number' ? limit : limit.most)
 const less = (limit: Limit, left: number): Limit => (typeof limit === 'number' ? left : { ...limit, most: left })
-const arriving = () => document.readyState !== 'complete' || Boolean(document.querySelector('[aria-busy=true]')) || document.getAnimations().some((animation) => animation.playState === 'running')
+const arriving = () => document.readyState !== 'complete' || [document, ...shadowRoots(document)].some((root) => root.querySelector('[aria-busy=true]') || root.getAnimations().some((animation) => animation.playState === 'running'))
+/** Hears of every change in the page, inside its web components too. */
+class Changes {
+  private readonly heard = new WeakSet<ShadowRoot>()
+  private readonly observer: MutationObserver
+  private readonly every = { subtree: true, childList: true, attributes: true, characterData: true }
+  constructor(note: () => void) { this.observer = new MutationObserver(note); this.observer.observe(document, this.every) }
+  /** Starts on the web components that have come since the last time. True when there were any: nothing
+   *  announces them, so nobody knows yet whether they are still. */
+  widen(): boolean {
+    const found = shadowRoots(document).filter((root) => !this.heard.has(root))
+    for (const root of found) { this.heard.add(root); this.observer.observe(root, this.every) }
+    return found.length > 0
+  }
+  end() { this.observer.disconnect() }
+}
 /** When the page last changed, once `Engine.watch` keeps note of it. */
 let changed: number | undefined
+let changes: Changes | undefined
 class Stillness {
   private moved = changed ?? real().now()
-  private readonly observer?: MutationObserver
+  private readonly changes?: Changes
+  private wide = false
   readonly ms: number
   constructor(limit: Limit) {
     this.ms = typeof limit === 'number' ? 0 : limit.still
-    if (!this.ms) return
-    this.observer = new MutationObserver(() => { this.moved = real().now() })
-    this.observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+    if (this.ms) this.changes = new Changes(() => { this.moved = real().now() })
   }
   /** A spinner, a moving element or a half-loaded page all mean that something is still coming. */
   over(): boolean {
-    if (!this.ms || real().now() - this.moved < this.ms) return false
+    if (!this.ms) return false
+    // Not in the constructor, because most waits are over at the first look.
+    if (!this.wide) { this.wide = true; this.changes!.widen() }
+    if (real().now() - this.moved < this.ms) return false
+    if (this.changes!.widen()) { this.moved = real().now(); return false }
     const busy = arriving()
     if (busy) this.moved = real().now() - this.ms + 500
     return !busy
   }
-  end() { this.observer?.disconnect() }
+  end() { this.changes?.end() }
 }
 /**
  * Runs `check` until it is done. A change in the page wakes it at once; a slow timer covers what
@@ -755,17 +774,22 @@ class Engine extends Values {
   /** Keeps note of when the page last changed or scrolled, so that a picture asked for a while later doesn't
    *  have to watch a page that has been still all along. For a session that stays open between commands. */
   watch() {
-    if (changed !== undefined) return
+    if (changes) { if (changes.widen()) changed = real().now(); return }
     const clock = real()
     const note = () => { changed = clock.now() }
     note()
-    new MutationObserver(note).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+    changes = new Changes(note)
+    changes.widen()
     for (const event of ['load', 'scroll', 'transitionend', 'animationend']) document.addEventListener(event, note, { capture: true, passive: true })
     addEventListener('resize', note)
     document.fonts?.addEventListener('loadingdone', note)
   }
   /** Nothing has changed for `ms` milliseconds and nothing is about to, as far as `watch` can tell. */
-  atRest(ms = 100) { return changed !== undefined && real().now() - changed >= ms && !arriving() }
+  atRest(ms = 100) {
+    if (changed === undefined || real().now() - changed < ms) return false
+    if (changes!.widen()) { changed = real().now(); return false }
+    return !arriving()
+  }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {
     let before = ''

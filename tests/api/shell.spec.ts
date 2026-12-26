@@ -24,10 +24,18 @@ const long = `<body style="margin:0"><div style="height:100vh;overflow:auto;scro
 const slide = `<body style="margin:0"><button style="margin-top:200px">Slide</button><div id="box" style="position:absolute;left:0;top:0;width:100px;height:100px;background:#0a0"></div><script>
   document.querySelector('button').onclick = () => { const from = performance.now(); const step = (now) => { const t = Math.min(1, (now - from) / 600); box.style.left = 300 * t + 'px'; if (t < 1) requestAnimationFrame(step) }; requestAnimationFrame(step) }</script>`
 const late = `<button onclick="fetch('/slow').then((answer) => answer.text()).then((text) => { document.querySelector('#more').innerHTML = '<button>' + text + '</button>' })">Load</button><button disabled>Pay</button><div id="more"></div>`
+// An app inside a web component, which arrives a moment after the page: it counts down, and then there is a button.
+const component = `<h1>Files</h1><script>setTimeout(() => customElements.define('file-list', class extends HTMLElement {
+  connectedCallback() {
+    const inside = this.attachShadow({ mode: 'open' })
+    let left = 12
+    const count = setInterval(() => { inside.innerHTML = left ? '<p>' + left + ' left</p>' : '<button>Download</button>'; if (!left--) clearInterval(count) }, 400)
+  }
+}), 1000)</script><file-list></file-list>`
 let server: Server
 let home = ''
 test.beforeAll(async () => {
-  server = createServer((request, response) => { if (request.url === '/slow') { setTimeout(() => response.end('Next'), 3000); return } response.setHeader('content-type', 'text/html'); response.end(request.url === '/blank' ? '<div></div>' : request.url === '/long' ? long : request.url === '/slide' ? slide : request.url === '/late' ? late : `<body style="background:${colour}">${app}`) })
+  server = createServer((request, response) => { if (request.url === '/slow') { setTimeout(() => response.end('Next'), 3000); return } response.setHeader('content-type', 'text/html'); response.end(request.url === '/blank' ? '<div></div>' : request.url === '/long' ? long : request.url === '/slide' ? slide : request.url === '/late' ? late : request.url === '/component' ? component : `<body style="background:${colour}">${app}`) })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   home = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
 })
@@ -97,6 +105,20 @@ test('a wrong name or a disabled button fails at once on a page that has been st
     expect((await timed('click', 'Next')).text).toContain('clicked button "Next"')
     // A limit that was asked for counts in full.
     expect((await timed('click', 'Checkout', '--timeout', '2500')).ms).toBeGreaterThan(2500)
+  } finally { await bonker('close') }
+})
+
+test('a page is not still while a web component in it changes', async ({}, info) => {
+  const bonker = shell(info.outputDir, `component-${process.pid}`)
+  await writeFile(info.outputPath('.keep'), '')
+  try {
+    await bonker('open', `${home}component`)
+    await new Promise((resolve) => setTimeout(resolve, 2200))
+    expect((await bonker('click', 'Download')).text).toContain('clicked button "Download"')
+    await new Promise((resolve) => setTimeout(resolve, 2200))
+    const from = performance.now()
+    expect((await bonker('click', 'Upload')).text).toContain('Nothing on the page is called "Upload"')
+    expect(performance.now() - from).toBeLessThan(1500)
   } finally { await bonker('close') }
 })
 
