@@ -1,0 +1,19 @@
+<!doctype html>
+<title>Orders</title>
+<h1>Orders</h1>
+<button id="o">New order</button>
+<table>
+  <thead><tr><th>Order</th><th>Customer</th><th>Total</th><th></th></tr></thead>
+  <tbody id="b"></tbody>
+</table>
+<dialog id="d" aria-labelledby="t">
+  <h2 id="t">New order</h2>
+  <label>Customer <input></label>
+  <button>Save</button>
+  <button onclick="d.close()">Cancel</button>
+</dialog>
+<script>
+  for (let i = 1; i <= 400; i++)
+    b.insertAdjacentHTML('beforeend', `<tr><td>#${1000 + i}</td><td>Customer ${i}</td><td>$${(i * 7.5).toFixed(2)}</td><td><button>Edit</button></td></tr>`)
+  o.onclick = () => d.showModal()
+</script>

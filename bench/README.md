@@ -24,6 +24,8 @@ show the page. Its client is compiled, and so is Bonker's since 0.4, where Playw
 closer to an agent, which reads and thinks in between. Bonker gains the most from it, because its session does the
 waiting for the next command in that second.
 
+How many tokens an agent reads, against three other tools made for agents, is in [agents](agents/README.md).
+
 ## Whole jobs
 
 `node bench/jobs.mjs 10` writes `jobs.jsonl`. [flows.mjs](flows.mjs) has the two jobs, and both tools run

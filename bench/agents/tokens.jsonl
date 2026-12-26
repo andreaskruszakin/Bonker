@@ -1,0 +1,87 @@
+{"job":"read Hacker News","tool":"bonker","tokens":1660,"characters":5131,"bad":false}
+{"job":"read Hacker News","tool":"bonker --all","tokens":3596,"characters":11105,"bad":false}
+{"job":"read Hacker News","tool":"agent-browser","tokens":7499,"characters":27417,"bad":false}
+{"job":"read Hacker News","tool":"agent-browser -i","tokens":5675,"characters":16928,"bad":false}
+{"job":"read Hacker News","tool":"playwright-cli","tokens":10940,"characters":42301,"bad":false}
+{"job":"read Hacker News","tool":"flashbrowse","tokens":3544,"characters":10050,"bad":false}
+{"job":"read GitHub repo","tool":"bonker","tokens":2250,"characters":7081,"bad":false}
+{"job":"read GitHub repo","tool":"bonker --all","tokens":8387,"characters":27775,"bad":false}
+{"job":"read GitHub repo","tool":"agent-browser","tokens":9579,"characters":36477,"bad":false}
+{"job":"read GitHub repo","tool":"agent-browser -i","tokens":6476,"characters":20285,"bad":false}
+{"job":"read GitHub repo","tool":"playwright-cli","tokens":12121,"characters":51442,"bad":false}
+{"job":"read GitHub repo","tool":"flashbrowse","tokens":7970,"characters":26716,"bad":false}
+{"job":"read Wikipedia","tool":"bonker","tokens":1430,"characters":4693,"bad":false}
+{"job":"read Wikipedia","tool":"bonker --all","tokens":12298,"characters":40715,"bad":false}
+{"job":"read Wikipedia","tool":"agent-browser","tokens":24370,"characters":95456,"bad":false}
+{"job":"read Wikipedia","tool":"agent-browser -i","tokens":11800,"characters":30914,"bad":false}
+{"job":"read Wikipedia","tool":"playwright-cli","tokens":36084,"characters":126242,"bad":false}
+{"job":"read Wikipedia","tool":"flashbrowse","tokens":13772,"characters":47385,"bad":false}
+{"job":"read MDN","tool":"bonker","tokens":2259,"characters":8312,"bad":false}
+{"job":"read MDN","tool":"bonker --all","tokens":11022,"characters":38640,"bad":false}
+{"job":"read MDN","tool":"agent-browser","tokens":15006,"characters":64227,"bad":false}
+{"job":"read MDN","tool":"agent-browser -i","tokens":5008,"characters":15768,"bad":false}
+{"job":"read MDN","tool":"playwright-cli","tokens":21438,"characters":88156,"bad":false}
+{"job":"read MDN","tool":"flashbrowse","tokens":9914,"characters":35706,"bad":false}
+{"job":"click among 400 rows","tool":"bonker","tokens":91,"characters":294,"bad":false}
+{"job":"click among 400 rows","tool":"agent-browser","tokens":74,"characters":215,"bad":false}
+{"job":"click among 400 rows","tool":"agent-browser -i","tokens":52,"characters":141,"bad":false}
+{"job":"click among 400 rows","tool":"playwright-cli","tokens":214,"characters":612,"bad":false}
+{"job":"click among 400 rows","tool":"flashbrowse","tokens":69,"characters":192,"bad":false}
+{"job":"read Hacker News","tool":"bonker","tokens":1663,"characters":5143,"bad":false}
+{"job":"read Hacker News","tool":"bonker --all","tokens":3596,"characters":11105,"bad":false}
+{"job":"read Hacker News","tool":"agent-browser","tokens":7532,"characters":27528,"bad":false}
+{"job":"read Hacker News","tool":"agent-browser -i","tokens":5708,"characters":17039,"bad":false}
+{"job":"read Hacker News","tool":"playwright-cli","tokens":10940,"characters":42301,"bad":false}
+{"job":"read Hacker News","tool":"flashbrowse","tokens":3544,"characters":10050,"bad":false}
+{"job":"read GitHub repo","tool":"bonker","tokens":2250,"characters":7081,"bad":false}
+{"job":"read GitHub repo","tool":"bonker --all","tokens":8387,"characters":27775,"bad":false}
+{"job":"read GitHub repo","tool":"agent-browser","tokens":9579,"characters":36477,"bad":false}
+{"job":"read GitHub repo","tool":"agent-browser -i","tokens":6476,"characters":20285,"bad":false}
+{"job":"read GitHub repo","tool":"playwright-cli","tokens":12121,"characters":51442,"bad":false}
+{"job":"read GitHub repo","tool":"flashbrowse","tokens":7970,"characters":26716,"bad":false}
+{"job":"read Wikipedia","tool":"bonker","tokens":1430,"characters":4693,"bad":false}
+{"job":"read Wikipedia","tool":"bonker --all","tokens":12298,"characters":40715,"bad":false}
+{"job":"read Wikipedia","tool":"agent-browser","tokens":24370,"characters":95456,"bad":false}
+{"job":"read Wikipedia","tool":"agent-browser -i","tokens":11800,"characters":30914,"bad":false}
+{"job":"read Wikipedia","tool":"playwright-cli","tokens":36519,"characters":127994,"bad":false}
+{"job":"read Wikipedia","tool":"flashbrowse","tokens":13772,"characters":47385,"bad":false}
+{"job":"read MDN","tool":"bonker","tokens":2259,"characters":8312,"bad":false}
+{"job":"read MDN","tool":"bonker --all","tokens":11022,"characters":38640,"bad":false}
+{"job":"read MDN","tool":"agent-browser","tokens":23336,"characters":97050,"bad":false}
+{"job":"read MDN","tool":"agent-browser -i","tokens":5010,"characters":15749,"bad":false}
+{"job":"read MDN","tool":"playwright-cli","tokens":21438,"characters":88157,"bad":false}
+{"job":"read MDN","tool":"flashbrowse","tokens":9914,"characters":35706,"bad":false}
+{"job":"click among 400 rows","tool":"bonker","tokens":91,"characters":294,"bad":false}
+{"job":"click among 400 rows","tool":"agent-browser","tokens":74,"characters":215,"bad":false}
+{"job":"click among 400 rows","tool":"agent-browser -i","tokens":52,"characters":141,"bad":false}
+{"job":"click among 400 rows","tool":"playwright-cli","tokens":214,"characters":612,"bad":false}
+{"job":"click among 400 rows","tool":"flashbrowse","tokens":69,"characters":192,"bad":false}
+{"job":"read Hacker News","tool":"bonker","tokens":1663,"characters":5143,"bad":false}
+{"job":"read Hacker News","tool":"bonker --all","tokens":3596,"characters":11105,"bad":false}
+{"job":"read Hacker News","tool":"agent-browser","tokens":7532,"characters":27528,"bad":false}
+{"job":"read Hacker News","tool":"agent-browser -i","tokens":5708,"characters":17039,"bad":false}
+{"job":"read Hacker News","tool":"playwright-cli","tokens":10940,"characters":42301,"bad":false}
+{"job":"read Hacker News","tool":"flashbrowse","tokens":3544,"characters":10050,"bad":false}
+{"job":"read GitHub repo","tool":"bonker","tokens":2250,"characters":7081,"bad":false}
+{"job":"read GitHub repo","tool":"bonker --all","tokens":8387,"characters":27779,"bad":false}
+{"job":"read GitHub repo","tool":"agent-browser","tokens":12901,"characters":48336,"bad":false}
+{"job":"read GitHub repo","tool":"agent-browser -i","tokens":6476,"characters":20285,"bad":false}
+{"job":"read GitHub repo","tool":"playwright-cli","tokens":12121,"characters":51442,"bad":false}
+{"job":"read GitHub repo","tool":"flashbrowse","tokens":7970,"characters":26718,"bad":false}
+{"job":"read Wikipedia","tool":"bonker","tokens":1430,"characters":4693,"bad":false}
+{"job":"read Wikipedia","tool":"bonker --all","tokens":12298,"characters":40715,"bad":false}
+{"job":"read Wikipedia","tool":"agent-browser","tokens":24370,"characters":95456,"bad":false}
+{"job":"read Wikipedia","tool":"agent-browser -i","tokens":11800,"characters":30914,"bad":false}
+{"job":"read Wikipedia","tool":"playwright-cli","tokens":36519,"characters":127994,"bad":false}
+{"job":"read Wikipedia","tool":"flashbrowse","tokens":13772,"characters":47385,"bad":false}
+{"job":"read MDN","tool":"bonker","tokens":2259,"characters":8312,"bad":false}
+{"job":"read MDN","tool":"bonker --all","tokens":11022,"characters":38640,"bad":false}
+{"job":"read MDN","tool":"agent-browser","tokens":14661,"characters":63055,"bad":false}
+{"job":"read MDN","tool":"agent-browser -i","tokens":11142,"characters":35099,"bad":false}
+{"job":"read MDN","tool":"playwright-cli","tokens":21309,"characters":87636,"bad":false}
+{"job":"read MDN","tool":"flashbrowse","tokens":9914,"characters":35706,"bad":false}
+{"job":"click among 400 rows","tool":"bonker","tokens":91,"characters":294,"bad":false}
+{"job":"click among 400 rows","tool":"agent-browser","tokens":74,"characters":215,"bad":false}
+{"job":"click among 400 rows","tool":"agent-browser -i","tokens":52,"characters":141,"bad":false}
+{"job":"click among 400 rows","tool":"playwright-cli","tokens":214,"characters":612,"bad":false}
+{"job":"click among 400 rows","tool":"flashbrowse","tokens":69,"characters":192,"bad":false}
