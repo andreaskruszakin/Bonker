@@ -26,7 +26,7 @@ const printOf = (server: WebServer, configFile?: string) => {
   return createHash('sha256').update([...names, join(cwd, '.next', 'BUILD_ID'), configFile ?? ''].map(stamp).join('\n')).digest('hex').slice(0, 12)
 }
 /** A command that builds first exists to serve what the source says now, so its server is never kept. */
-export const canStay = (server: WebServer) => !/\bbuild\b/.test(server.command)
+export const canStay = (server: WebServer) => !/\bbuild\b/.test(server.command) && !server.wait && Boolean(server.url ?? server.port)
 
 /** Finds this server from an earlier run, or starts it. The caller waits for it to answer. */
 export async function warmServer(server: WebServer, configFile: string | undefined, isUp: () => Promise<boolean>): Promise<{ touch: () => void; ended: () => { code: number; tail: string } | undefined } | 'taken'> {
