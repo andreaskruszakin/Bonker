@@ -8,6 +8,7 @@ import { findConfig, loadConfig, type FullConfig, type FullProject, type Overrid
 import { wants } from './fixtures.ts'
 import type { Annotation, Attachment, Status, StepRecord, TestError } from './info.ts'
 import { installLoader } from './loader.ts'
+import { changedFiles, reach, readTestList } from './pick.ts'
 import { makeReporters, type Reporter } from './reporters.ts'
 import { ServerPool } from './server.ts'
 import { readFile, readFixture, type Suite, type TestCase } from './suite.ts'
@@ -33,7 +34,7 @@ export const outcome = (job: Job): 'expected' | 'unexpected' | 'flaky' | 'skippe
   if (good.length === real.length) return 'expected'
   return real.at(-1)!.status === job.expectedStatus ? 'flaky' : 'unexpected'
 }
-export type Options = Overrides & { config?: string; files: string[]; projects: string[]; grep?: string; grepInvert?: string; list?: boolean; lastFailed?: boolean; passWithNoTests?: boolean; noDeps?: boolean; folder?: string; onlyChanged?: boolean; warm?: boolean; hold?: boolean }
+export type Options = Overrides & { config?: string; files: string[]; projects: string[]; grep?: string; grepInvert?: string; list?: boolean; lastFailed?: boolean; passWithNoTests?: boolean; noDeps?: boolean; folder?: string; onlyChanged?: string; testList?: string; testListInvert?: string; lastFailedFile?: string; warm?: boolean; hold?: boolean }
 export type Run = { config: FullConfig; jobs: Job[]; errors: TestError[]; startTime: number; duration: number; folder: string; /** A failed test whose page was left open. */ held?: { title: string; session?: string } }
 
 type Match = FullProject['testMatch']
@@ -80,7 +81,14 @@ export async function runTests(options: Options, entry: string): Promise<number>
   if (!options.noDeps) for (const project of chosen) for (const name of [...project.dependencies, ...(project.teardown ? [project.teardown] : [])]) { const other = config.projects.find((entry) => entry.name === name); if (other) chosen.add(other) }
   const filters = options.files.map((text) => { const match = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(text)!; return { path: match[1]!, line: match[2] ? Number(match[2]) : undefined } })
   const filterFor = (file: string) => filters.filter(({ path }) => { const full = resolve(folder, path); if (file === full || file.startsWith(full + sep)) return true; try { return new RegExp(path).test(file) } catch { return file.includes(path) } })
-  const last = options.lastFailed ? readLast(config) : undefined
+  const lastRun = resolve(folder, options.lastFailedFile ?? process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE ?? join(config.projects[0]?.outputDir ?? 'test-results', '.last-run.json'))
+  const last = options.lastFailed ? readLast(lastRun) : undefined
+  const listed = options.testList ? readTestList(resolve(folder, options.testList), config.rootDir) : undefined
+  const unlisted = options.testListInvert ? readTestList(resolve(folder, options.testListInvert), config.rootDir) : undefined
+  const changed = options.onlyChanged ? new Set(changedFiles(folder, options.onlyChanged)) : undefined
+  // A change to the config can touch every test.
+  const everything = !changed || (configFile && [...reach(configFile)].some((file) => changed.has(file)))
+  const covered = new Set<string>()
   const cache = new Map<string, string[]>()
   const trees = new Map<string, Promise<Suite | undefined>>()
   const read = (file: string, project: FullProject) => {
@@ -103,12 +111,18 @@ export async function runTests(options: Options, entry: string): Promise<number>
       if (filtered && !lines.length) continue
       const tree = await read(file, project)
       if (!tree) continue
+      if (!everything) {
+        const hits = [...reach(file)].filter((path) => changed!.has(path))
+        for (const path of hits) covered.add(path)
+        if (!hits.length && direct.has(project)) continue
+      }
       for (const test of tree.tests()) {
         const text = [project.name, ...test.titlePath(), ...test.tags()].join(' ')
         if (filtered && !lines.some(({ line }) => line === undefined || covers(test, line))) continue
         if (direct.has(project) && (grep.some((pattern) => !pattern.test(text)) || grepInvert?.test(text))) continue
         if ((greps.length && !greps.some((pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text))) || inverts.some((pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text))) continue
         if (last && !last.has(`${project.name}:${test.id}`)) continue
+        if (direct.has(project) && ((listed && !listed(test, project)) || unlisted?.(test, project))) continue
         for (let repeat = 0; repeat < project.repeatEach; repeat++) {
           const retries = options.retries ?? test.parent.chain().reduce((count, suite) => suite.retries ?? count, project.retries)
           all.push({ test, project, repeat, results: [], expectedStatus: test.expectedStatus, annotations: test.annotations, timeout: test.timeout ?? project.timeout, retries, file })
@@ -123,6 +137,9 @@ export async function runTests(options: Options, entry: string): Promise<number>
   run.jobs = jobs
   const reporters = await makeReporters(config, options, run)
   const tell = async <K extends keyof Reporter>(event: K, ...args: Parameters<NonNullable<Reporter[K]>>) => { for (const reporter of reporters) await (reporter[event] as any)?.(...args) }
+  // Playwright runs nothing here and says nothing. Someone who changed a component would take that for a pass.
+  const loose = everything ? [] : [...changed!].filter((path) => !covered.has(path) && /\.[cm]?[jt]sx?$/.test(path))
+  if (loose.length) process.stdout.write(`${loose.length} changed ${loose.length === 1 ? 'file is' : 'files are'} imported by no test, so --only-changed can't tell which tests use ${loose.length === 1 ? 'it' : 'them'}: ${loose.slice(0, 5).map((path) => relative(folder, path)).join(', ')}${loose.length > 5 ? ` and ${loose.length - 5} more` : ''}\n`)
   if (options.list) {
     process.stdout.write(`Listing tests:\n${jobs.map(({ test, project }) => `  ${project.name ? `[${project.name}] › ` : ''}${relative(config.rootDir, test.location.file)}:${test.location.line}:${test.location.column} › ${test.titlePath().slice(1).join(' › ')}`).join('\n')}\nTotal: ${jobs.length} test${jobs.length === 1 ? '' : 's'} in ${new Set(jobs.map((job) => job.file)).size} file${new Set(jobs.map((job) => job.file)).size === 1 ? '' : 's'}\n`)
     for (const error of errors) process.stderr.write(`${error.stack ?? error.message}\n`)
@@ -190,7 +207,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   }
   // The longest work goes first, or one big file ends up running alone at the end. Times come from
   // the last run, and a test nobody has timed counts as an average one.
-  const times = readTimes(config)
+  const times = readTimes(lastRun)
   const known = Object.values(times)
   const usual = known.length ? known.reduce((sum, ms) => sum + ms, 0) / known.length : 1000
   const weigh = (group: Group) => group.jobs.reduce((sum, job) => sum + (times[`${job.project.name}:${job.test.id}`] ?? usual), 0)
@@ -313,12 +330,12 @@ export async function runTests(options: Options, entry: string): Promise<number>
     await servers.stop()
   }
   run.duration = performance.now() - clock
-  if (!jobs.length && !errors.length && !options.passWithNoTests) errors.push({ message: 'Error: No tests found' + (options.files.length ? `.\nMake sure that arguments are regular expressions matching test files.` : '') })
+  if (!jobs.length && !errors.length && !options.passWithNoTests && !changed && !listed && !unlisted) errors.push({ message: 'Error: No tests found' + (options.files.length ? `.\nMake sure that arguments are regular expressions matching test files.` : '') })
   const bad = jobs.filter((job) => outcome(job) === 'unexpected')
-  saveLast(config, bad, stopped !== undefined, jobs)
+  saveLast(lastRun, bad, stopped !== undefined, jobs)
   await tell('end', run)
   if (run.held) { const at = run.held.session ? ` --session ${run.held.session}` : ''; process.stdout.write(`\n  "${run.held.title}" is still open where it failed. Go on from there: bonker look${at}, bonker click "..."${at}, bonker close${at}\n`) }
-  return stopped === 'signal' ? 130 : errors.length || bad.length ? 1 : 0
+  return stopped === 'signal' ? 130 : errors.length || bad.length || (config.failOnFlakyTests && jobs.some((job) => outcome(job) === 'flaky')) ? 1 : 0
 }
 
 const covers = (test: TestCase, line: number) => test.location.line === line || test.parent.chain().some((suite) => suite.kind === 'describe' && suite.location.line === line)
@@ -353,13 +370,12 @@ function order(projects: FullProject[], config: FullConfig): FullProject[][] {
   if (after.length) waves.push(after)
   return waves
 }
-const lastFile = (config: FullConfig) => join(config.projects[0]?.outputDir ?? 'test-results', '.last-run.json')
-function readTimes(config: FullConfig): Record<string, number> { try { return JSON.parse(readFileSync(lastFile(config), 'utf8')).times ?? {} } catch { return {} } }
-function readLast(config: FullConfig): Set<string> | undefined { try { return new Set(JSON.parse(readFileSync(lastFile(config), 'utf8')).failedTests) } catch { return undefined } }
-function saveLast(config: FullConfig, bad: Job[], interrupted: boolean, jobs: Job[]) {
-  const times = readTimes(config)
+function readTimes(path: string): Record<string, number> { try { return JSON.parse(readFileSync(path, 'utf8')).times ?? {} } catch { return {} } }
+function readLast(path: string): Set<string> | undefined { try { return new Set(JSON.parse(readFileSync(path, 'utf8')).failedTests) } catch { return undefined } }
+function saveLast(path: string, bad: Job[], interrupted: boolean, jobs: Job[]) {
+  const times = readTimes(path)
   for (const job of jobs) { const last = job.results.at(-1); if (last && last.status !== 'interrupted') times[`${job.project.name}:${job.test.id}`] = Math.round(last.duration) }
-  try { const path = lastFile(config); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify({ status: bad.length ? 'failed' : interrupted ? 'interrupted' : 'passed', failedTests: bad.map((job) => `${job.project.name}:${job.test.id}`), times }, null, 1)) } catch { /* the next run just can't repeat the failures */ }
+  try { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify({ status: bad.length ? 'failed' : interrupted ? 'interrupted' : 'passed', failedTests: bad.map((job) => `${job.project.name}:${job.test.id}`), times }, null, 1)) } catch { /* the next run just can't repeat the failures */ }
 }
 
 class Worker {

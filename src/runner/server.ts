@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { connect } from 'node:net'
 import { get as httpGet } from 'node:http'
 import { get as httpsGet } from 'node:https'
+import { stripVTControlCharacters } from 'node:util'
 import { sleep } from '../api/util.ts'
 import type { WebServer } from './config.ts'
 import { canStay, warmServer } from './warm.ts'
@@ -30,7 +31,8 @@ export class ServerPool {
   private async one(server: WebServer) {
     const where = server.url ?? `http://localhost:${server.port}`
     if (this.warm && canStay(server)) return this.keep(server, where, this.warm.configFile)
-    if (await isUp(server)) {
+    const place = server.url !== undefined || server.port !== undefined
+    if (place && (await isUp(server))) {
       if (server.reuseExistingServer) return
       throw new Error(`${where} is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.`)
     }
@@ -42,11 +44,26 @@ export class ServerPool {
     child.stdout!.on('data', (data) => keep(data, server.stdout === 'pipe'))
     child.stderr!.on('data', (data) => keep(data, server.stderr !== 'ignore'))
     child.once('exit', (code) => { ended = code })
+    let said = false
+    for (const name of ['stdout', 'stderr'] as const) {
+      const wanted = server.wait?.[name]
+      let text = ''
+      if (wanted) child[name]!.on('data', (data) => {
+        if (said) return
+        wanted.lastIndex = 0
+        const found = wanted.exec(text += stripVTControlCharacters(String(data)))
+        if (!found) return
+        said = true
+        for (const [key, value] of Object.entries(found.groups ?? {})) process.env[key.toUpperCase()] = value
+      })
+    }
+    // Nobody said how to tell that it is up, so it is as soon as it runs.
+    if (!place && !server.wait) return
     const limit = server.timeout ?? 60_000
     const start = performance.now()
-    while (!(await isUp(server))) {
+    while (!said && !(place && (await isUp(server)))) {
       if (ended !== undefined) throw new Error(`Process from config.webServer was not able to start. Exit code: ${ended}\n${tail}`)
-      if (performance.now() - start > limit) throw new Error(`Timed out waiting ${limit}ms from config.webServer at ${where}.\n${tail}`)
+      if (performance.now() - start > limit) throw new Error(`Timed out waiting ${limit}ms from config.webServer${place ? ` at ${where}` : ''}.\n${tail}`)
       await sleep(40)
     }
   }

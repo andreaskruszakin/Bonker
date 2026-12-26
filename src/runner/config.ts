@@ -8,21 +8,21 @@ import type { FixtureTable } from './suite.ts'
 
 type Match = string | RegExp | (string | RegExp)[]
 export type ExpectConfig = { /** @internal */ ignoreSnapshots?: boolean; timeout?: number; toPass?: { timeout?: number; intervals?: number[] }; poll?: { timeout?: number; intervals?: number[] }; toHaveScreenshot?: Record<string, unknown>; toMatchSnapshot?: Record<string, unknown> }
-export type WebServer = { command: string; url?: string; port?: number; cwd?: string; env?: Record<string, string | undefined>; reuseExistingServer?: boolean; timeout?: number; stdout?: 'pipe' | 'ignore'; stderr?: 'pipe' | 'ignore'; ignoreHTTPSErrors?: boolean; name?: string; gracefulShutdown?: { signal: 'SIGINT' | 'SIGTERM'; timeout: number } }
+export type WebServer = { command: string; url?: string; port?: number; cwd?: string; env?: Record<string, string | undefined>; reuseExistingServer?: boolean; timeout?: number; stdout?: 'pipe' | 'ignore'; stderr?: 'pipe' | 'ignore'; ignoreHTTPSErrors?: boolean; name?: string; /** Up once it has printed this. A named group becomes an environment variable. */ wait?: { stdout?: RegExp; stderr?: RegExp }; gracefulShutdown?: { signal: 'SIGINT' | 'SIGTERM'; timeout: number } }
 export type ProjectConfig = {
   name?: string; testDir?: string; testMatch?: Match; testIgnore?: Match; use?: FixtureTable; timeout?: number; retries?: number; repeatEach?: number; fullyParallel?: boolean; workers?: number; grep?: RegExp | RegExp[]; grepInvert?: RegExp | RegExp[]
   outputDir?: string; snapshotDir?: string; snapshotPathTemplate?: string; expect?: ExpectConfig; dependencies?: string[]; teardown?: string; metadata?: unknown; ignoreSnapshots?: boolean
 }
 export type Config = Omit<ProjectConfig, 'dependencies' | 'teardown' | 'workers' | 'name'> & {
   name?: string; projects?: ProjectConfig[]; workers?: number | string; reporter?: string | (string | [string, any?])[]; webServer?: WebServer | WebServer[]; globalSetup?: string | string[]; globalTeardown?: string | string[]; globalTimeout?: number
-  tsconfig?: string; forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; shard?: { current: number; total: number } | null
+  tsconfig?: string; forbidOnly?: boolean; maxFailures?: number; quiet?: boolean; updateSnapshots?: 'all' | 'changed' | 'missing' | 'none'; failOnFlakyTests?: boolean; shard?: { current: number; total: number } | null
 }
 export type FullProject = Required<Pick<ProjectConfig, 'name' | 'testDir' | 'use' | 'timeout' | 'retries' | 'repeatEach' | 'outputDir' | 'snapshotDir' | 'dependencies'>> & Pick<ProjectConfig, 'testMatch' | 'testIgnore' | 'grep' | 'grepInvert' | 'expect' | 'snapshotPathTemplate' | 'fullyParallel' | 'teardown' | 'metadata' | 'workers'>
 export type FullConfig = {
   configFile?: string; rootDir: string; projects: FullProject[]; workers: number; reporter: [string, any?][]; webServers: WebServer[]; globalSetup: string[]; globalTeardown: string[]; globalTimeout: number; forbidOnly: boolean; fullyParallel: boolean
-  maxFailures: number; quiet: boolean; updateSnapshots: string; shard: { current: number; total: number } | null; version: string
+  maxFailures: number; quiet: boolean; updateSnapshots: string; failOnFlakyTests: boolean; shard: { current: number; total: number } | null; version: string
 }
-export type Overrides = { tsconfig?: string; workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean; trace?: string }
+export type Overrides = { addReporter?: string; globalTimeout?: number; ignoreSnapshots?: boolean; failOnFlakyTests?: boolean; tsconfig?: string; workers?: string; retries?: number; repeatEach?: number; timeout?: number; reporter?: string; maxFailures?: number; updateSnapshots?: string; shard?: string; outputDir?: string; quiet?: boolean; fullyParallel?: boolean; forbidOnly?: boolean; browser?: string; headed?: boolean; trace?: string }
 
 const list = <T>(value: T | T[] | undefined): T[] => (value === undefined || value === null ? [] : Array.isArray(value) ? value : [value])
 export function defineConfig(...configs: Config[]): Config {
@@ -42,7 +42,6 @@ export function unread(raw: Config): string[] {
   const asks = (value: unknown) => value !== undefined && value !== null && value !== false
   const lacks = (bag: object, type: 'TestConfig' | 'TestProject') => table[type].properties.filter((name) => asks((bag as Record<string, unknown>)[name]))
   const names = new Set([...lacks(raw, 'TestConfig'), ...list(raw.projects).flatMap((project) => lacks(project, 'TestProject'))])
-  if (list(raw.webServer).some((server) => 'wait' in server)) throw new Error('The config waits for a line of the web server\'s output (webServer.wait), which Bonker cannot do yet. Give it a url or a port')
   return [...names].map((name) => `The config sets ${name}, which Bonker does not have yet, so it changes nothing.`)
 }
 const readers: Record<string, [string, any?]> = {}
@@ -64,7 +63,7 @@ export async function loadConfig(file: string | undefined, folder: string, overr
     return {
       name: project.name ?? '', testDir: dir, testMatch: project.testMatch ?? raw.testMatch, testIgnore: project.testIgnore ?? raw.testIgnore, use: { ...raw.use, ...project.use, ...(overrides.headed && { headless: false }), ...(overrides.trace && { trace: overrides.trace }) }, timeout: overrides.timeout ?? project.timeout ?? raw.timeout ?? 30_000,
       retries: overrides.retries ?? project.retries ?? raw.retries ?? 0, repeatEach: overrides.repeatEach ?? project.repeatEach ?? raw.repeatEach ?? 1, outputDir: at(overrides.outputDir, folder) ?? at(project.outputDir, root) ?? outputDir, snapshotDir: at(project.snapshotDir, root) ?? at(raw.snapshotDir, root) ?? dir,
-      snapshotPathTemplate: project.snapshotPathTemplate ?? raw.snapshotPathTemplate, dependencies: project.dependencies ?? [], teardown: project.teardown, grep: project.grep ?? raw.grep, grepInvert: project.grepInvert ?? raw.grepInvert, expect: { ...raw.expect, ...project.expect, ...((project.ignoreSnapshots ?? raw.ignoreSnapshots) && { ignoreSnapshots: true }) },
+      snapshotPathTemplate: project.snapshotPathTemplate ?? raw.snapshotPathTemplate, dependencies: project.dependencies ?? [], teardown: project.teardown, grep: project.grep ?? raw.grep, grepInvert: project.grepInvert ?? raw.grepInvert, expect: { ...raw.expect, ...project.expect, ...((overrides.ignoreSnapshots ?? project.ignoreSnapshots ?? raw.ignoreSnapshots) && { ignoreSnapshots: true }) },
       fullyParallel: overrides.fullyParallel ?? project.fullyParallel ?? raw.fullyParallel, metadata: project.metadata, workers: project.workers,
     }
   })
@@ -72,10 +71,12 @@ export async function loadConfig(file: string | undefined, folder: string, overr
   const count = (value: number | string | undefined) => (value === undefined ? Math.max(1, Math.floor(cores / 2)) : String(value).endsWith('%') ? Math.max(1, Math.floor((cores * parseFloat(String(value))) / 100)) : Math.max(1, Number(value)))
   const shard = overrides.shard ? { current: Number(overrides.shard.split('/')[0]), total: Number(overrides.shard.split('/')[1]) } : raw.shard ?? null
   const reporter = overrides.reporter ? overrides.reporter.split(',').map((name): [string, any?] => [name, reporterOptions(raw.reporter, name)]) : list(raw.reporter as any).map((entry: any): [string, any?] => (Array.isArray(entry) ? (entry as [string, any?]) : [entry]))
+  if (!reporter.length) reporter.push([process.env.CI ? 'dot' : 'list'])
+  for (const name of overrides.addReporter?.split(',') ?? []) if (!reporter.some(([known]) => known === name)) reporter.push([name, reporterOptions(raw.reporter, name)])
   return {
-    configFile: file, rootDir: testDir, projects: full, workers: count(overrides.workers ?? raw.workers), reporter: reporter.length ? reporter : [[process.env.CI ? 'dot' : 'list']], webServers: list(raw.webServer).map((server) => ({ ...server, cwd: at(server.cwd, root) ?? root })),
-    globalSetup: list(raw.globalSetup).map((path) => at(path, root)!), globalTeardown: list(raw.globalTeardown).map((path) => at(path, root)!), globalTimeout: raw.globalTimeout ?? 0, forbidOnly: overrides.forbidOnly ?? raw.forbidOnly ?? false, fullyParallel: overrides.fullyParallel ?? raw.fullyParallel ?? false,
-    maxFailures: overrides.maxFailures ?? raw.maxFailures ?? 0, quiet: overrides.quiet ?? raw.quiet ?? false, updateSnapshots: overrides.updateSnapshots ?? raw.updateSnapshots ?? (process.env.CI ? 'none' : 'missing'), shard, version: BONKER_VERSION,
+    configFile: file, rootDir: testDir, projects: full, workers: count(overrides.workers ?? raw.workers), reporter, webServers: list(raw.webServer).map((server) => ({ ...server, cwd: at(server.cwd, root) ?? root })),
+    globalSetup: list(raw.globalSetup).map((path) => at(path, root)!), globalTeardown: list(raw.globalTeardown).map((path) => at(path, root)!), globalTimeout: overrides.globalTimeout ?? raw.globalTimeout ?? 0, forbidOnly: overrides.forbidOnly ?? raw.forbidOnly ?? false, fullyParallel: overrides.fullyParallel ?? raw.fullyParallel ?? false,
+    maxFailures: overrides.maxFailures ?? raw.maxFailures ?? 0, quiet: overrides.quiet ?? raw.quiet ?? false, updateSnapshots: overrides.updateSnapshots ?? raw.updateSnapshots ?? (process.env.CI ? 'none' : 'missing'), failOnFlakyTests: overrides.failOnFlakyTests ?? raw.failOnFlakyTests ?? false, shard, version: BONKER_VERSION,
   }
 }
 const reporterOptions = (raw: Config['reporter'], name: string) => { for (const entry of list(raw as any) as any[]) if (Array.isArray(entry) && entry[0] === name) return entry[1]; return readers[name]?.[1] }
