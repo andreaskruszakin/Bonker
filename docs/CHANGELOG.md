@@ -2,6 +2,7 @@
 
 ## 26-12-2026
 
+- The license is Apache 2.0 from 0.4.0 on, as Playwright's is. It was MIT. New are `CONTRIBUTING.md`, `SECURITY.md`, `SUPPORT.md`, `CODE_OF_CONDUCT.md`, the forms for issues and pull requests, and three parts of the README: why Bonker is fast, where it differs from Playwright, and what each folder holds.
 - A check that can't pass any more fails in about 0.1 s, also with a timeout you typed (`Stillness` in `src/page/engine.ts`, `shut` in `src/page/work.ts`, `src/engine/alone.ts`, `Page._knowable` in `src/api/page.ts`). Tests that expect something to be missing used to sit out their timeout, and so did every broken one. `tests/api/early.spec.ts` covers what can still arrive late.
 - Chromium passes a cleared context on to the next test, which saves compiling the site's scripts again (`BrowserContext._renew` in `src/api/context.ts`, `_pair` in `src/runner/fixtures.ts`). `isolation: 'strict'` turns it off.
 - Bonker asks the page whether it still has something to do and waits only then (`src/page/work.ts`). A click on a page at rest went from 33 ms to 1 in Chromium and WebKit, and from 52 to 4 in Firefox.

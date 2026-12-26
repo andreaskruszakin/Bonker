@@ -39,6 +39,9 @@ and Firefox over a private pipe, runs Playwright test files unchanged, and has c
 - Every length of time is in milliseconds.
 - Never bundle a browser, FFmpeg, a font or a private design asset.
 - Quote a speed only next to what it was measured against, and draw it from `bench/`.
-- The repo is public under the MIT license since 25-12-2026, so nothing private goes in it: no
-  internal hosts, home paths or app names. Uploading to npm needs Andreas's decision.
+- The repo is public since 25-12-2026, so nothing private goes in it: no internal hosts, home paths or app
+  names. Uploading to npm needs Andreas's decision.
+- It is under the Apache License 2.0 from 0.4.0 on, and MIT before that. Code taken from another project is named in [NOTICE](NOTICE).
+- The version in the README's badge and install line changes in the release and never before it. It once named
+  a release that wasn't out, and everybody who followed it got a 404.
 - Video masters stay in `exports/` through Git LFS. The film's scene lives in `film/`.

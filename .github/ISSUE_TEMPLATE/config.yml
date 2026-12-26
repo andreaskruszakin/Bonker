@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: How do I use it?
+    url: https://github.com/andreaskruszakin/Bonker/blob/main/SUPPORT.md
+    about: The commands, Playwright's documentation and what to do about a test that fails at random.
+  - name: A security problem
+    url: https://github.com/andreaskruszakin/Bonker/security/advisories/new
+    about: This form is private. Please don't open an issue for it.
