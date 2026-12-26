@@ -69,7 +69,9 @@ export class ChromiumBrowser implements BrowserDriver {
   }
 
   headed = false
-  private watch() { return this.root.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }) }
+  /** The whole Chrome has pages of its own, such as the list under the address bar. They are no part of a test, so
+   *  they start without waiting for us, and a context that has one can go on to the next test. */
+  private watch() { return this.root.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [...['browser', 'tab', 'browser_ui'].map((type) => ({ type, exclude: true })), {}] }) }
   async ownContext(options: ContextDriverOptions) {
     const [{ defaultBrowserContextId, browserContextIds }, { targetInfos }] = await Promise.all([this.root.send('Target.getBrowserContexts'), this.root.send('Target.getTargets')])
     this.ownId = defaultBrowserContextId ?? targetInfos.find(({ type, browserContextId }: Json) => type === 'page' && !browserContextIds.includes(browserContextId))?.browserContextId
@@ -597,14 +599,20 @@ class ChromiumPage implements PageDriver {
   /** An HTML drag leaves the page in Chromium: the browser takes the pointer over and hands the
    *  data back as an event. From then on moves and the release are drag events. */
   private dragging?: unknown
-  private window?: Promise<number>
+  private window?: Promise<Json>
   /** The window follows the viewport, or the page reads an `outerWidth` of 800 at every size. */
   private async sizeWindow(width: number, height: number) {
     if (this.context.borrowed) return
-    this.window ??= this.client.send('Browser.getWindowForTarget').then(({ windowId }) => windowId)
+    const first = !this.window
+    this.window ??= this.client.send('Browser.getWindowForTarget')
     const [across, down] = !this.browser.headed ? [0, 0] : ({ win32: [16, 88], darwin: [2, 80] } as Record<string, [number, number]>)[process.platform] ?? [8, 85]
+    const size = { width: width + across, height: height + down }
     // A page that shares its window, such as one tab of several, may refuse.
-    await this.window.then((windowId) => this.client.send('Browser.setWindowBounds', { windowId, bounds: { width: width + across, height: height + down } })).catch(() => {})
+    await this.window.then(async ({ windowId, bounds }) => {
+      // The next test's tab opens in the window of the one before, which has its size.
+      if (first && bounds.width === size.width && bounds.height === size.height) return
+      await this.client.send('Browser.setWindowBounds', { windowId, bounds: size })
+    }).catch(() => {})
   }
   private dragEntered = false
   private dragWatch = false

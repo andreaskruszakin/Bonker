@@ -87,8 +87,10 @@ const chromiumArgs = (options: StartOptions) => [
   '--disable-site-isolation-trials',
   // DeferRendererTasksAfterInput holds a page's timers and messages back after every click and key until a frame
   // is on the screen. Nobody watches this screen, and each click cost 16 ms.
-  '--disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DeferRendererTasksAfterInput,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,IsolateOrigins,site-per-process,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,OptimizationHints,RenderDocument',
-  '--enable-features=CDPScreenshotNewSurface', '--force-color-profile=srgb', '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
+  '--disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DeferRendererTasksAfterInput,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,IsolateOrigins,site-per-process,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,OptimizationHints,RenderDocument,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,HttpsFirstBalancedModeAutoEnable',
+  // The whole Chrome asks Google for the time, a search page and a list of accounts as it starts.
+  '--disable-features=NetworkTimeServiceQuerying,PreconnectToSearch,AimEnabled', '--disable-sync', '--disable-stack-profiler',
+  '--enable-features=CDPScreenshotNewSurface,SkipListAccountsWithoutGaiaCookies', '--force-color-profile=srgb', '--metrics-recording-only', '--password-store=basic', '--use-mock-keychain',
   '--export-tagged-pdf', '--edge-skip-compat-layer-relaunch', '--enable-automation', '--unsafely-disable-devtools-self-xss-warnings',
   ...(options.headless === false ? [] : ['--headless', '--hide-scrollbars', '--mute-audio', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']),
   ...(options.chromiumSandbox ? [] : ['--no-sandbox']),
