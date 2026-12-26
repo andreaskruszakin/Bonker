@@ -465,22 +465,14 @@ export class Page extends LocatorOwner implements PageHost {
     this.answering++
     return { most, done: () => { this.answering-- } }
   }
-  /** Waits for the frame that answers the last input, for a look that is not the test's own, such as a trace's snapshot.
-   *  @internal */
-  async _fresh() {
-    const answer = this._answering()
-    if (answer) await this.nextFrame(answer.most).finally(answer.done)
-  }
-  /** Until the page has drawn a frame. With `most`, only until it is about to, and no longer than that many milliseconds.
-   *  @internal */
-  async nextFrame(most?: number) {
+  /** @internal */ async nextFrame() {
     const elsewhere = () => this._dialogs || this.isGone || this.main._leaving
     if (elsewhere()) return
     // A busy page can take several frames' time to draw one, so the limit is generous. A dialog or a
     // navigation that the input opened stops the page from answering, and ends the wait at once.
     let timer: NodeJS.Timeout
     const left = new Promise<void>((resolve) => { timer = setInterval(() => { if (elsewhere()) resolve() }, 10) })
-    await Promise.race([most ? this.main._send('function(t) { return this.inFrame(() => {}, t) }', [{ value: most }], true, deadline(1000, 1000)).catch(() => {}) : this.main._drawn(500), left])
+    await Promise.race([this.main._drawn(500), left])
     clearInterval(timer!)
   }
   /** @internal */ async _start() {

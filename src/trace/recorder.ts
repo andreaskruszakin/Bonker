@@ -117,12 +117,13 @@ export class Recorder {
     this.opened(page)
     if (!this.options.snapshots || this.over || page.isClosed() || page._dialogs) return
     const name = `${phase}@${id}`
-    const work = this.queues.get(page)!.then(() => this.take(page, id, name, phase, target)).catch(() => false)
+    const work = this.queues.get(page)!.then(() => this.take(page, id, name, target)).catch(() => false)
     this.queues.set(page, work)
     return (await work) ? name : undefined
   }
-  private async take(page: Page, id: string, name: string, phase: Phase, target?: Locator): Promise<boolean> {
-    if (phase !== 'input') await page._fresh()
+  /** Takes the page as it is. Waiting for the frame that answers the last input would add 20 ms to every key press, and
+   *  the snapshot before the next action shows that frame anyway. */
+  private async take(page: Page, id: string, name: string, target?: Locator): Promise<boolean> {
     const taken = await Promise.all(page.frames().map(async (frame) => ({ frame, line: await this.capture(frame, id, name, target).catch(() => undefined) })))
     if (this.over || !taken[0]?.line) return false
     for (const { line } of taken) if (line) this.lines.push(line)

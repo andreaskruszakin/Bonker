@@ -165,6 +165,15 @@ test('context.tracing records chunks and groups for a script', async ({ browser 
   expect(names(two!)).toEqual(['click'])
 })
 
+test('recording leaves the order of a click alone', async ({ browser }) => {
+  const context = await browser.newContext()
+  await context.tracing.start({ screenshots: true, snapshots: true })
+  const page = await context.newPage()
+  await page.setContent(`<button>Go</button><script>const seen = []; for (const type of ['mousemove', 'mousedown', 'mouseup', 'click']) document.addEventListener(type, () => seen.push(type))</script>`)
+  await page.getByRole('button').click()
+  expect(await page.evaluate('seen.join()')).toBe('mousemove,mousedown,mouseup,click')
+  await context.close()
+})
 test('the HTML report puts the failure first with its picture and its trace', async ({ page, browserName }, info) => {
   const { folder, text } = await run(info, `reporter: [['html', { outputFolder: 'report' }]], use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' }`, `test('good', () => {})${order(browserName, '<Saved> as B-1')}`)
   expect(text).toContain('Report: report/index.html')

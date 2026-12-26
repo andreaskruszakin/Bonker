@@ -96,7 +96,7 @@ class Call {
   readonly id: string
   over = false
   /** The call that moves the pointer for this one is where the click lands. */
-  private aiming: boolean
+  aiming: boolean
   readonly target?: Locator
   readonly page?: Page
   constructor(private readonly recorder: Recorder, private readonly kind: Kind, self: unknown, id: string) {
@@ -107,7 +107,6 @@ class Call {
   }
   log(message: string) { this.recorder.log(this.id, message) }
   async aim(x: number, y: number) {
-    if (!this.aiming || this.over) return
     this.aiming = false
     this.log(`pointer goes to ${Math.round(x * 10) / 10}, ${Math.round(y * 10) / 10}`)
     await this.recorder.input(this.id, this.page!, { x, y }, true, this.target)
@@ -135,7 +134,8 @@ function wrap(proto: any, as: string, [name, method, kind, describe]: Row) {
     const here = scope.getStore()
     if (here?.quiet) return plain.apply(this, args)
     if (here?.call && !here.call.over) {
-      const pointer = this instanceof Mouse ? name === 'click' || name === 'move' : this instanceof Touchscreen
+      // A click sends its move, press and release in one go. A wait in front of the move would let the press overtake it.
+      const pointer = here.call.aiming && (this instanceof Mouse ? name === 'click' || name === 'move' : this instanceof Touchscreen)
       return pointer ? here.call.aim(args[0], args[1]).then(() => plain.apply(this, args)) : plain.apply(this, args)
     }
     const { runner } = active
