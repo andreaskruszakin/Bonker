@@ -19,7 +19,7 @@ while (Date.now() < until && !bad) {
   const env = { ...process.env, BONKER_SESSION: `try-${process.pid}`, BONKER_STEPS: log }
   for (const browser of ['chromium', 'webkit', 'firefox']) {
     rmSync(log, { force: true })
-    for (const command of [`open checkout.html --browser ${browser}`, 'look', 'fill Name Alex', 'click "Place order"', 'expect "Paid by Alex"', `save tests/${browser}.spec.ts`, `shot ${browser}.png`, 'close']) {
+    for (const command of [`open checkout.html --browser ${browser}`, 'look', 'fill Name Alex', 'click "Place order"', 'expect "Paid by Alex"', `save tests/${browser}.spec.ts --force`, `shot ${browser}.png`, 'close']) {
       const from = Date.now()
       const child = spawnSync(`npx bonker ${command}`, { cwd: folder, env, shell: true, encoding: 'utf8', timeout: 70_000 })
       const ms = Date.now() - from
