@@ -178,3 +178,15 @@ test('Chromium counts the code and the styles a page used', async ({ page, brows
   await page.goto('http://covered.test/again')
   expect((await page.coverage.stopJSCoverage()).some(({ url }) => url.endsWith('/a.js'))).toBe(true)
 })
+
+test('a message into a frame comes from the page around it', async ({ page }) => {
+  await page.setContent(`<iframe srcdoc="<script>addEventListener('message', ({ source, origin, data }) => { document.title = [data, source === parent, source === window, origin === String(parent.origin)].join() })</script>"></iframe>
+    <button onclick="document.querySelector('iframe').contentWindow.postMessage('page', '*')">Send</button>`)
+  const title = () => page.frames()[1]!.title()
+  await page.evaluate(() => { document.querySelector('iframe')!.contentWindow!.postMessage('test', '*') })
+  await expect.poll(title).toBe('test,true,false,true')
+  await page.getByRole('button').click()
+  await expect.poll(title).toBe('page,true,false,true')
+  // A page may put its own function there.
+  expect(await page.evaluate(() => { const own = () => 'own'; window.postMessage = own; return window.postMessage === own })).toBe(true)
+})

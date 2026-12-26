@@ -211,6 +211,14 @@ for (const [how, next] of [['in slices, the way React does', `const { port1, por
     expect(await page.locator('main').evaluate((main) => main.querySelector('h2')?.textContent)).toBe('Last')
   })
 }
+test('the first read of an element waits for a late script that has come and not run yet', async ({ page }) => {
+  // Nothing in the page tells that a module is about to run, and nothing on the network either. Each `data:` import is such a moment.
+  await page.route('http://late.test/**', (route) => route.fulfill(route.request().url().endsWith('.js')
+    ? { contentType: 'text/javascript', body: `for (let i = 0; i < 4; i++) await import('data:text/javascript,//' + i); document.querySelector('main').innerHTML = '<h2>Last</h2>'` }
+    : { contentType: 'text/html', body: `<main></main><script type="module">import('/lazy.js')</script>` }))
+  await page.goto('http://late.test/')
+  expect(await page.locator('main').evaluate((main) => main.textContent)).toBe('Last')
+})
 test('moving on from a page that still loads is not an error in it', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))

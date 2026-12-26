@@ -45,7 +45,12 @@ export class Frame extends LocatorOwner implements Realm {
   /** Set while the frame has asked to go somewhere and has not got there yet. */
   /** @internal */ _leaving?: { loaderId?: string }
   /** @internal */ readonly _inflight = new Set<string>()
-  /** @internal */ readonly _code = new Set<string>()
+  /** The scripts on their way. @internal */ readonly _code = new Set<string>()
+  /** When a script came that the document didn't wait for, such as one behind an `import()`. */
+  private late = -Infinity
+  /** @internal */ _codeCame() { if (this._events.has('domcontentloaded')) this.late = performance.now(); if (!this._code.size) this._changed() }
+  /** Whether such a script may not have run yet. Nothing in the page tells that one is about to. */
+  private fresh() { return performance.now() - this.late < 500 }
   private idleTimer?: NodeJS.Timeout
   private world?: World
   private readonly watchers = new Set<() => void>()
@@ -66,6 +71,7 @@ export class Frame extends LocatorOwner implements Realm {
     this._events.add('commit')
     this._inflight.clear()
     this._code.clear()
+    this.late = -Infinity
     if (!this._leaving?.loaderId || this._leaving.loaderId === loaderId) this._leaving = undefined
     this._idle()
     this._changed()
@@ -278,7 +284,7 @@ export class Frame extends LocatorOwner implements Realm {
     try {
       for (let turn = 0; turn < 6 && !limit.over() && !left(); turn++) {
         await this._until(() => !this._code.size, limit, () => '')
-        await within(this._call('function() { return this.built(20) }', [], true, limit), limit, () => '')
+        await within(this._call('function(f) { return this.built(20, f) }', [{ value: this.fresh() }], true, limit), limit, () => '')
         if (!this._code.size) return
       }
     } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
@@ -297,7 +303,7 @@ export class Frame extends LocatorOwner implements Realm {
     try {
       while (!code.over()) {
         await this._until(() => !this._code.size, code, () => '')
-        await this._call('function(t, l) { return this.calm(t, l) }', [{ value: Math.max(1, code.left()) }, { value: limit.left() }], true, limit)
+        await this._call('function(t, l, f) { return this.calm(t, l, f) }', [{ value: Math.max(1, code.left()) }, { value: limit.left() }, { value: this.fresh() }], true, limit)
         if (!this._code.size) return
       }
     } catch { /* as above */ }
