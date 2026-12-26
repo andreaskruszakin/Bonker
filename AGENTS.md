@@ -23,6 +23,7 @@ over a private pipe, runs Playwright test files unchanged, and has commands an a
 | `src/page/` | Code that runs inside the page: finding, waiting, roles and names, the clock |
 | `src/api/` | `Page`, `Locator`, `Frame` and the rest, with Playwright's names and behaviour. `motion.ts` is ours |
 | `src/runner/` | `bonker test`: config, fixtures, workers, `expect`, reporters |
+| `src/trace/` | `trace.zip` in Playwright's format, `bonker trace` and the HTML report. Loads when a trace or a report is asked for |
 | `src/agent/` | The shell commands, the background session, before and after pictures, MCP |
 | `src/media/` | PNG decoding and naming a curve from samples |
 | `bench/` | The same script on both tools, the raw rows, and the charts drawn from them |

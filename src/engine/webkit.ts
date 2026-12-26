@@ -418,9 +418,10 @@ class WebKitPage implements PageDriver {
     const { requestHeaders } = response
     if (requestHeaders && Object.keys(requestHeaders).length) this.host.rawHeaders(id, 'request', [...Object.entries(requestHeaders).map(([name, value]) => ({ name, value: String(value) })), ...('host' in lower(requestHeaders) ? [] : [{ name: 'Host', value: new URL(response.url).host }])])
     if (response.security?.certificate) this.certificates.set(id, response.security.certificate)
-    // Several cookies arrive as one value with this word between them.
+    // Several cookies arrive as one value with this word between them, on a Mac with a comma. A date has
+    // a comma too, so there only one that comes before the next cookie's name counts.
     const headers = lower(response.headers)
-    if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replaceAll('playwright-set-cookie-separator', '\n')
+    if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replace(process.platform === 'darwin' ? /,\s*(?=[^\s=;,]+=)/g : /playwright-set-cookie-separator/g, '\n')
     this.host.responseReceived({ id, url: response.url, status: response.status, statusText: response.statusText, headers, fromCache: response.source === 'memory-cache' || response.source === 'disk-cache', timing: response.timing && timingOf(response.timing) })
   }
   loadFailed(loaderId: string, error: string) { this.host.navigationFailed(undefined, loaderId, error) }

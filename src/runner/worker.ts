@@ -12,6 +12,7 @@ import { OutOfTime, SkipSignal, Slot, TestInfoImpl, type TestError } from './inf
 import { installLoader } from './loader.ts'
 import type { FromWorker, ToWorker } from './run.ts'
 import { state } from './state.ts'
+import { readTrace, records } from '../trace/modes.ts'
 import { own, readFile, Suite, type Hook, type TestCase } from './suite.ts'
 
 const send = (message: FromWorker) => new Promise<void>((done) => { process.send!(message, undefined, undefined, () => done()) })
@@ -59,6 +60,12 @@ const load = (file: string) => {
   return ready
 }
 
+/** Runs a hook, as a step of its own when the test is being recorded. */
+async function inHook(hook: Hook, info: TestInfoImpl, work: () => unknown) {
+  const step = info._trace?.open(hook.title ?? `${hook.kind} hook`, 'hook', [hook.location])
+  if (!step) return work()
+  try { await step.run(work); step.end() } catch (error) { step.end(error); throw error }
+}
 /** Runs one hook in a set of fixtures of its own, on its own budget. */
 async function suiteHook(hook: Hook, suite: Suite, info: TestInfoImpl) {
   const pool = poolFor(hook.type, project.use, suite.chain().flatMap((entry) => entry.use))
@@ -67,7 +74,7 @@ async function suiteHook(hook: Hook, suite: Suite, info: TestInfoImpl) {
   const outer = info._slot
   info._slot = slot
   try {
-    await slot.run(async () => { await workerSet.startAuto(pool, info); await set.startAuto(pool, info); await hook.fn(await set.args(pool, wants(hook.fn), info), info) })
+    await slot.run(async () => { await workerSet.startAuto(pool, info); await set.startAuto(pool, info); const given = await set.args(pool, wants(hook.fn), info); await inHook(hook, info, () => hook.fn(given, info)) })
   } catch (error) { throw error instanceof OutOfTime ? new Error(`"${hook.kind}" hook timeout of ${slot.limit}ms exceeded.`) : error } finally {
     await set.end((work) => new Slot(slot.limit).run(work)).then((problems) => { if (problems[0]) throw problems[0] }).finally(() => { info._slot = outer })
   }
@@ -134,6 +141,14 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
   if (test.expectedStatus === 'skipped') info.status = 'skipped'
   else {
     try {
+      const wanted = pool.get('trace')?.value
+      const trace = wanted === 'off' ? undefined : readTrace(typeof wanted === 'function' ? await workerSet.get(pool, 'trace', info) : wanted)
+      if (trace && records(trace.mode, retry)) {
+        const { TestTrace } = await import('../trace/test.ts')
+        info._trace = new TestTrace(info, trace.mode, trace.options)
+        info._trace.enter()
+        info._trace.phase('Before Hooks')
+      }
       await info._slot.run(async () => { await workerSet.startAuto(pool, info) })
       // Groups skipped by browser or device leave before their hooks run.
       set = new FixtureSet('test', workerSet)
@@ -160,24 +175,31 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
       if (info.status === 'passed') {
         const each = suites.flatMap((suite) => suite.hooks.filter((hook) => hook.kind === 'beforeEach').map((hook) => ({ hook, suite })))
         try {
-          for (const { hook } of each) { await info._slot.run(async () => hook.fn(await set!.args(pool, wants(hook.fn), info), info)) }
+          for (const { hook } of each) await info._slot.run(async () => { const given = await set!.args(pool, wants(hook.fn), info); await inHook(hook, info, () => hook.fn(given, info)) })
           const given = await info._slot.run(() => set!.args(pool, wants(test.fn), info))
+          info._trace?.phase()
           await info._slot.run(() => test.fn(given, info))
         } catch (error) { fail(error) }
         soft()
         info.duration = info._elapsed
+        info._trace?.phase('After Hooks')
         // A test that ran out of time still gets to clean up, on a budget of its own.
         if ((info.status as string) === 'timedOut') info._slot = new Slot(info._slot.limit)
         for (const suite of [...suites].reverse()) for (const hook of suite.hooks.filter((entry) => entry.kind === 'afterEach')) {
-          try { await info._slot.run(async () => hook.fn(await set!.args(pool, wants(hook.fn), info), info)) } catch (error) { fail(error) }
+          try { await info._slot.run(async () => { const given = await set!.args(pool, wants(hook.fn), info); await inHook(hook, info, () => hook.fn(given, info)) }) } catch (error) { fail(error) }
         }
         soft()
       }
     } catch (error) { fail(error); soft() }
+    info._trace?.phase('After Hooks')
     const good = () => info.status === info.expectedStatus || info.status === 'skipped'
     const screenshot = (typeof project.use.screenshot === 'object' && project.use.screenshot ? (project.use.screenshot as { mode: string }).mode : project.use.screenshot) as string | undefined
-    if (!good()) await Promise.race([failureNotes(info, opened).catch(() => {}), new Promise((done) => setTimeout(done, 8000))])
+    if (!good()) {
+      const notes = () => failureNotes(info, opened).catch(() => {})
+      await Promise.race([info._trace ? info._trace.quietly(notes) : notes(), new Promise((done) => setTimeout(done, 8000))])
+    }
     else if (screenshot === 'on') for (const page of opened.flatMap((context) => context.pages())) { const path = info.outputPath(`finished-${info.attachments.length + 1}.png`); await page.screenshot({ path }).then(() => { info.attachments.push({ name: 'screenshot', path, contentType: 'image/png' }) }).catch(() => {}) }
+    await info._trace?.settle()
     const keepOpen = mayHold && !good()
     if (set && !keepOpen) for (const problem of await set.end((work) => new Slot(project.timeout).run(work))) fail(problem instanceof OutOfTime ? new Error(`Tearing down the test's fixtures exceeded ${project.timeout}ms.`) : problem)
     soft()
@@ -186,6 +208,9 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
   // Leave the groups the next test is not part of, while this test can still carry their errors.
   const problems = holding ? [] : await leaveSuites(next ? next.parent.chain() : [], info)
   if (problems.length) { info.errors.push(...problems); if (info.status === 'passed' || info.status === 'skipped') info.status = 'failed' }
+  // A trace that can't be written is a line in the report. It never fails a test that passed.
+  await info._trace?.finish().catch((error: Error) => { process.stderr.write(`The trace of "${info.title}" could not be written: ${error.message}\n`) })
+  info._trace = undefined
   ambient.left = undefined
   ambient.opened = undefined
   ambient.contextOptions = undefined

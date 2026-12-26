@@ -26,7 +26,11 @@ test.beforeAll(async () => {
   await new Promise<void>((resolve) => site!.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${(site!.address() as { port: number }).port}`
 })
-test.beforeEach(async () => { port = await freePort(); owner = await chromium.launch({ args: [`--remote-debugging-port=${port}`] }) })
+test.beforeEach(async () => {
+  port = await freePort(); owner = await chromium.launch({ args: [`--remote-debugging-port=${port}`] })
+  // The port opens a moment after the browser does.
+  await expect.poll(() => fetch(`${door()}/json/version`).then(({ ok }) => ok, () => false)).toBe(true)
+})
 test.afterEach(async () => { await owner.close() })
 test.afterAll(() => { site?.closeAllConnections(); site?.close() })
 

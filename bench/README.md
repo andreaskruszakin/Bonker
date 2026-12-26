@@ -37,6 +37,13 @@ The script gets within 0.01px in Chromium on most runs. That is why the README s
 `track` by hand. The two recordings differ for a plainer reason. A video in real time holds what the
 screen showed at 25 moments a second. A film draws each frame first and gives it its time afterwards.
 
+## Traces
+
+`node bench/traces.mjs chromium 5` runs the parity file with traces off and on, in both tools, and adds
+a row per run to `traces.jsonl`. The machine was busy with other work, so each turn starts with another
+tool and the medians count. `bonker-main-off` is the build before traces existed, and shows that a run without
+one costs the same as before.
+
 ## Real test suites
 
 `suites.json` holds the seconds each run took. The first suite belongs to a private design system, so its

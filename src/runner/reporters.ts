@@ -160,11 +160,15 @@ async function customReporter(path: string, options: any): Promise<Reporter> {
 export async function makeReporters(config: FullConfig, _options: Options, _run: Run): Promise<Reporter[]> {
   const out: Reporter[] = []
   let shows = false
+  let report: Reporter | undefined
   for (const [name, options] of config.reporter) {
+    if (name === 'html') report = (await import('../trace/report.ts')).htmlReporter(options)
     if (name === 'list' || name === 'html') { if (!shows) out.push(listReporter()); shows = true } else if (name === 'line') { out.push(lineReporter()); shows = true } else if (name === 'dot') { out.push(dotReporter()); shows = true } else if (name === 'json') { out.push(jsonReporter(options)); if (!options?.outputFile && !process.env.PLAYWRIGHT_JSON_OUTPUT_NAME) shows = true } else if (name === 'junit') { out.push(junitReporter(options)); if (!options?.outputFile && !process.env.PLAYWRIGHT_JUNIT_OUTPUT_NAME) shows = true } else if (name === 'github') out.push(githubReporter())
     else if (name === 'null' || name === 'blob') shows = true
     else { out.push(await customReporter(name, options)); shows = true }
   }
   if (!shows) out.unshift(process.env.CI ? dotReporter() : listReporter())
+  // Last, so its path is the last line on the screen.
+  if (report) out.push(report)
   return out
 }

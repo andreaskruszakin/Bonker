@@ -194,7 +194,7 @@ export class Session {
     this.shownUrl = url
     this.shownTitle = title
     const from = whole || turned ? undefined : this.top
-    const view = await page.mainFrame()._call('function(from) { return this.view(from) }', [{ value: from }], true, { end: Date.now() + 5000, limit: 5000, left: () => 5000, over: () => false } as any).then(({ value }) => value as { top: number; height: number; heading?: string }, () => undefined)
+    const view = await page.mainFrame()._call('function(from, jumped) { return this.view(from, jumped) }', [{ value: from }, { value: moved && !turned }], true, { end: Date.now() + 5000, limit: 5000, left: () => 5000, over: () => false } as any).then(({ value }) => value as { top: number; height: number; heading?: string }, () => undefined)
     const jump = view && from !== undefined ? view.top - from : 0
     this.top = view?.top
     const far = Math.abs(jump) > (view?.height ?? 0) / 2

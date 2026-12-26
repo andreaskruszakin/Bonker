@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { test, expect } from '@playwright/test'
 
 test('fills a field and clicks a button', async ({ page }) => {
@@ -99,6 +101,28 @@ test('focusing something off screen is over once the page has scrolled to it', a
     expect(await top()).toBe(0)
   }
 })
+test('a service worker starts in every one of many new contexts', async ({ browser }) => {
+  test.skip(browser.browserType().name() !== 'chromium', 'only Chromium holds a new worker until we let it go')
+  const server = createServer((request, response) => {
+    const script = request.url === '/worker.js'
+    response.setHeader('content-type', script ? 'text/javascript' : 'text/html')
+    response.end(script ? 'self.onactivate = (event) => event.waitUntil(self.clients.claim())' : `<p>waiting</p><script>
+      navigator.serviceWorker.oncontrollerchange = () => { document.querySelector('p').textContent = 'ready' }
+      navigator.serviceWorker.register('/worker.js')</script>`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const contexts = await Promise.all(Array.from({ length: 8 }, () => browser.newContext()))
+  try {
+    await Promise.all(contexts.map(async (context) => {
+      const page = await context.newPage()
+      await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+      await expect(page.locator('p')).toHaveText('ready', { timeout: 15_000 })
+    }))
+  } finally {
+    await Promise.all(contexts.map((context) => context.close()))
+    server.closeAllConnections(); server.close()
+  }
+})
 for (const [how, next] of [['in slices, the way React does', `const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { const end = performance.now() + 5; while (performance.now() < end); grow() }; const next = () => port2.postMessage(0)`], ['on a timer', `const next = () => setTimeout(grow, 4)`]]) {
   test(`the first read of an element waits until the page has built itself ${how}`, async ({ page }) => {
     await page.route('http://slow.test/**', (route) => route.fulfill(route.request().url().endsWith('.js')
@@ -117,4 +141,10 @@ test('moving on from a page that still loads is not an error in it', async ({ pa
   })
   for (const path of ['/a', '/b', '/c']) { await page.goto(`http://busy.test${path}`, { waitUntil: 'domcontentloaded' }); await expect(page.locator('h1')).toHaveText(path) }
   expect(errors).toEqual([])
+})
+test('the window is as large as the viewport', async ({ page }) => {
+  const size = () => page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight])
+  expect(await size()).toEqual([1280, 720, 1280, 720])
+  await page.setViewportSize({ width: 700, height: 500 })
+  expect(await size()).toEqual([700, 500, 700, 500])
 })

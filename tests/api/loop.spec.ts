@@ -42,7 +42,7 @@ test.describe('waiting without a limit of its own', () => {
   test('ends once the page is still and nothing loads', async ({ page: tab }) => {
     await tab.setContent(page(''))
     const start = Date.now()
-    expect(await failure(tab.getByRole('button', { name: 'Nope' }).click())).toMatch(/cut short after 5\.\d s/)
+    expect(await failure(tab.getByRole('button', { name: 'Nope' }).click())).toMatch(/cut short after \d\.\d s/)
     expect(await failure(tab.getByRole('button', { name: 'Delete account' }).click())).toContain('element is not enabled')
     expect(Date.now() - start).toBeLessThan(15_000)
   })

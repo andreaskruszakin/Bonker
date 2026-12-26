@@ -92,7 +92,7 @@ export class TestTypeImpl {
       const done = state.info?._startStep(title)
       const step = { skip: () => { throw new StepSkip() }, attach: (...args: [string, any]) => state.info?.attach(...args) }
       try {
-        const work = Promise.resolve().then(() => body(step))
+        const work = Promise.resolve().then(() => (done ? done.run(() => body(step)) : body(step)))
         let timer: NodeJS.Timeout | undefined
         const result = await (options.timeout ? Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Step timeout of ${options.timeout}ms exceeded.`)), options.timeout) })]).finally(() => clearTimeout(timer)) : work)
         done?.()

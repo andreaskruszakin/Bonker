@@ -717,10 +717,14 @@ class Engine extends Values {
     for (const element of document.querySelectorAll('body *')) if (element.clientHeight > innerHeight / 2 && element.scrollHeight > Math.max(element.clientHeight + 1, best === root ? 0 : best.scrollHeight) && /auto|scroll/.test(getComputedStyle(element).overflowY)) best = element
     return best
   }
-  /** Waits for a scroll that is under way, then says how far down the page is and which heading is on top. */
-  async view(from: number | undefined, most = 2000) {
+  /** Waits for a scroll that is under way, then says how far down the page is and which heading is on
+   *  top. `jumped` is for a click on a link to a place on this page. A smooth scroll there starts on a
+   *  later frame, so while the place is still far away the scroll gets half a second to begin. */
+  async view(from: number | undefined, jumped = false, most = 2000) {
     const clock = real()
     const box = this.scroller()
+    const place = jumped && document.querySelector(':target')
+    if (place && Math.abs(place.getBoundingClientRect().top) > innerHeight / 2) for (const start = clock.now(); box.scrollTop === from && clock.now() - start < 500;) await new Promise((resolve) => clock.setTimeout(resolve, 16))
     const end = clock.now() + most
     for (let last = box.scrollTop, since = clock.now(); box.scrollTop !== from && clock.now() < end;) {
       await new Promise((resolve) => clock.setTimeout(resolve, 16))
