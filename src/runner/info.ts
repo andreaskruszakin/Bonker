@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { basename, dirname, extname, join, parse, relative } from 'node:path'
 import type { FullConfig, FullProject } from './config.ts'
 import type { TestCase } from './suite.ts'
+import type { TestTrace } from '../trace/test.ts'
 
 export type Annotation = { type: string; description?: string }
 export type Attachment = { name: string; path?: string; body?: Buffer; contentType: string }
@@ -64,6 +65,9 @@ export class TestInfoImpl {
   /** @internal */ readonly _updateSnapshots: string
   /** @internal */ _slot: Slot
   /** @internal */ readonly _steps: StepRecord[] = []
+  /** Set while this test is being recorded.
+   * @internal */
+  _trace?: TestTrace
   private readonly stepStack: StepRecord[] = []
   private readonly started = performance.now()
 
@@ -117,16 +121,21 @@ export class TestInfoImpl {
       await copyFile(options.path, path)
       this.attachments.push({ name, path, contentType: type })
     } else this.attachments.push({ name, body: Buffer.from(options.body as string ?? ''), contentType: type })
+    this._trace?.attach(this.attachments.at(-1)!)
   }
   /** @internal */ async _saveText(name: string, text: string, contentType = 'text/markdown') { const path = this.outputPath(name); await writeFile(path, text); this.attachments.push({ name, path, contentType }); return path }
-  /** @internal */ _startStep(title: string, category = 'test.step') {
+  /** @returns what ends the step. Its `run` does the work of the step, so a trace can tell which calls are part of it.
+   * @internal */
+  _startStep(title: string, category = 'test.step') {
     const start = performance.now()
     const step: StepRecord = { title, category, duration: 0 }
     const parent = this.stepStack.at(-1)
     if (parent) (parent.steps ??= []).push(step)
     else this._steps.push(step)
     if (category === 'test.step') this.stepStack.push(step)
-    return (error?: Error) => { step.duration = performance.now() - start; if (error) step.error = { message: error.message }; const at = this.stepStack.indexOf(step); if (at >= 0) this.stepStack.splice(at, 1) }
+    const traced = this._trace?.open(title, category)
+    const done = (error?: Error) => { traced?.end(error); step.duration = performance.now() - start; if (error) step.error = { message: error.message }; const at = this.stepStack.indexOf(step); if (at >= 0) this.stepStack.splice(at, 1) }
+    return Object.assign(done, { run: traced?.run ?? (<T>(work: () => T) => work()) })
   }
 }
 export type TestInfo = Omit<TestInfoImpl, `_${string}`>
