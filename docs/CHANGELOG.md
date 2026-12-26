@@ -2,6 +2,7 @@
 
 ## 26-12-2026
 
+- Bonker is on npm as `bonker-browser`, so the README installs it by name (`README.md`, Install). The file there is the one of the GitHub release, with the same checksum.
 - Version 0.4.1. It fixes what a harder look at 0.4.0 found, and nothing in a test or a command has to change for it.
 - A page whose script never ends no longer holds up every command after it. `bonker` says that the page has stopped answering after 10 seconds, and `open` and `close` work (`Session.run` in `src/agent/session.ts`). Each command used to queue behind a question the page never answered.
 - Every command ends on a Mac. In 3 of 300, `bonker` printed its whole answer and then never exited, because macOS doesn't always pass on that the other side has hung up. A run on GitHub's Mac sat there until its limit of 30 minutes. The answer now ends with a mark of its own (`said` in `src/agent/remote.ts`, `starter/bonker.c`), and 1,500 commands in a row all ended.
