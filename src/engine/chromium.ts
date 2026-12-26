@@ -293,11 +293,13 @@ class ChromiumPage implements PageDriver {
       ...(this.context.borrowed ? [] : [client.send('Emulation.setFocusEmulationEnabled', { enabled: true })]), this.emulate(this.emulation),
       ...scripts,
       ...(routing || this.logins ? [this.setRouting(routing)] : []),
-      this.watchTargets(client),
+      // A tab that was already open can hold frames of other sites. They live in processes of their own,
+      // so on a busy machine one can answer before its parent is known, and it would belong to nobody.
+      this.context.borrowed ? frameTree.then(() => this.watchTargets(client)) : this.watchTargets(client),
       client.send('Runtime.runIfWaitingForDebugger'),
     ]
-    // Frames of other sites that were already there have introduced themselves by now.
-    this.ready = Promise.all(steps).then(async () => { await Promise.all([...this.rooms.values()]) })
+    // Those frames have introduced themselves by now, and each may bring in more.
+    this.ready = Promise.all(steps).then(async () => { for (let known = -1; known !== this.rooms.size;) { known = this.rooms.size; await Promise.all(this.rooms.values()) } })
     this.ready.catch(() => {})
   }
 
@@ -364,7 +366,7 @@ class ChromiumPage implements PageDriver {
       ...(this.emulation.offline ? [session.send('Network.emulateNetworkConditions', conditions(true))] : []),
       ...(this.chooser ? [session.send('Page.setInterceptFileChooserDialog', { enabled: true })] : []),
       ...(this.routing || this.logins ? [this.intercept(session), ...this.forget(session)] : []),
-      this.watchTargets(session, frameId),
+      held ? this.watchTargets(session, frameId) : tree.then(() => this.watchTargets(session, frameId)),
       ...(held ? [session.send('Runtime.runIfWaitingForDebugger')] : []),
     ]).catch(() => {}))
     session.onclose = () => {

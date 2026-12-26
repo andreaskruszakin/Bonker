@@ -142,9 +142,24 @@ test('moving on from a page that still loads is not an error in it', async ({ pa
   for (const path of ['/a', '/b', '/c']) { await page.goto(`http://busy.test${path}`, { waitUntil: 'domcontentloaded' }); await expect(page.locator('h1')).toHaveText(path) }
   expect(errors).toEqual([])
 })
-test('the window is as large as the viewport', async ({ page }) => {
-  const size = () => page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight])
-  expect(await size()).toEqual([1280, 720, 1280, 720])
+test('the window is as large as the viewport', async ({ page, browserName }) => {
+  const size = () => page.evaluate(() => [innerWidth, innerHeight, outerWidth, outerHeight])
+  // WebKit draws a window frame on Windows, headless too, and adds it to the outer size.
+  const framed = browserName === 'webkit' && process.platform === 'win32'
+  const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height])]
+  expect(await size()).toEqual(expected(1280, 720))
   await page.setViewportSize({ width: 700, height: 500 })
-  expect(await size()).toEqual([700, 500, 700, 500])
+  expect(await size()).toEqual(expected(700, 500))
+})
+for (const answer of ['continue', 'fulfill', 'abort'] as const) test(`${answer} on a request the page has given up is no error`, async ({ page }) => {
+  await page.route('http://slow.test/', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Slow</h1>' }))
+  await page.goto('http://slow.test/')
+  let answered: Promise<void> | undefined
+  await page.route('**/late', async (route) => {
+    await page.evaluate('stop.abort()')
+    await (answered = answer === 'fulfill' ? route.fulfill({ body: 'late' }) : route[answer]())
+  })
+  const name = await page.evaluate(`globalThis.stop = new AbortController(); fetch('/late', { signal: stop.signal }).then(() => 'came', (error) => error.name)`)
+  expect(name).toBe('AbortError')
+  await answered
 })

@@ -97,6 +97,15 @@ function compile(code: string, file: string): string {
 }
 const looksCommon = (code: string) => /\b(module\.exports|exports\.[\w$]+\s*=)/.test(code) && !/^\s*(import\s|import\{|export\s)/m.test(code)
 
+/** What each file of the project imports, as far as it has been read. Packages are left out. */
+export const imports = new Map<string, Set<string>>()
+function follow(from: string | undefined, url: string) {
+  if (!from || !url.startsWith('file:') || url.includes('/node_modules/')) return
+  const known = imports.get(from)
+  const file = fileURLToPath(url.replace(/\?.*$/, ''))
+  if (known) known.add(file); else imports.set(from, new Set([file]))
+}
+
 let installed = false
 /** `entry` is the file that stands in for `@playwright/test`. */
 export function installLoader(entry: string) {
@@ -114,7 +123,10 @@ export function installLoader(entry: string) {
         const relative = specifier.startsWith('./') || specifier.startsWith('../') || specifier === '.' || specifier === '..'
         const [path, query] = specifier.split('?') as [string, string | undefined]
         const found = relative ? complete(resolve(dirname(from), path)) : isAbsolute(path) ? complete(path) : specifier.startsWith('file:') || specifier.startsWith('node:') ? undefined : mapped(path, from)
-        if (found) return { url: pathToFileURL(found).href + (query ? `?${query}` : ''), shortCircuit: true }
+        if (found) { const { href } = pathToFileURL(found); follow(from, href); return { url: href + (query ? `?${query}` : ''), shortCircuit: true } }
+        const result = next(specifier, context)
+        follow(from, result.url)
+        return result
       } else if (specifier.startsWith('file:')) { const [path, query] = specifier.split('?') as [string, string | undefined]; const found = complete(fileURLToPath(path)); if (found) return { url: pathToFileURL(found).href + (query ? `?${query}` : ''), shortCircuit: true } }
       return next(specifier, context)
     },

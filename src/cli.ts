@@ -18,6 +18,10 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --timeout <ms>                limit per test
   -x, --max-failures <n>        stop early (-x stops at the first)
   --last-failed                 only the tests that failed last time
+  --only-changed [ref]          only test files you changed, or that import a file you changed, since a
+                                commit or since the last one
+  --test-list <file>            only the tests this file names, one to a line as --list prints them
+                                (--test-list-invert leaves them out)
   --warm                        leave the config's web servers up for the next run (bonker servers)
   --hold                        leave the first failed test open, for bonker look, click and the rest
   --patient                     wait the full time for an element, also on a page where nothing happens
@@ -25,6 +29,10 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --trace <mode>                record a trace: on, off, retain-on-failure, on-first-retry,
                                 on-all-retries, retain-on-first-failure
   -u, --update-snapshots        save new pictures
+  --ignore-snapshots            skip every comparison with a saved picture or text
+  --fail-on-flaky-tests         a test that passed on a retry fails the run
+  --global-timeout <ms>         limit for the whole run
+  --add-reporter <name>         one more reporter beside those in the config
   --list                        print the tests, run nothing
   --shard <n/total>             one part of the suite
   --browser <name>              chromium or webkit, without a config
@@ -51,6 +59,14 @@ function parseTest(args: string[]): Options {
       case '-x': options.maxFailures = 1; break
       case '--max-failures': options.maxFailures = Number(value()); break
       case '--last-failed': options.lastFailed = true; break
+      case '--last-failed-file': options.lastFailedFile = value(); break
+      case '--only-changed': options.onlyChanged = inline ?? (args[i + 1] && !args[i + 1]!.startsWith('-') ? args[++i]! : 'HEAD'); break
+      case '--test-list': options.testList = value(); break
+      case '--test-list-invert': options.testListInvert = value(); break
+      case '--fail-on-flaky-tests': options.failOnFlakyTests = true; break
+      case '--ignore-snapshots': options.ignoreSnapshots = true; break
+      case '--global-timeout': options.globalTimeout = Number(value()); break
+      case '--add-reporter': options.addReporter = value(); break
       case '--reporter': options.reporter = value(); break
       case '-u': case '--update-snapshots': options.updateSnapshots = inline ?? (/^(all|changed|missing|none)$/.test(args[i + 1] ?? '') ? args[++i]! : 'changed'); break
       case '--list': options.list = true; break

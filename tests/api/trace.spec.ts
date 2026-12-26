@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http'
 import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { dirname, extname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, test } from 'bonker-browser'
 import { readZip } from '../../src/trace/zip.ts'
 
@@ -45,13 +45,13 @@ test.beforeAll(async () => {
 test.afterAll(() => { server.close() })
 
 type Info = { outputPath(...parts: string[]): string }
-/** Writes a project into the test's own folder and runs `bonker test` in it. */
+/** Writes a project into the test's own folder and runs `bonker test` in it. Paths in what it printed read the same on Windows. */
 async function run(info: Info, config: string, spec: string, ...args: string[]): Promise<{ code: number; text: string; folder: string }> {
   const folder = info.outputPath('project')
   await mkdir(folder, { recursive: true })
   await writeFile(join(folder, 'playwright.config.ts'), `export default { testDir: '.', workers: 2, timeout: 10_000, reporter: 'list', ${config} }`)
   await writeFile(join(folder, 'shop.spec.ts'), `import { expect, test } from '@playwright/test'\n${spec}`)
-  return new Promise((resolve) => execFile(process.execPath, [cli, 'test', ...args], { cwd: folder }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr, folder })))
+  return new Promise((resolve) => execFile(process.execPath, [cli, 'test', ...args], { cwd: folder }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, text: (stdout + stderr).replaceAll('\\', '/'), folder })))
 }
 const traces = async (folder: string) => (existsSync(join(folder, 'test-results')) ? (await readdir(join(folder, 'test-results'))).filter((name) => existsSync(join(folder, 'test-results', name, 'trace.zip'))).sort() : [])
 type Line = Record<string, any>
@@ -177,7 +177,7 @@ test('recording leaves the order of a click alone', async ({ browser }) => {
 test('the HTML report puts the failure first with its picture and its trace', async ({ page, browserName }, info) => {
   const { folder, text } = await run(info, `reporter: [['html', { outputFolder: 'report' }]], use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' }`, `test('good', () => {})${order(browserName, '<Saved> as B-1')}`)
   expect(text).toContain('Report: report/index.html')
-  await page.goto(`file://${join(folder, 'report/index.html')}`)
+  await page.goto(pathToFileURL(join(folder, 'report/index.html')).href)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 failed, 1 passed')
   await expect(page.getByRole('heading', { level: 3 }).first()).toHaveText('saves an order')
   await expect(page.locator('.error')).toContainText('<Saved> as B-1')

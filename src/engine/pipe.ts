@@ -49,13 +49,14 @@ export class Pipe {
   private silent?: NodeJS.Timeout
 
   constructor(command: string, args: string[], env: NodeJS.ProcessEnv) {
+    // First, or a signal that lands between the two leaves the browser behind.
+    watchForTheEnd()
     // Closing the browser takes its helpers with it.
     this.process = spawn(command, args, { ...ownTree, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
     // One that says nothing for a second may be hanging, and then it won't see its pipe close either.
     // WebKit does that on a Mac when nobody is signed in on the screen. Windows ends it for us.
     if (!windows) this.silent = setTimeout(() => endWithUs(this.process), 1000).unref()
     live.add(this)
-    watchForTheEnd()
     this.out = this.process.stdio[3] as Writable
     const input = this.process.stdio[4] as Readable
     input.on('data', (data: Buffer) => this.read(data))

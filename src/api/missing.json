@@ -1223,7 +1223,6 @@
   "properties": [
    "build",
    "captureGitInfo",
-   "failOnFlakyTests",
    "preserveOutput",
    "reportSlowTests",
    "respectGitIgnore",
@@ -1237,13 +1236,6 @@
   "members": [],
   "properties": [
    "respectGitIgnore"
-  ],
-  "options": {}
- },
- "TestConfigWebServer": {
-  "members": [],
-  "properties": [
-   "wait"
   ],
   "options": {}
  },
