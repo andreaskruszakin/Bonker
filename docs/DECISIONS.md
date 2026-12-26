@@ -25,20 +25,24 @@ and answers once it is there, still and uncovered. Polling from outside would ad
 
 Waiting less than Playwright broke real tests, so these rules hold:
 
-- `goto` waits for the scripts and requests that are running when the page loads, then gives the page
-  20 turns to run them. A turn is one message the page posts to itself. At most 300 ms.
+- `goto` returns when the page has loaded. A call that reads once and has no way to try again, such as `count` or
+  `page.evaluate`, first gives the page 20 turns to run the scripts that came with it, at most 300 ms. A turn is one
+  message the page posts to itself.
 - The first click, key or read of one element on a new page waits until the page has stopped building
   itself: 30 turns in a row changed no element, and nothing changed in the last 20 ms either. At most a
   second. Playwright asks again every so often and arrives late by itself. Bonker is told the moment an
-  element appears, which can be before the app has filled it in. `count`, `isVisible` and
-  `page.evaluate` still answer at once.
+  element appears, which can be before the app has filled it in.
+- A page that has set nothing for itself, no timer, frame, request, idle work or message, has nothing to wait for, so
+  both of these waits fall away. `src/page/work.ts` runs before the page's own scripts and keeps the list. That took
+  a click on a page at rest from 33 ms to 1 in Chromium and WebKit, and from 52 to 4 in Firefox.
 - Turns count work, so a slow machine has no more to wait for than a fast one. Two earlier rules got
   this wrong. One judged by the clock, and a busy machine always waited the full second. The other
   waited for two painted frames, which cost WebKit 100 ms on every page. A page that adds one piece per
   painted frame can still be read too early when its frames are more than 20 ms apart.
-- The first press on a new page waits until the page has been painted and two frames in a row came less
-  than 40 ms apart, at most a second. Until then a browser can drop a click that lands in an iframe: we
-  lost 10 to 25% of them without this rule and none of 720 with it.
+- The first press on a new page with a frame in it waits until the page has been painted and two frames in a row
+  came less than 40 ms apart, at most a second. Until then a browser can drop a click that lands in an iframe: we lost
+  10 to 25% of them without this rule and none of 720 with it. A page without a frame lost none of 1,800 in any
+  engine, so there the press goes out at once. A browser with a window, or one somebody else started, always waits.
 - After a click or a key, the next read happens inside the page's next frame, once the page's own frame
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
   Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
@@ -59,6 +63,9 @@ Waiting less than Playwright broke real tests, so these rules hold:
   It now fails in none. The arrows themselves still go out back to back, because a frame after every key made a
   test with 230 of them time out.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
+- Chromium holds a page's timers and messages back after every click and key until a frame is on the screen
+  (`DeferRendererTasksAfterInput`). That helps a person who is watching and cost each click 16 ms, so the browsers
+  Bonker starts have it off.
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.
 
@@ -104,11 +111,30 @@ test runner and with your tests.
 ## Stop when nothing can change any more
 
 Most failed runs we looked at were a wrong name for something that was on the page all along, and each
-one waited 30 seconds to say so. When nobody chose a timeout, a wait now ends once the page has been
-still for 5 seconds: no change to an element, no request, no running animation, no `aria-busy`. The
-error names what comes closest. A timer longer than 5 seconds that shows nothing meanwhile is the case
-this gets wrong, so a timeout in the test or the config is always kept in full, and `--patient` turns
-the early stop off.
+one waited 30 seconds to say so. Two rules end such a wait early. `--patient` turns both off.
+
+**Nothing can change.** A check fails within about a tenth of a second when nothing is left that could make it pass. That
+holds for a timeout you typed too, because more time could not have helped. Until 0.4 a typed timeout always ran its
+full length, and a test that expects a failure paid for it every time. Bonker asks both sides and believes neither
+after one look:
+
+- The page has no timer that is due before the limit, no animation, frame, idle work, request, loading font or
+  picture. It has opened nothing that reaches it from outside: no socket, event stream, worker, channel to other tabs or
+  frame. It hasn't asked its database, the clipboard or the crypto functions for anything in the last 30
+  seconds, because nothing tells when those answer (`Work.shut`).
+- The test has nothing going. `src/engine/alone.ts` takes Node's own list of what keeps the program alive and subtracts
+  what is Bonker's. A timer of yours, a request to an API, a server that is about to answer or a second locator
+  that is being waited for all keep the full time.
+- Both looks are taken again after two frames and at least 50 ms, and anything that happened in between starts them over.
+
+What this can't see is a page that something changes without a trace in either list, such as a timer you called
+`unref()` on, or a debugger from outside. It is only used in a browser without a window that Bonker started itself, with one
+tab open. `tests/api/early.spec.ts` brings what a test waits for late in 41 different ways, and fails when Bonker gives up on one.
+
+**Nothing seems to change.** When the first rule can't be sure, because of an open socket or a second tab, and nobody
+chose a timeout, a wait ends once the page has been still for 5 seconds: no change to an element, no request, no running
+animation, no `aria-busy`. A timer longer than 5 seconds that shows nothing meanwhile is the case this gets
+wrong, so here a timeout in the test or the config is kept in full.
 
 - An open WebSocket or event stream means that the server can still push something, so the wait gets its full
   time. The one a development server keeps for reloading doesn't count (`reloads` in `src/api/page.ts`). Without
@@ -117,6 +143,35 @@ the early stop off.
   component, so `Changes.widen` looks for them before a wait ends.
 - A style written to the root element doesn't count. Our design system shifts a theme colour there twice a second,
   and because of it no wait on that site ever ended early.
+
+## Chromium passes a cleared context on, 26 December 2026
+
+A new context means a new process in Chromium, and that one compiles the site's scripts again. On an app of any size that is
+most of what a test costs. So two contexts take turns: while a test runs in one, the other is
+cleared for the next test.
+
+The next test gets a new `context` object and a new tab. Routes, scripts, bindings and settings belong to the old object
+and end with it. Cookies, storage, databases, caches and service workers are cleared, and the browser is asked
+whether that worked. Permissions, a login the site asked for, a second tab, a dialog that is still open, a page stuck in a loop: whatever
+can't be undone for certain ends the context with its test, and the next one starts from nothing. So
+does a clearing that takes more than 2 seconds. `tests/api/renewed.spec.ts` leaves 14 kinds of mess
+and looks for them in the four tests behind each.
+
+`isolation: 'strict'` in the config's `use` gives every test a new context, as Playwright does. WebKit and Firefox always
+work that way. Flashwright did this first, and we took the name of its option so that a config fits both.
+
+## The next worker is made before it is needed
+
+A failed test ends its worker, so that nothing it broke reaches the test after it. Starting the next one took longer than
+most tests. Now Bonker makes a spare as soon as one test has failed, and a spare opens nothing until a test needs it: no
+fixture of yours runs in one that isn't used. `--hold` makes none.
+
+## Pictures are compared by Playwright's rules
+
+A saved picture that passes in one tool has to pass in the other. So a pixel counts as different by the same measure of
+colour, and the smoothed edge of a letter doesn't count, by the same rule as `pixelmatch`. We compared 400
+random pairs in both tools, and all 400 gave the same number. A picture that is only looked at is packed for speed, and one that is kept is
+packed small, so saved files don't grow.
 
 ## Warm servers go away by themselves
 
@@ -127,6 +182,17 @@ night it stopped a server halfway through a run that had reused it without the f
 when the config, `package.json`, the lockfile or an `.env` file changes. A command with `build` in it is
 never kept, because its output would be old. It's a switch and not the default, since a server that
 outlives its command surprises people.
+
+## A name is ruled out before it is worked out
+
+Finding a row by its name used to work out the name of every row, on an admin page with 8,500 elements in 77 ms. Most rows can't
+have it, because the words aren't in them. So the text is looked at first, and only what could match gets
+its name worked out by the rules, which takes 7 ms. A name can also come from a label, an `aria-` attribute, a picture's `alt` or
+a style sheet, so the shortcut only rules out what has none of those (`tests/api/names.spec.ts`).
+
+The same page takes 96 ms to print as an outline for an agent, half of what it takes Playwright. The outline
+is worked out inside the page from roles, names and states, as Playwright does it. The browsers' own accessibility
+trees differ from one engine to the next, so an outline saved in one would fail in the other two.
 
 ## Motion gets its own clock
 

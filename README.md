@@ -53,7 +53,7 @@ It reads your `playwright.config.ts`, starts the same web servers and runs the s
 **A failing locator says what it nearly matched**, so you don't have to open the page to find out:
 
 ```
-TimeoutError: locator.click: Timeout after 5.1 s of 30 s, because the page had stopped changing and nothing was loading.
+TimeoutError: locator.click: Timeout 30000ms exceeded ahead of time, after 82ms. The page had no timer, request or animation left that could change it before then.
 Call log:
   - waiting for getByRole('button', { name: 'Save changes' })
 
@@ -62,7 +62,7 @@ Closest:
   - getByRole('button', { name: 'Save', exact: true })
 ```
 
-That test had 30 seconds. Bonker stopped after 5, because the page had no request, open WebSocket, spinner or animation left that could bring the button. A timeout you type yourself always gets its full time, and `--patient` turns the early stop off.
+That test had 30 seconds. Bonker stopped as soon as nothing was left that could bring the button: no timer, request, animation or open connection in the page, and nothing going in the test. Where it can't be sure, it waits. `--patient` always takes the full time.
 
 We read a month of our own agents' logs before writing this part. They had waited 79 hours for tests, half of that on runs that failed, and half of the runs repeated the file that had just run. Four commands came out of it:
 

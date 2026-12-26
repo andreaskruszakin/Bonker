@@ -146,3 +146,11 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
   await page.goto(site.url)
   expect(context.pages()).toEqual([page])
 })
+
+test.describe('six tests in a row', () => {
+  const seen: string[] = []
+  for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context }) => {
+    seen.push((context as any)._driver.id)
+    if (nth === 6) expect(new Set(seen).size).toBe(2)
+  })
+})

@@ -407,9 +407,9 @@ function browserFor(group: Group): 'now' | 'read' | undefined {
   const [job] = group.jobs
   if (!needsBrowser(job!)) return
   const named = [...job!.test.type.tables, ...job!.test.parent.chain().flatMap((suite) => suite.use)].flatMap((table) => Object.keys(table))
-  return named.some((name) => name === 'browser' || name === 'isolation' || workerOptions.includes(name)) ? 'read' : 'now'
+  return named.some((name) => name === 'browser' || workerOptions.includes(name)) ? 'read' : 'now'
 }
-const workerOptions = ['browserName', 'defaultBrowserType', 'headless', 'channel', 'launchOptions', 'connectOptions', 'screenshot', 'video', 'trace']
+const workerOptions = ['isolation', 'browserName', 'defaultBrowserType', 'headless', 'channel', 'launchOptions', 'connectOptions', 'screenshot', 'video', 'trace']
 /** Tests that need a different browser setup can't share a worker. */
 function hashOf(group: Group): string {
   const { test } = group.jobs[0]!
