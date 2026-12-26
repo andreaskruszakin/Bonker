@@ -4,119 +4,131 @@ const results = {
   "checkout": {
    "chromium": {
     "bonker": {
-     "ms": 362,
-     "cpu": 436,
-     "memory": 155
+     "ms": 356,
+     "cpu": 393,
+     "memory": 144
     },
     "playwright": {
-     "ms": 598,
-     "cpu": 849,
-     "memory": 238
+     "ms": 574,
+     "cpu": 754,
+     "memory": 209
     },
     "less": {
-     "ms": 39,
-     "cpu": 49,
-     "memory": 35
+     "ms": 38,
+     "cpu": 48,
+     "memory": 31
     },
-    "won": 15,
-    "of": 15
+    "won": 8,
+    "of": 8
    },
    "webkit": {
     "bonker": {
-     "ms": 606,
-     "cpu": 1056,
-     "memory": 292
+     "ms": 646,
+     "cpu": 1038,
+     "memory": 277
     },
     "playwright": {
-     "ms": 845,
-     "cpu": 1448,
-     "memory": 376
+     "ms": 888,
+     "cpu": 1379,
+     "memory": 343
     },
     "less": {
-     "ms": 28,
-     "cpu": 27,
-     "memory": 22
+     "ms": 27,
+     "cpu": 25,
+     "memory": 19
     },
-    "won": 15,
-    "of": 15
+    "won": 8,
+    "of": 8
    }
   },
   "counter": {
    "chromium": {
     "bonker": {
-     "ms": 1554,
-     "cpu": 1281,
-     "memory": 152
+     "ms": 1386,
+     "cpu": 1020,
+     "memory": 143
     },
     "playwright": {
-     "ms": 1870,
-     "cpu": 1992,
-     "memory": 238
+     "ms": 1696,
+     "cpu": 1697,
+     "memory": 213
     },
     "less": {
-     "ms": 17,
-     "cpu": 36,
-     "memory": 36
+     "ms": 18,
+     "cpu": 40,
+     "memory": 33
     },
-    "won": 15,
-    "of": 15
+    "won": 8,
+    "of": 8
    },
    "webkit": {
     "bonker": {
-     "ms": 2054,
-     "cpu": 2801,
-     "memory": 282
+     "ms": 2029,
+     "cpu": 2518,
+     "memory": 265
     },
     "playwright": {
-     "ms": 2146,
-     "cpu": 2444,
-     "memory": 371
+     "ms": 2238,
+     "cpu": 2447,
+     "memory": 338
     },
     "less": {
-     "ms": 4,
-     "cpu": -15,
-     "memory": 24
+     "ms": 9,
+     "cpu": -3,
+     "memory": 22
     },
-    "won": 14,
-    "of": 15
+    "won": 8,
+    "of": 8
    }
   }
  },
  "motion": {
   "playwright boundingBox": {
    "chromium": {
-    "px": 44.746,
-    "worst": 45.935,
+    "px": 49.269,
+    "worst": 50.016,
     "positions": 19
    },
    "webkit": {
-    "px": 2.937,
-    "worst": 9.079,
-    "positions": 113
+    "px": 3.109,
+    "worst": 579.492,
+    "positions": 220
    }
   },
   "playwright script": {
    "chromium": {
-    "px": 0.006,
-    "worst": 0.241,
+    "px": 0.012,
+    "worst": 0.102,
     "positions": 19
    },
    "webkit": {
-    "px": 0.23,
-    "worst": 3.03,
+    "px": 0,
+    "worst": 1.188,
     "positions": 20
    }
   },
   "playwright video": {
    "chromium": {
-    "px": 66.255,
-    "worst": 108.589,
+    "px": 108.679,
+    "worst": 108.679,
     "positions": 9
    },
    "webkit": {
-    "px": 99.902,
-    "worst": 123.009,
+    "px": 95,
+    "worst": 103,
     "positions": 10
+   }
+  },
+  "playwright video 60 fps": {
+   "chromium": {
+    "px": 1.621,
+    "worst": 1.934,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 77.021,
+    "worst": 86.784,
+    "positions": 20
    }
   },
   "bonker track": {

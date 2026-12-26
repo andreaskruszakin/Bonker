@@ -1,50 +1,60 @@
-{"way":"playwright boundingBox","engine":"chromium","round":0,"px":45.935,"positions":20,"load":9}
-{"way":"playwright script","engine":"chromium","round":0,"px":0.006,"positions":19,"load":9}
-{"way":"playwright video","engine":"chromium","round":0,"px":66.212,"positions":9,"load":9}
-{"way":"bonker track","engine":"chromium","round":0,"px":0,"positions":19,"load":9}
-{"way":"bonker film","engine":"chromium","round":0,"px":0.087,"positions":19,"load":9}
-{"way":"playwright boundingBox","engine":"webkit","round":0,"px":2.603,"positions":147,"load":9}
-{"way":"playwright script","engine":"webkit","round":0,"px":0,"positions":20,"load":9}
-{"way":"playwright video","engine":"webkit","round":0,"px":99.902,"positions":10,"load":9}
-{"way":"bonker track","engine":"webkit","round":0,"px":0,"positions":19,"load":9}
-{"way":"bonker film","engine":"webkit","round":0,"px":0.087,"positions":19,"load":9}
-{"way":"playwright boundingBox","engine":"chromium","round":1,"px":45.579,"positions":20,"load":9}
-{"way":"playwright script","engine":"chromium","round":1,"px":0.093,"positions":19,"load":9}
-{"way":"playwright video","engine":"chromium","round":1,"px":108.589,"positions":9,"load":9}
-{"way":"bonker track","engine":"chromium","round":1,"px":0,"positions":19,"load":9}
-{"way":"bonker film","engine":"chromium","round":1,"px":0.087,"positions":19,"load":9}
-{"way":"playwright boundingBox","engine":"webkit","round":1,"px":2.888,"positions":151,"load":9}
-{"way":"playwright script","engine":"webkit","round":1,"px":0.23,"positions":20,"load":9}
-{"way":"playwright video","engine":"webkit","round":1,"px":107.998,"positions":10,"load":8}
-{"way":"bonker track","engine":"webkit","round":1,"px":0,"positions":19,"load":8}
-{"way":"bonker film","engine":"webkit","round":1,"px":0.087,"positions":19,"load":9}
-{"way":"playwright boundingBox","engine":"chromium","round":2,"px":44.746,"positions":19,"load":9}
-{"way":"playwright script","engine":"chromium","round":2,"px":0,"positions":19,"load":9}
-{"way":"playwright video","engine":"chromium","round":2,"px":66.255,"positions":9,"load":9}
-{"way":"bonker track","engine":"chromium","round":2,"px":0,"positions":19,"load":9}
-{"way":"bonker film","engine":"chromium","round":2,"px":0.087,"positions":19,"load":9}
-{"way":"playwright boundingBox","engine":"webkit","round":2,"px":4.22,"positions":113,"load":9}
-{"way":"playwright script","engine":"webkit","round":2,"px":0.52,"positions":20,"load":10}
-{"way":"playwright video","engine":"webkit","round":2,"px":82,"positions":10,"load":10}
-{"way":"bonker track","engine":"webkit","round":2,"px":0,"positions":19,"load":10}
-{"way":"bonker film","engine":"webkit","round":2,"px":0.087,"positions":19,"load":11}
-{"way":"playwright boundingBox","engine":"chromium","round":3,"px":28.436,"positions":19,"load":11}
-{"way":"playwright script","engine":"chromium","round":3,"px":0.006,"positions":19,"load":11}
-{"way":"playwright video","engine":"chromium","round":3,"px":66.255,"positions":9,"load":12}
-{"way":"bonker track","engine":"chromium","round":3,"px":0,"positions":19,"load":12}
-{"way":"bonker film","engine":"chromium","round":3,"px":0.087,"positions":19,"load":13}
-{"way":"playwright boundingBox","engine":"webkit","round":3,"px":9.079,"positions":56,"load":13}
-{"way":"playwright script","engine":"webkit","round":3,"px":3.03,"positions":20,"load":13}
-{"way":"playwright video","engine":"webkit","round":3,"px":123.009,"positions":10,"load":16}
-{"way":"bonker track","engine":"webkit","round":3,"px":0,"positions":19,"load":16}
-{"way":"bonker film","engine":"webkit","round":3,"px":0.087,"positions":19,"load":17}
-{"way":"playwright boundingBox","engine":"chromium","round":4,"px":39.265,"positions":19,"load":17}
-{"way":"playwright script","engine":"chromium","round":4,"px":0.241,"positions":19,"load":17}
-{"way":"playwright video","engine":"chromium","round":4,"px":66.255,"positions":9,"load":17}
-{"way":"bonker track","engine":"chromium","round":4,"px":0,"positions":19,"load":17}
-{"way":"bonker film","engine":"chromium","round":4,"px":0.087,"positions":19,"load":19}
-{"way":"playwright boundingBox","engine":"webkit","round":4,"px":2.937,"positions":57,"load":18}
-{"way":"playwright script","engine":"webkit","round":4,"px":0,"positions":20,"load":18}
-{"way":"playwright video","engine":"webkit","round":4,"px":74.525,"positions":10,"load":18}
-{"way":"bonker track","engine":"webkit","round":4,"px":0,"positions":19,"load":23}
-{"way":"bonker film","engine":"webkit","round":4,"px":0.087,"positions":19,"load":23}
+{"way":"playwright boundingBox","engine":"chromium","round":0,"px":48.137,"positions":19,"load":4}
+{"way":"playwright script","engine":"chromium","round":0,"px":0.018,"positions":19,"load":4}
+{"way":"playwright video","engine":"chromium","round":0,"px":108.679,"positions":9,"load":4}
+{"way":"playwright video 60 fps","engine":"chromium","round":0,"px":1.621,"positions":19,"load":4}
+{"way":"bonker track","engine":"chromium","round":0,"px":0,"positions":19,"load":4}
+{"way":"bonker film","engine":"chromium","round":0,"px":0.087,"positions":19,"load":4}
+{"way":"playwright boundingBox","engine":"webkit","round":0,"px":2.381,"positions":202,"load":4}
+{"way":"playwright script","engine":"webkit","round":0,"px":0,"positions":20,"load":3}
+{"way":"playwright video","engine":"webkit","round":0,"px":93.996,"positions":10,"load":3}
+{"way":"playwright video 60 fps","engine":"webkit","round":0,"px":86.784,"positions":20,"load":3}
+{"way":"bonker track","engine":"webkit","round":0,"px":0,"positions":19,"load":3}
+{"way":"bonker film","engine":"webkit","round":0,"px":0.087,"positions":19,"load":3}
+{"way":"playwright boundingBox","engine":"chromium","round":1,"px":50.016,"positions":21,"load":3}
+{"way":"playwright script","engine":"chromium","round":1,"px":0.102,"positions":19,"load":3}
+{"way":"playwright video","engine":"chromium","round":1,"px":108.679,"positions":10,"load":3}
+{"way":"playwright video 60 fps","engine":"chromium","round":1,"px":1.934,"positions":19,"load":3}
+{"way":"bonker track","engine":"chromium","round":1,"px":0,"positions":19,"load":3}
+{"way":"bonker film","engine":"chromium","round":1,"px":0.087,"positions":19,"load":3}
+{"way":"playwright boundingBox","engine":"webkit","round":1,"px":3.027,"positions":220,"load":3}
+{"way":"playwright script","engine":"webkit","round":1,"px":0,"positions":20,"load":3}
+{"way":"playwright video","engine":"webkit","round":1,"px":94.85,"positions":10,"load":2}
+{"way":"playwright video 60 fps","engine":"webkit","round":1,"px":77.021,"positions":21,"load":2}
+{"way":"bonker track","engine":"webkit","round":1,"px":0,"positions":19,"load":2}
+{"way":"bonker film","engine":"webkit","round":1,"px":0.087,"positions":19,"load":2}
+{"way":"playwright boundingBox","engine":"chromium","round":2,"px":49.416,"positions":19,"load":2}
+{"way":"playwright script","engine":"chromium","round":2,"px":0,"positions":19,"load":2}
+{"way":"playwright video","engine":"chromium","round":2,"px":108.679,"positions":10,"load":2}
+{"way":"playwright video 60 fps","engine":"chromium","round":2,"px":1.621,"positions":19,"load":2}
+{"way":"bonker track","engine":"chromium","round":2,"px":0,"positions":19,"load":2}
+{"way":"bonker film","engine":"chromium","round":2,"px":0.087,"positions":19,"load":2}
+{"way":"playwright boundingBox","engine":"webkit","round":2,"px":3.109,"positions":220,"load":2}
+{"way":"playwright script","engine":"webkit","round":2,"px":0,"positions":20,"load":2}
+{"way":"playwright video","engine":"webkit","round":2,"px":103,"positions":10,"load":2}
+{"way":"playwright video 60 fps","engine":"webkit","round":2,"px":76.316,"positions":20,"load":2}
+{"way":"bonker track","engine":"webkit","round":2,"px":0,"positions":19,"load":2}
+{"way":"bonker film","engine":"webkit","round":2,"px":0.087,"positions":19,"load":2}
+{"way":"playwright boundingBox","engine":"chromium","round":3,"px":49.269,"positions":19,"load":2}
+{"way":"playwright script","engine":"chromium","round":3,"px":0.012,"positions":19,"load":2}
+{"way":"playwright video","engine":"chromium","round":3,"px":108.679,"positions":9,"load":2}
+{"way":"playwright video 60 fps","engine":"chromium","round":3,"px":1.621,"positions":19,"load":2}
+{"way":"bonker track","engine":"chromium","round":3,"px":0,"positions":19,"load":2}
+{"way":"bonker film","engine":"chromium","round":3,"px":0.087,"positions":19,"load":2}
+{"way":"playwright boundingBox","engine":"webkit","round":3,"px":8.957,"positions":226,"load":2}
+{"way":"playwright script","engine":"webkit","round":3,"px":0,"positions":20,"load":2}
+{"way":"playwright video","engine":"webkit","round":3,"px":99.663,"positions":10,"load":2}
+{"way":"playwright video 60 fps","engine":"webkit","round":3,"px":81.205,"positions":21,"load":2}
+{"way":"bonker track","engine":"webkit","round":3,"px":0,"positions":19,"load":2}
+{"way":"bonker film","engine":"webkit","round":3,"px":0.087,"positions":19,"load":2}
+{"way":"playwright boundingBox","engine":"chromium","round":4,"px":46.946,"positions":21,"load":2}
+{"way":"playwright script","engine":"chromium","round":4,"px":0.006,"positions":19,"load":2}
+{"way":"playwright video","engine":"chromium","round":4,"px":108.679,"positions":9,"load":2}
+{"way":"playwright video 60 fps","engine":"chromium","round":4,"px":1.621,"positions":19,"load":2}
+{"way":"bonker track","engine":"chromium","round":4,"px":0,"positions":19,"load":2}
+{"way":"bonker film","engine":"chromium","round":4,"px":0.087,"positions":19,"load":2}
+{"way":"playwright boundingBox","engine":"webkit","round":4,"px":579.492,"positions":206,"load":2}
+{"way":"playwright script","engine":"webkit","round":4,"px":1.188,"positions":20,"load":2}
+{"way":"playwright video","engine":"webkit","round":4,"px":95,"positions":10,"load":2}
+{"way":"playwright video 60 fps","engine":"webkit","round":4,"px":58.144,"positions":20,"load":2}
+{"way":"bonker track","engine":"webkit","round":4,"px":0,"positions":19,"load":3}
+{"way":"bonker film","engine":"webkit","round":4,"px":0.087,"positions":19,"load":3}
