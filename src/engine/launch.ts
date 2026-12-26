@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Pipe } from './pipe.ts'
+import { discard, scratch } from './scratch.ts'
 
 export type EngineName = 'chromium' | 'webkit'
 export type LaunchOptions = {
@@ -90,21 +91,21 @@ const chromiumArgs = (options: LaunchOptions) => [
 export function start(engine: EngineName, options: StartOptions = {}) {
   const command = findBrowser(engine, options)
   const env = { ...process.env, ...options.env } as NodeJS.ProcessEnv
-  const scratch = mkdtempSync(join(tmpdir(), 'bonker-'))
+  const folder = scratch('browser')
   let args: string[]
   if (engine === 'chromium') {
-    args = [...chromiumArgs(options), `--user-data-dir=${options.profile || scratch}`]
+    args = [...chromiumArgs(options), `--user-data-dir=${options.profile || folder}`]
     if (options.proxy) args.push(`--proxy-server=${options.proxy.server}`, `--proxy-bypass-list=${['<-loopback>', options.proxy.bypass].filter(Boolean).join(';')}`)
   } else {
-    env.CURL_COOKIE_JAR_PATH ??= join(scratch, 'cookiejar.db')
-    args = ['--inspector-pipe', '--no-startup-window', ...(options.headless === false ? [] : ['--headless']), ...(process.platform === 'darwin' ? [`--user-data-dir=${scratch}`] : [])]
+    env.CURL_COOKIE_JAR_PATH ??= join(folder, 'cookiejar.db')
+    args = ['--inspector-pipe', '--no-startup-window', ...(options.headless === false ? [] : ['--headless']), ...(process.platform === 'darwin' ? [`--user-data-dir=${folder}`] : [])]
   }
   const drop = options.ignoreDefaultArgs
   if (drop === true) args = args.filter((arg) => /pipe|user-data-dir/.test(arg))
   else if (drop) args = args.filter((arg) => !drop.includes(arg))
   args.push(...(options.args ?? []))
   const pipe = command.endsWith('.sh') ? new Pipe('/bin/bash', [command, ...args], env) : new Pipe(command, args, env)
-  const cleanup = () => { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 3 }) } catch { /* the OS clears its temp folder */ } }
+  const cleanup = () => discard(folder)
   void pipe.exited.then(cleanup)
   return { pipe, cleanup }
 }

@@ -1,8 +1,8 @@
 import { resolve as resolvePath } from 'node:path'
 import { mkdtemp, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MouseButton, Rect } from '../engine/driver.ts'
+import { scratch } from '../engine/scratch.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
@@ -524,7 +524,7 @@ export async function setFiles(target: ElementHandle, files: InputFiles) {
   let folder: string | undefined
   for (const [index, file] of list.entries()) {
     if (typeof file === 'string') { paths.push(resolvePath(file)); continue }
-    folder ??= await mkdtemp(join(tmpdir(), 'bonker-files-'))
+    folder ??= scratch('files')
     const path = join(await mkdtemp(join(folder, `${index}-`)), file.name)
     await writeFile(path, file.buffer)
     paths.push(path)

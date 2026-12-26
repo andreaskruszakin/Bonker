@@ -86,3 +86,17 @@ test('a step can stop itself, and knows where it stands', async ({}, info) => {
 })
 
 test('a test knows its locks', { lock: ['settings', 'mail'] }, ({}, info) => { expect(info.locks).toEqual(['settings', 'mail']) })
+
+test('a page without JavaScript can be read, waited for and pressed', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto('data:text/html,<noscript>No script</noscript><label><input type="checkbox">Agree</label><iframe srcdoc="<label><input type=checkbox>Inside</label>"></iframe><script>document.body.append("ran")</script>')
+  expect(await page.locator('body').innerText()).toContain('No script')
+  await page.getByLabel('Agree').click()
+  await expect(page.getByLabel('Agree')).toBeChecked()
+  await page.frameLocator('iframe').getByLabel('Inside').click()
+  await expect(page.frameLocator('iframe').getByLabel('Inside')).toBeChecked()
+  await expect(page.locator('body')).not.toContainText('ran')
+  expect((await page.screenshot()).length).toBeGreaterThan(500)
+  await context.close()
+})

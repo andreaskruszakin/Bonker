@@ -4,6 +4,7 @@ import { existsSync, readFileSync, rmSync, mkdirSync, writeFileSync, readdirSync
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { globToRegExp } from '../api/util.ts'
+import { scratch } from '../engine/scratch.ts'
 import { findConfig, loadConfig, type FullConfig, type FullProject, type Overrides } from './config.ts'
 import { wants } from './fixtures.ts'
 import type { Annotation, Attachment, Status, StepRecord, TestError } from './info.ts'
@@ -392,6 +393,10 @@ function saveLast(path: string, bad: Job[], interrupted: boolean, jobs: Job[]) {
   try { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, JSON.stringify({ status: bad.length ? 'failed' : interrupted ? 'interrupted' : 'passed', failedTests: bad.map((job) => `${job.project.name}:${job.test.id}`), times }, null, 1)) } catch { /* the next run just can't repeat the failures */ }
 }
 
+/** Where the workers of this run keep what is temporary. A worker that may outlive the run has a folder of its own. */
+let workersFolder: string | undefined
+const runFolder = () => (workersFolder ??= scratch('workers'))
+
 class Worker {
   hash = ''
   gone = false
@@ -404,7 +409,7 @@ class Worker {
   private readonly exited: Promise<void>
   constructor(readonly index: number, readonly parallelIndex: number, readonly project: number, detached = false) {
     this.child = fork(fileURLToPath(new URL('./worker.js', import.meta.url)), [], {
-      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, detached, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
+      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), ...(!detached && { BONKER_SCRATCH: runFolder() }), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, detached, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
     })
     this.child.stdout!.on('data', (data) => this.onOutput('stdout', String(data)))
     this.child.stderr!.on('data', (data) => this.onOutput('stderr', String(data)))
