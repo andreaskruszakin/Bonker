@@ -3,12 +3,12 @@
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-/** Every process on the machine: `{ pid, parent, command }`. */
+/** Every process on the machine: `{ pid, parent, command }`, and on Windows when it was `born`. */
 export function processes() {
   if (process.platform === 'win32') {
-    const script = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine | ConvertTo-Json -Compress'
+    const script = `[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine, @{ n = 'Born'; e = { $_.CreationDate.ToFileTimeUtc() } } | ConvertTo-Json -Compress`
     const all = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', maxBuffer: 1e8, windowsHide: true }))
-    return all.map((one) => ({ pid: one.ProcessId, parent: one.ParentProcessId, command: `${one.ExecutablePath ?? ''} ${one.CommandLine ?? ''}`.trim() }))
+    return all.map((one) => ({ pid: one.ProcessId, parent: one.ParentProcessId, born: one.Born, command: `${one.ExecutablePath ?? ''} ${one.CommandLine ?? ''}`.trim() }))
   }
   return execFileSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,stat=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').flatMap((line) => {
     const [, pid, parent, state, command] = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line) ?? []
@@ -17,10 +17,17 @@ export function processes() {
   })
 }
 
-/** Everything `pid` started, and everything those started. */
+/**
+ * Everything `pid` started, and everything those started. Windows gives the number of a program that
+ * ended to a new one, while the children of the old one still name it as their parent. So a child
+ * only counts when it is younger than the parent.
+ */
 export function below(pid, all = processes()) {
   const found = []
-  for (let level = [pid]; level.length;) { const next = all.filter((one) => level.includes(one.parent) && one.pid !== one.parent && !found.includes(one)); found.push(...next); level = next.map((one) => one.pid) }
+  for (let level = all.filter((one) => one.pid === pid); level.length;) {
+    level = all.filter((one) => !found.includes(one) && level.some((parent) => one.parent === parent.pid && one.pid !== parent.pid && !(one.born < parent.born)))
+    found.push(...level)
+  }
   return found
 }
 
