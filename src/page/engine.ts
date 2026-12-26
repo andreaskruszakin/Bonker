@@ -166,7 +166,14 @@ function hits(target: Element, hit: Element | null | undefined): true | string {
   // Name the outermost layer that is not also around the target: that is the overlay in the way.
   let layer = hit
   for (const element of chain) if (!element.contains(target)) layer = element
-  return layer === hit ? `${describe(hit)} intercepts pointer events` : `${describe(hit)} from ${describe(layer)} subtree intercepts pointer events`
+  const what = layer === hit ? `${describe(hit)} intercepts pointer events` : `${describe(hit)} from ${describe(layer)} subtree intercepts pointer events`
+  // Nothing lies on top in these two cases. The click goes through the target, and what gets it is not to blame.
+  const inert = target.closest('[inert]')
+  if (inert) return `${what}, because ${inert === target ? 'the element' : describe(inert)} is inert`
+  if (getComputedStyle(target).pointerEvents !== 'none') return what
+  let source = target
+  for (let above = parentOf(source); above && getComputedStyle(above).pointerEvents === 'none'; above = parentOf(above)) source = above
+  return `${what}, because ${source === target ? 'the element' : describe(source)} has pointer-events: none`
 }
 
 function clickablePoint(element: Element, position?: { x: number; y: number }): { x: number; y: number } | string {

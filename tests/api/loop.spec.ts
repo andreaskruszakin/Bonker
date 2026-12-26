@@ -35,6 +35,16 @@ test.describe('an element that is not there', () => {
     const message = await failure(locate(tab).click({ timeout: 1000 }))
     for (const part of says) expect(message).toContain(part)
   })
+  test('a renamed button is on the list, before the ones that cannot be clicked', async ({ page: tab }) => {
+    await tab.setContent(`<div inert>${['Add ink', 'Add paper', 'Add ruler', 'Add stamp', 'Add tape'].map((name) => `<button>${name}</button>`).join('')}</div><dialog><button>Pay now</button></dialog><script>document.querySelector('dialog').showModal()</script>`)
+    const message = await failure(tab.getByRole('button', { name: 'Submit' }).click({ timeout: 1000 }))
+    expect(message.split('Closest:')[1]!.trim().split('\n').slice(0, 2).map((line) => line.trim())).toEqual(["- getByRole('button', { name: 'Pay now', exact: true })", "- getByRole('button', { name: 'Add ink', exact: true }) (inert)"])
+  })
+  test('a click that goes through the element says why', async ({ page: tab }) => {
+    await tab.setContent('<div id="app" inert><button>One</button></div><div id="veil" style="pointer-events: none"><p><button>Two</button></p></div>')
+    expect(await failure(tab.getByRole('button', { name: 'One' }).click({ timeout: 1000 }))).toMatch(/intercepts pointer events, because <div inert id="app">.* is inert/)
+    expect(await failure(tab.getByRole('button', { name: 'Two' }).click({ timeout: 1000 }))).toMatch(/intercepts pointer events, because <div id="veil".*> has pointer-events: none/)
+  })
   test('an assertion says the same, and several matches each get their own locator', async ({ page: tab }) => {
     await tab.setContent(page(''))
     expect(await failure(expect(tab.getByText('Save changess')).toBeVisible({ timeout: 1000 }))).toContain("getByRole('button', { name: 'Save changes', exact: true })")

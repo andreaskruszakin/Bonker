@@ -21,6 +21,12 @@ function likeness(a: string, b: string): number {
 
 type Near = { element: Element; score: number; note?: string }
 const seen = (element: Element) => isVisible(element) && !isAriaHidden(element)
+/** Why nobody can click this now, however visible it is. */
+const offLimits = (element: Element) => {
+  if (element.closest('[inert]')) return 'inert'
+  const open = [...document.querySelectorAll('dialog:modal')].at(-1)
+  return open && !open.contains(element) ? 'behind the open dialog' : undefined
+}
 const everything = (roots: (Document | Element)[]) => [...new Set(roots.flatMap((root) => query([{ css: '*' }], root as Document)))]
 
 export function nearest(steps: Step[], handles: Element[], most = 4): { why: string; near: string[] } {
@@ -77,8 +83,12 @@ export function nearest(steps: Step[], handles: Element[], most = 4): { why: str
     }
     list.sort((a, b) => b.score - a.score)
     const good = list.filter(({ score }) => score > 0.4)
-    const fallback = 'role' in step ? list.filter(({ element }) => seen(element)) : []
-    const shown = [...new Map((good.length ? good : fallback).map((entry) => [entry.element, entry])).values()].slice(0, most)
-    return { why, near: [...new Set(shown.map(({ element, note }) => `${naming(element)}${note ? ` (${note})` : ''}`))] }
+    // No name comes close, so the right one can have any name. Those a person can reach now come first, and
+    // the list is longer: a renamed button that is left off it is the one somebody has to go and find.
+    const fallback = 'role' in step ? list.filter(({ element }) => seen(element)).map((entry) => ({ ...entry, note: entry.note ?? offLimits(entry.element) })).sort((a, b) => Number(Boolean(a.note)) - Number(Boolean(b.note))) : []
+    const all = [...new Map((good.length ? good : fallback).map((entry) => [entry.element, entry])).values()]
+    const room = good.length ? most : most * 2
+    const near = [...new Set(all.slice(0, room).map(({ element, note }) => `${naming(element)}${note ? ` (${note})` : ''}`))]
+    return { why, near: !good.length && all.length > room ? [...near, `and ${all.length - room} more`] : near }
   })
 }
