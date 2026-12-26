@@ -210,6 +210,30 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** a test fails under `--hold`
 - **THEN** `bonker look` shows the page at the moment it failed
 
+### Requirement: A change to the app picks its tests
+
+`bonker test --only-changed` SHALL run the tests that import a changed file and the tests whose pages loaded one the last time they ran, and SHALL name every changed source file it can't connect to a test.
+
+#### Scenario: One screen of an app changes
+
+- **WHEN** the whole suite has run once against a development server that sends each source file on its own, and someone changes the cart's file
+- **THEN** only the tests that opened the cart run, and one line says how many loaded that file
+
+#### Scenario: A file every screen uses
+
+- **WHEN** the changed file is loaded by every test
+- **THEN** every test runs
+
+#### Scenario: A page opened once for several tests
+
+- **WHEN** a page is opened in `beforeAll` or lives for a whole worker
+- **THEN** what it loaded counts for every test that uses it
+
+#### Scenario: Nothing is known about a file
+
+- **WHEN** no test imported or loaded the changed file, or a test has never run in this folder
+- **THEN** the run says which file or how many tests, so an empty run is never taken for a pass
+
 ### Requirement: A look at the page sees the last action's result
 
 After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting, or after 20 ms when no frame comes. An assertion SHALL look at once and keep looking.

@@ -18,8 +18,9 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --timeout <ms>                limit per test
   -x, --max-failures <n>        stop early (-x stops at the first)
   --last-failed                 only the tests that failed last time
-  --only-changed [ref]          only test files you changed, or that import a file you changed, since a
-                                commit or since the last one
+  --only-changed [ref]          only tests that a change since a commit, or since the last one, can touch:
+                                they import a changed file, or their page loaded one the last time they
+                                ran (from a server that sends each source file on its own, like Vite's)
   --test-list <file>            only the tests this file names, one to a line as --list prints them
                                 (--test-list-invert leaves them out)
   --warm                        leave the config's web servers up for the next run (bonker servers)

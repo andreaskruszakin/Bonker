@@ -9,6 +9,7 @@ import { findConfig, loadConfig, type FullConfig, type FullProject, type Overrid
 import { wants } from './fixtures.ts'
 import type { Annotation, Attachment, Status, StepRecord, TestError } from './info.ts'
 import { installLoader } from './loader.ts'
+import { loadsFile, readLoads, saveLoads } from './loads.ts'
 import { changedFiles, reach, readTestList } from './pick.ts'
 import { makeReporters, type Reporter } from './reporters.ts'
 import { ServerPool } from './server.ts'
@@ -20,7 +21,7 @@ export type ToWorker =
   | { kind: 'end' }
 export type FromWorker =
   | { kind: 'begin'; id: string; startTime: number }
-  | { kind: 'end'; id: string; status: Status; expectedStatus: Status; duration: number; errors: TestError[]; annotations: Annotation[]; timeout: number; attachments: (Omit<Attachment, 'body'> & { body?: string })[]; steps: StepRecord[] }
+  | { kind: 'end'; id: string; status: Status; expectedStatus: Status; duration: number; errors: TestError[]; annotations: Annotation[]; timeout: number; attachments: (Omit<Attachment, 'body'> & { body?: string })[]; steps: StepRecord[]; /** Source files its pages asked a local server for. */ loaded: string[] }
   | { kind: 'done'; broken: boolean }
   | { kind: 'held'; session?: string }
   | { kind: 'fatal'; error: TestError }
@@ -90,6 +91,10 @@ export async function runTests(options: Options, entry: string): Promise<number>
   // A change to the config can touch every test.
   const everything = !changed || (configFile && [...reach(configFile)].some((file) => changed.has(file)))
   const covered = new Set<string>()
+  const loadedBy = everything ? undefined : readLoads(dirname(lastRun), changed!)
+  /** The tests that loaded each changed file, and those nobody has seen load anything. */
+  const users = new Map<string, number>()
+  let unseen = 0
   const cache = new Map<string, string[]>()
   const trees = new Map<string, Promise<Suite | undefined>>()
   const read = (file: string, project: FullProject) => {
@@ -112,11 +117,9 @@ export async function runTests(options: Options, entry: string): Promise<number>
       if (filtered && !lines.length) continue
       const tree = await read(file, project)
       if (!tree) continue
-      if (!everything) {
-        const hits = [...reach(file)].filter((path) => changed!.has(path))
-        for (const path of hits) covered.add(path)
-        if (!hits.length && direct.has(project)) continue
-      }
+      const imported = everything ? [] : [...reach(file)].filter((path) => changed!.has(path))
+      for (const path of imported) covered.add(path)
+      if (!everything && !imported.length && !loadedBy && direct.has(project)) continue
       for (const test of tree.tests()) {
         const text = [project.name, ...test.titlePath(), ...test.tags()].join(' ')
         if (filtered && !lines.some(({ line }) => line === undefined || covers(test, line))) continue
@@ -124,6 +127,11 @@ export async function runTests(options: Options, entry: string): Promise<number>
         if ((greps.length && !greps.some((pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text))) || inverts.some((pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(text))) continue
         if (last && !last.has(`${project.name}:${test.id}`)) continue
         if (direct.has(project) && ((listed && !listed(test, project)) || unlisted?.(test, project))) continue
+        if (!everything) {
+          const loaded = loadedBy?.(`${project.name}:${test.id}`)
+          for (const path of loaded ?? []) { covered.add(path); users.set(path, (users.get(path) ?? 0) + 1) }
+          if (!imported.length && !loaded?.length && direct.has(project)) { if (!loaded) unseen++; continue }
+        }
         for (let repeat = 0; repeat < project.repeatEach; repeat++) {
           const retries = options.retries ?? test.parent.chain().reduce((count, suite) => suite.retries ?? count, project.retries)
           all.push({ test, project, repeat, results: [], expectedStatus: test.expectedStatus, annotations: test.annotations, timeout: test.timeout ?? project.timeout, retries, file })
@@ -139,8 +147,12 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const reporters = await makeReporters(config, options, run)
   const tell = async <K extends keyof Reporter>(event: K, ...args: Parameters<NonNullable<Reporter[K]>>) => { for (const reporter of reporters) await (reporter[event] as any)?.(...args) }
   // Playwright runs nothing here and says nothing. Someone who changed a component would take that for a pass.
-  const loose = everything ? [] : [...changed!].filter((path) => !covered.has(path) && /\.[cm]?[jt]sx?$/.test(path))
-  if (loose.length) process.stdout.write(`${loose.length} changed ${loose.length === 1 ? 'file is' : 'files are'} imported by no test, so --only-changed can't tell which tests use ${loose.length === 1 ? 'it' : 'them'}: ${loose.slice(0, 5).map((path) => relative(folder, path)).join(', ')}${loose.length > 5 ? ` and ${loose.length - 5} more` : ''}\n`)
+  const loose = everything ? [] : [...changed!].filter((path) => !covered.has(path) && /\.(?:[cm]?[jt]sx?|css|scss|less|vue|svelte|astro|mdx|html)$/.test(path))
+  const count = (number: number, word: string) => `${number} ${word}${number === 1 ? '' : 's'}`
+  const some = (paths: string[]) => `${paths.slice(0, 5).map((path) => relative(folder, path)).join(', ')}${paths.length > 5 ? ` and ${paths.length - 5} more` : ''}`
+  for (const [path, tests] of [...users].slice(0, 5)) process.stderr.write(`${relative(folder, path)} is loaded by ${count(tests, 'test')}\n`)
+  if (loose.length) process.stderr.write(`${count(loose.length, 'changed file')} ${loose.length === 1 ? 'is' : 'are'} ${loadedBy ? 'neither imported by a test nor loaded by one the last time it ran' : 'imported by no test'}, so --only-changed can't tell which tests use ${loose.length === 1 ? 'it' : 'them'}: ${some(loose)}\n${loadedBy ? '' : 'Run the whole suite once. If its server sends each source file on its own, as Vite does in development, Bonker remembers which tests load it.\n'}`)
+  if (unseen) process.stderr.write(`${count(unseen, 'test')} never ran here, so Bonker doesn't know what ${unseen === 1 ? 'it loads' : 'they load'} and left ${unseen === 1 ? 'it' : 'them'} out\n`)
   if (options.list) {
     process.stdout.write(`Listing tests:\n${jobs.map(({ test, project }) => `  ${project.name ? `[${project.name}] › ` : ''}${relative(config.rootDir, test.location.file)}:${test.location.line}:${test.location.column} › ${test.titlePath().slice(1).join(' › ')}`).join('\n')}\nTotal: ${jobs.length} test${jobs.length === 1 ? '' : 's'} in ${new Set(jobs.map((job) => job.file)).size} file${new Set(jobs.map((job) => job.file)).size === 1 ? '' : 's'}\n`)
     for (const error of errors) process.stderr.write(`${error.stack ?? error.message}\n`)
@@ -194,6 +206,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const slots = Array.from({ length: Math.max(1, Math.min(config.workers, groups.length)) }, (_, index) => index)
   let made = 0
   const live = new Map<string, Job>()
+  const loads = new Map<string, { loaded: string[]; whole: boolean }>()
   const callModule = async (path: string) => { const loaded = await import(pathToFileURL(path).href); let fn = loaded.default; if (fn && typeof fn !== 'function' && typeof fn.default === 'function') fn = fn.default; return fn }
 
   const makeWorker = (project: number, parallelIndex: number, group: Group) => {
@@ -272,6 +285,9 @@ export async function runTests(options: Options, entry: string): Promise<number>
         job.expectedStatus = message.expectedStatus
         job.annotations = message.annotations
         job.timeout = message.timeout
+        const key = `${job.project.name}:${job.test.id}`
+        const whole = message.status === 'passed'
+        if (message.status !== 'skipped') loads.set(key, { loaded: [...new Set([...message.loaded, ...(whole ? [] : loads.get(key)?.loaded ?? [])])], whole })
         pending.splice(pending.indexOf(job), 1)
         worker.current = undefined
         const good = result.status === job.expectedStatus || result.status === 'skipped'
@@ -321,7 +337,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   if (config.globalTimeout) timer = setTimeout(() => { errors.push({ message: `Timed out waiting ${config.globalTimeout / 1000}s for the test suite to run` }); stop('signal') }, config.globalTimeout)
   try {
     if (errors.length) throw new Stop()
-    for (const directory of new Set(config.projects.filter((project) => chosen.has(project)).map((project) => project.outputDir))) if (existsSync(directory) && !options.lastFailed) for (const name of readdirSync(directory)) if (name !== '.last-run.json') rmSync(join(directory, name), { recursive: true, force: true })
+    for (const directory of new Set(config.projects.filter((project) => chosen.has(project)).map((project) => project.outputDir))) if (existsSync(directory) && !options.lastFailed) for (const name of readdirSync(directory)) if (name !== '.last-run.json' && name !== loadsFile) rmSync(join(directory, name), { recursive: true, force: true })
     if (groups.length) {
       await servers.start(config.webServers)
       for (const path of config.globalSetup) { const fn = await callModule(path); const after = await fn(publicConfig(config)); if (typeof after === 'function') teardowns.push(after) }
@@ -346,6 +362,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   if (!jobs.length && !errors.length && !options.passWithNoTests && !changed && !listed && !unlisted) errors.push({ message: 'Error: No tests found' + (options.files.length ? `.\nMake sure that arguments are regular expressions matching test files.` : '') })
   const bad = jobs.filter((job) => outcome(job) === 'unexpected')
   saveLast(lastRun, bad, stopped !== undefined, jobs)
+  saveLoads(dirname(lastRun), loads)
   await tell('end', run)
   if (run.held) { const at = run.held.session ? ` --session ${run.held.session}` : ''; process.stdout.write(`\n  "${run.held.title}" is still open where it failed. Go on from there: bonker look${at}, bonker click "..."${at}, bonker close${at}\n`) }
   return stopped === 'signal' ? 130 : errors.length || bad.length || (config.failOnFlakyTests && jobs.some((job) => outcome(job) === 'flaky')) ? 1 : 0

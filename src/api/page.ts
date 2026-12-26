@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { ConsoleInfo, RouteRules, Emulation, PageDriver, PageHost, Paused, Rect, Remote, RequestInfo, ResponseEnd, ResponseInfo, Header, Size, WorkerDriver } from '../engine/driver.ts'
 import { broadPattern, deadline, Emitter, functionText, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type EventOptions, type UrlMatch } from './util.ts'
+import { ambient } from './ambient.ts'
 import { Frame, World, type NavigateOptions, type WaitUntil } from './frame.ts'
 import { ElementHandle, JSHandle } from './handle.ts'
 import { Locator, LocatorOwner, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
@@ -254,6 +255,7 @@ export class Page extends LocatorOwner implements PageHost {
     })().catch(() => {})
   }
   requestSent(info: RequestInfo) {
+    ambient.asked?.(this._context, info.url)
     const from = info.redirectedFrom ? this.network.get(info.redirectedFrom) : undefined
     const frame = info.frameId ? this.frameMap.get(info.frameId) : undefined
     const request = new Request(this, info, frame ?? this.main)

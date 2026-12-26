@@ -67,6 +67,61 @@ test('--only-changed says what it cannot know, and runs everything when the conf
   expect(wrong.code).toBe(1)
   expect(wrong.out).toContain('--only-changed asks git what changed: git diff nowhere')
 })
+test('--only-changed runs the tests that loaded a changed file of the app', async () => {
+  // A server that sends each source file on its own, under a base path, as Vite does in development.
+  write('server.js', `import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+createServer((request, response) => {
+  const path = new URL(request.url, 'http://x').pathname.replace('/shop', '')
+  const page = path.startsWith('/page/') && '<!doctype html><h1></h1><script type="module" src="/shop/@vite/client"></script><script type="module" src="/shop/src/' + path.slice(6) + '.js?v=1"></script>'
+  let body = page || ''
+  if (!page && path.startsWith('/src/')) try { body = readFileSync('.' + path, 'utf8') } catch { response.statusCode = 404 }
+  response.setHeader('content-type', page ? 'text/html' : 'text/javascript')
+  response.end(body)
+}).listen(Number(process.env.PORT))
+`)
+  const port = 20_000 + (process.pid % 20_000)
+  write('playwright.config.ts', `export default { testDir: 'e2e', workers: 2, use: { baseURL: 'http://localhost:${port}' }, webServer: { command: 'node server.js', env: { PORT: '${port}' }, port: ${port} } }\n`)
+  const shows = (text: string) => `import { say } from './shared.js'\nsay('${text}')\n`
+  write('src/shared.js', "export const say = (text) => { document.querySelector('h1').textContent = text }\n")
+  for (const name of ['cart', 'login', 'help', 'unused']) write(`src/${name}.js`, shows(name))
+  write('e2e/pages.spec.ts', `import { expect, test } from '@playwright/test'
+for (const name of ['cart', 'login']) test('opens ' + name, async ({ page }) => { await page.goto('/shop/page/' + name); await expect(page.locator('h1')).toHaveText(name) })
+`)
+  write('e2e/help.spec.ts', `import { expect, test } from '@playwright/test'
+let page
+test.beforeAll(async ({ browser }) => { page = await browser.newPage(); await page.goto('/shop/page/help') })
+test.afterAll(() => page.close())
+test('reads help', async () => { await expect(page.locator('h1')).toHaveText('help') })
+test('reads again', async () => { await expect(page.locator('h1')).toHaveText('help') })
+`)
+  git('add', '-A')
+  git('commit', '-qm', 'an app')
+  write('src/cart.js', `${shows('cart')}// a change\n`)
+  const before = await run('bonker', folder, '--only-changed')
+  expect(before.ran).toEqual([])
+  expect(before.out).toContain('Run the whole suite once.')
+  expect((await run('bonker', folder)).ran).toHaveLength(8)
+
+  const cart = await run('bonker', folder, '--only-changed')
+  expect(cart.ran).toEqual(['opens cart'])
+  expect(cart.out).toContain('src/cart.js is loaded by 1 test\n')
+  // It still knows the others after a run of one test.
+  write('src/help.js', `${shows('help')}// a change\n`)
+  expect((await run('bonker', folder, '--only-changed')).ran).toEqual(['opens cart', 'reads again', 'reads help'])
+  git('commit', '-qam', 'both')
+  write('src/shared.js', "export const say = (text) => { document.querySelector('h1').textContent = text } // a change\n")
+  expect((await run('bonker', folder, '--only-changed')).ran).toEqual(['opens cart', 'opens login', 'reads again', 'reads help'])
+  git('checkout', '-q', '.')
+  write('src/unused.js', '// a change\n')
+  write('e2e/later.spec.ts', "import { test } from '@playwright/test'\ntest('comes later', () => {})\n")
+  git('add', 'e2e')
+  git('commit', '-qm', 'a test nobody has run')
+  const unused = await run('bonker', folder, '--only-changed')
+  expect(unused.ran).toEqual([])
+  expect(unused.out).toContain("1 changed file is neither imported by a test nor loaded by one the last time it ran, so --only-changed can't tell which tests use it: src/unused.js")
+  expect(unused.out).toContain("1 test never ran here, so Bonker doesn't know what it loads and left it out")
+})
 test('a list picks the tests, and the inverted one leaves them out', async () => {
   write('some.txt', '# the slow ones\nbuy.spec.ts › buys two\nread.spec.ts > group\n')
   for (const tool of ['bonker', 'playwright'] as const) {

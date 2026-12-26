@@ -155,3 +155,16 @@ it opens no tab of its own and reads the sites that are open.
 `scripts/compare-playwright.mjs` reads Playwright's type files and writes `docs/PLAYWRIGHT.md`. A test
 fails when the list and the code disagree. Using something on the list throws one sentence that names it,
 because an option that is ignored without a word turns a test into one that proves less than it says.
+
+## A change to the app picks its tests, 26 December 2026
+
+Playwright's `--only-changed` follows imports, and no browser test imports the app it opens. Change a
+button and it runs nothing. Vite's development server sends every source file on its own, so the address a page
+asks for names the file. Bonker writes down what each test's pages asked a local server for, in
+`test-results/.loaded.json`, and reads it back on the next run. Asking for the addresses costs nothing, because
+the engine reports every request anyway.
+
+A changed file belongs to an address when its path ends with it. In a repo with two apps that can pick the tests of
+both, and never too few. What it can't see: code a bundler has joined into one file, code that runs only on the
+server, and a login that one test does for the others. The first two are named in the output. So this is for
+the loop while you work, and the whole suite still runs before a merge.
