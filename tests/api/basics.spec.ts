@@ -129,3 +129,15 @@ test('the window is as large as the viewport', async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 500 })
   expect(await size()).toEqual([700, 500, 700, 500])
 })
+for (const answer of ['continue', 'fulfill', 'abort'] as const) test(`${answer} on a request the page has given up is no error`, async ({ page }) => {
+  await page.route('http://slow.test/', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Slow</h1>' }))
+  await page.goto('http://slow.test/')
+  let answered: Promise<void> | undefined
+  await page.route('**/late', async (route) => {
+    await page.evaluate('stop.abort()')
+    await (answered = answer === 'fulfill' ? route.fulfill({ body: 'late' }) : route[answer]())
+  })
+  const name = await page.evaluate(`globalThis.stop = new AbortController(); fetch('/late', { signal: stop.signal }).then(() => 'came', (error) => error.name)`)
+  expect(name).toBe('AbortError')
+  await answered
+})
