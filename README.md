@@ -62,7 +62,7 @@ Closest:
   - getByRole('button', { name: 'Save', exact: true })
 ```
 
-That test had 30 seconds. Bonker stopped after 5, because the page had no request, spinner or animation left that could bring the button. A timeout you type yourself always gets its full time, and `--patient` turns the early stop off.
+That test had 30 seconds. Bonker stopped after 5, because the page had no request, open WebSocket, spinner or animation left that could bring the button. A timeout you type yourself always gets its full time, and `--patient` turns the early stop off.
 
 We read a month of our own agents' logs before writing this part. They had waited 79 hours for tests, half of that on runs that failed, and half of the runs repeated the file that had just run. Four commands came out of it:
 
