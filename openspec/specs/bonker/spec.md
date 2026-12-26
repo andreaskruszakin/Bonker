@@ -514,6 +514,11 @@ A command that acts SHALL answer with what changed on the page, console errors a
 - **WHEN** a click makes a script move a box for 600 ms and the next command is `bonker shot`
 - **THEN** the picture shows the box where it ends up
 
+#### Scenario: A page that draws with WebGL on a machine without a graphics card
+
+- **WHEN** a page asks for a `webgl2` context in Chromium on a server that has no graphics card
+- **THEN** it gets one, drawn on the processor, and the picture shows what it drew
+
 #### Scenario: The file cannot be written
 
 - **WHEN** the folder does not allow writing
