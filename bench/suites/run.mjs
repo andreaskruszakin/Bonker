@@ -5,6 +5,7 @@
  *
  * Scenarios: todomvc, svgomg, shop, inventory, or workload:<name> (workloads/server.mjs lists them).
  * Tools: playwright, flashwright, flashwright-strict (a new context for every test, like Playwright), bonker, bonker-strict.
+ * `bonker+NAME=value` starts a tool with that in its environment, to race two settings of one tool.
  * Every run is checked: the right number of tests passed, and the ones that should fail did.
  *
  * Adapted from Flashwright's bench/run.mjs, Apache-2.0. See NOTICE at the root of this repository.
@@ -39,9 +40,12 @@ const definitions = {
   'bonker-strict': { ...bonker, use: { isolation: 'strict' } },
 };
 const chromium = headlessShell();
-const versionOf = async name => JSON.parse(await readFile(name.startsWith('bonker') ? join(checkout, 'package.json') : join(here, 'engines', name.replace('-strict', ''), 'node_modules/@playwright/test/package.json'), 'utf8')).version;
+const versionOf = async name => JSON.parse(await readFile(name.startsWith('bonker') ? join(checkout, 'package.json') : join(here, 'engines', name.split('+')[0].replace('-strict', ''), 'node_modules/@playwright/test/package.json'), 'utf8')).version;
 const versions = {};
 for (const engine of engines) {
+  const [name, ...settings] = engine.split('+');
+  if (settings.length && definitions[name])
+    definitions[engine] = { ...definitions[name], env: { ...definitions[name].env, ...Object.fromEntries(settings.map(setting => setting.split('='))) } };
   const definition = definitions[engine];
   if (!definition)
     throw new Error(`Unknown tool "${engine}". There are: ${Object.keys(definitions).join(', ')}`);
