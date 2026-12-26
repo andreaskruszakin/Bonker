@@ -1,11 +1,12 @@
 // Pictures and outlines compared with a saved copy.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { comparePng, decodePng, encodePng } from '../media/png.ts'
+import { comparePngFiles, encodePng, type Verdict } from '../media/png.ts'
 import { Locator } from '../api/locator.ts'
-import type { Page } from '../api/page.ts'
+import type { Page, ScreenshotOptions } from '../api/page.ts'
 import { sleep } from '../api/util.ts'
 import { diff } from './equal.ts'
+import type { TestInfoImpl } from './info.ts'
 import { state } from './state.ts'
 
 type Result = { pass: boolean; message: () => string }
@@ -17,27 +18,44 @@ function place(args: any[], extension: string) {
   const named = typeof args[0] === 'string' || Array.isArray(args[0])
   const options = (named ? args[1] : args[0]) ?? {}
   const given = named ? args[0] : options.name
-  const count = (info._snapshotCount = (info._snapshotCount ?? 0) + 1)
+  const count = ++info._snapshotCount
   const parts = given === undefined ? [`${clean(info.titlePath.slice(1).join(' '))}-${count}${extension}`] : Array.isArray(given) ? given : [given]
   const last = parts.at(-1)!
   const ext = extname(last) || extension
-  return { options, path: info.snapshotPath(...parts.slice(0, -1), `${basename(last, extname(last))}${ext}`), info }
+  const bare = [...parts.slice(0, -1), basename(last, extname(last))]
+  // The pictures of a failure carry the name the test gave, and a number from the second time on.
+  const label = bare.join('/')
+  const uses = info._snapshotUses
+  const used = uses.get(label) ?? 0
+  uses.set(label, used + 1)
+  return { options, path: info.snapshotPath(...bare.slice(0, -1), `${bare.at(-1)}${ext}`), label: used ? `${label}-${used}` : label, info }
 }
 function store(path: string, data: Buffer) { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, data) }
 
+/** What a failure leaves: the saved picture, the new one, and where they differ. */
+function leave(info: TestInfoImpl, label: string, saved: Buffer, picture: Buffer, { diff }: Verdict) {
+  for (const [kind, data] of [['expected', saved], ['actual', picture], ['diff', diff && encodePng(diff)]] as const) if (data) {
+    const path = info.outputPath(`${label}-${kind}.png`)
+    store(path, data)
+    info.attachments.push({ name: `${label}-${kind}.png`, path, contentType: 'image/png' })
+  }
+}
+
 export async function matchScreenshot(target: Page | Locator, args: any[], isNot: boolean, timeout: number): Promise<Result> {
   if (state.expect.ignoreSnapshots) return { pass: !isNot, message: () => '' }
-  const { options, path, info } = place(args, '.png')
-  const settings: Record<string, any> = { animations: 'disabled', caret: 'hide', scale: 'css', compact: true, ...state.expect.toHaveScreenshot, ...options }
+  const { options, path, label, info } = place(args, '.png')
+  const settings: Record<string, any> = { animations: 'disabled', caret: 'hide', scale: 'css', ...state.expect.toHaveScreenshot, ...options }
   delete settings.path
   if (settings.stylePath) settings.style = [settings.stylePath].flat().map((file: string) => readFileSync(file, 'utf8')).join('\n')
   const end = performance.now() + (timeout || 5000)
-  const shoot = () => (target as Page).screenshot(settings)
+  const saved = existsSync(path) ? readFileSync(path) : undefined
+  // A picture that is only looked at is packed for speed. One that is kept is packed small, as Playwright does it.
+  const keeps = !saved || info._updateSnapshots === 'all'
+  const shoot = (compact = keeps) => (target as Page).screenshot({ ...settings, compact } as ScreenshotOptions)
   // The picture counts once two in a row agree, so a page that is still settling is never judged.
   let before: Buffer | undefined
   let picture = await shoot()
-  const saved = existsSync(path) ? readFileSync(path) : undefined
-  const judge = (data: Buffer) => (saved ? comparePng(decodePng(saved), decodePng(data), settings) : undefined)
+  const judge = (data: Buffer) => (saved ? comparePngFiles(saved, data, settings) : undefined)
   let verdict = judge(picture)
   while (!verdict?.pass) {
     if (before && Buffer.compare(before, picture) === 0) break
@@ -47,23 +65,24 @@ export async function matchScreenshot(target: Page | Locator, args: any[], isNot
     picture = await shoot()
     verdict = judge(picture)
   }
+  if (!keeps && !verdict!.pass && !isNot) {
+    const small = await shoot(true).catch(() => picture)
+    if (comparePngFiles(picture, small, { threshold: 0 }).pass) picture = small
+  }
   if (!saved || (info._updateSnapshots === 'all' || (info._updateSnapshots === 'changed' && !verdict!.pass))) {
     if (info._updateSnapshots === 'none') return { pass: isNot, message: () => `A snapshot doesn't exist at ${path}.` }
     store(path, picture)
     if (!saved && info._updateSnapshots === 'missing') { info._softErrors.push(new Error(`A snapshot doesn't exist at ${path}, writing actual.`)) }
     return { pass: !isNot, message: () => '' }
   }
-  if (!verdict!.pass && !isNot) {
-    const name = basename(path, extname(path))
-    for (const [kind, data] of [['expected', saved], ['actual', picture], ['diff', verdict!.diff && encodePng(verdict!.diff)]] as const) if (data) { const file = info.outputPath(`${name}-${kind}.png`); store(file, data); info.attachments.push({ name: `${name}-${kind}.png`, path: file, contentType: 'image/png' }) }
-  }
+  if (!verdict!.pass && !isNot) leave(info, label, saved, picture, verdict!)
   return { pass: verdict!.pass, message: () => `expect(${target instanceof Locator ? 'locator' : 'page'})${isNot ? '.not' : ''}.toHaveScreenshot(expected) failed\n\n${verdict!.reason}\n\nExpected: ${path}` }
 }
 
 export function matchSnapshot(received: Buffer | string, args: any[], isNot: boolean): Result {
   if (state.expect.ignoreSnapshots) return { pass: !isNot, message: () => '' }
   const image = Buffer.isBuffer(received) && received.toString('latin1', 1, 4) === 'PNG'
-  const { options, path, info } = place(args, image ? '.png' : '.txt')
+  const { options, path, label, info } = place(args, image ? '.png' : '.txt')
   const data = Buffer.from(received as string)
   if (!existsSync(path) || info._updateSnapshots === 'all') {
     if (info._updateSnapshots === 'none') return { pass: isNot, message: () => `A snapshot doesn't exist at ${path}.` }
@@ -73,8 +92,9 @@ export function matchSnapshot(received: Buffer | string, args: any[], isNot: boo
     return { pass: !isNot, message: () => '' }
   }
   const saved = readFileSync(path)
-  const verdict = image ? comparePng(decodePng(saved), decodePng(data), { ...state.expect.toMatchSnapshot, ...options }) : { pass: saved.equals(data), reason: diff(saved.toString(), data.toString()) ?? `Expected: ${saved}\nReceived: ${data}` }
+  const verdict = image ? comparePngFiles(saved, data, { ...state.expect.toMatchSnapshot, ...options }) : { pass: saved.equals(data), reason: diff(saved.toString(), data.toString()) ?? `Expected: ${saved}\nReceived: ${data}` }
   if (!verdict.pass && info._updateSnapshots === 'changed') { store(path, data); return { pass: !isNot, message: () => '' } }
+  if (image && !verdict.pass && !isNot) leave(info, label, saved, data, verdict as Verdict)
   return { pass: verdict.pass, message: () => `expect(value)${isNot ? '.not' : ''}.toMatchSnapshot(expected) failed\n\n${verdict.reason}\n\nExpected: ${path}` }
 }
 

@@ -64,6 +64,7 @@ export class TestInfoImpl {
   readonly startTime = Date.now()
   /** @internal */ readonly _softErrors: Error[] = []
   /** @internal */ _snapshotCount = 0
+  /** @internal */ _snapshotUses = new Map<string, number>()
   /** @internal */ readonly _updateSnapshots: string
   /** @internal */ _slot: Slot
   /** @internal */ readonly _steps: StepRecord[] = []
