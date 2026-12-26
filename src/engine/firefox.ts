@@ -9,6 +9,9 @@ import type {
   PageDriver, PageHost, Paused, Remote, RemoteArg, ResponseTiming, ShotOptions, Size, WorkerDriver,
 } from './driver.ts'
 
+/** Firefox keeps a moved pointer to itself until the next frame, so every click and hover waited for one. */
+const prefs = { 'dom.events.coalesce.mousemove': false }
+
 export class FirefoxBrowser implements BrowserDriver {
   version = ''
   onclose = () => {}
@@ -30,7 +33,7 @@ export class FirefoxBrowser implements BrowserDriver {
   static async open(pipe: Pipe, { proxy, firefoxUserPrefs = {} }: LaunchOptions = {}) {
     const browser = new FirefoxBrowser(pipe)
     const [, info] = await Promise.all([
-      pipe.send('Browser.enable', { attachToDefaultContext: false, userPrefs: Object.entries(firefoxUserPrefs).map(([name, value]) => ({ name, value })) }),
+      pipe.send('Browser.enable', { attachToDefaultContext: false, userPrefs: Object.entries({ ...prefs, ...firefoxUserPrefs }).map(([name, value]) => ({ name, value })) }),
       pipe.send('Browser.getInfo'),
       proxy && pipe.send('Browser.setBrowserProxy', proxyOptions(proxy)),
     ])

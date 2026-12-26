@@ -3,7 +3,7 @@ import { basename, dirname, extname } from 'node:path'
 import type { Certificate, ContextDriver, Cookie, Header, Login, Paused, RequestInfo, ResponseEnd, ResponseInfo, ResponseTiming } from '../engine/driver.ts'
 import { http } from './builtin.ts'
 import { send, type Answer, type Identity, type Proxy, type Sending, type Timing } from './send.ts'
-import { deadline, Emitter, resolveUrl, sleep, TimeoutError, urlMatches, within, type EventOptions, type UrlMatch } from './util.ts'
+import { atMost, deadline, Emitter, resolveUrl, TimeoutError, urlMatches, within, type EventOptions, type UrlMatch } from './util.ts'
 import type { Frame } from './frame.ts'
 import type { Page } from './page.ts'
 
@@ -48,7 +48,7 @@ export class Request {
   /** Headers as they were sent. The browser reports them apart from the request, and a little later.
    * @internal */
   async _wire(side: 'request' | 'response'): Promise<Header[] | undefined> {
-    if (!this.raw[side]) { const response = await this.response(); if (response?._info.raw && !this.raw[side]) await Promise.race([this.complete, sleep(500)]) }
+    if (!this.raw[side]) { const response = await this.response(); if (response?._info.raw && !this.raw[side]) await atMost(this.complete, 500) }
     return this.raw[side]
   }
   postData() { return this._info.postData?.toString('utf8') ?? null }

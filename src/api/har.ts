@@ -7,7 +7,7 @@ import { readZip, writeZip } from '../media/zip.ts'
 import { extensionOf, parseCookie, type Request, type Route } from './network.ts'
 import type { Page } from './page.ts'
 import type { Answer, Sending } from './send.ts'
-import { sleep, urlMatches } from './util.ts'
+import { atMost, urlMatches } from './util.ts'
 
 type Body = { mimeType: string; text?: string; encoding?: string; _file?: string; _sha1?: string }
 type HarHeader = { name: string; value: string }
@@ -146,7 +146,7 @@ export class HarRecorder {
     if (this.saved) return
     this.saved = true
     // An answer that never ends is written without its body.
-    await Promise.race([Promise.all(this.work), sleep(5000)])
+    await atMost(Promise.all(this.work), 5000)
     const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
     const log: Log = { log: { version: '1.2', creator: { name: 'Bonker', version }, browser: this.browser, ...(this.full && { pages: [...this.pages.values()] }), entries: this.entries } }
     const text = Buffer.from(JSON.stringify(log, null, 2))

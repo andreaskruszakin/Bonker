@@ -11,6 +11,8 @@ import { TestTypeImpl, type Suite } from './suite.ts'
 export type Fixtures = ContextOptions & {
   page: Page; context: BrowserContext; browser: Browser; request: APIRequestContext; playwright: typeof playwright; browserName: 'chromium' | 'webkit' | 'firefox'; defaultBrowserType: string; launchOptions: LaunchOptions; connectOptions?: ConnectOptions; headless: boolean; channel?: string
   actionTimeout: number; navigationTimeout: number; testIdAttribute: string; contextOptions: ContextOptions; screenshot: string | object; video: string | object; trace: string | object
+  /** `strict` gives every test a context the browser has just made. `auto` lets Chromium pass one on from an earlier test once it is cleared, which saves the browser from starting over. */
+  isolation: 'auto' | 'strict'
 }
 type Body<F> = (fixtures: F, info: TestInfo) => unknown
 type Details = { tag?: string | string[]; annotation?: { type: string; description?: string } | { type: string; description?: string }[]; lock?: string | string[] }
