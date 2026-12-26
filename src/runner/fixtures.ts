@@ -42,7 +42,7 @@ export function wants(fn: Function): string[] {
   return names
 }
 
-const contextKeys = ['acceptDownloads', 'bypassCSP', 'colorScheme', 'contrast', 'deviceScaleFactor', 'extraHTTPHeaders', 'forcedColors', 'geolocation', 'hasTouch', 'httpCredentials', 'ignoreHTTPSErrors', 'isMobile', 'javaScriptEnabled', 'locale', 'offline', 'permissions', 'proxy', 'reducedMotion', 'screen', 'serviceWorkers', 'storageState', 'timezoneId', 'userAgent', 'viewport', 'clientCertificates', 'recordHar', 'strictSelectors', 'locateOnlyVisible'] as const
+const contextKeys = ['acceptDownloads', 'bypassCSP', 'colorScheme', 'contrast', 'deviceScaleFactor', 'extraHTTPHeaders', 'forcedColors', 'geolocation', 'hasTouch', 'httpCredentials', 'ignoreHTTPSErrors', 'isMobile', 'javaScriptEnabled', 'locale', 'offline', 'permissions', 'proxy', 'reducedMotion', 'screen', 'serviceWorkers', 'storageState', 'timezoneId', 'userAgent', 'viewport', 'clientCertificates', 'recordHar', 'strictSelectors', 'locateOnlyVisible', 'waitForAnimations'] as const
 const contextDefaults: ContextOptions = { acceptDownloads: true, bypassCSP: false, colorScheme: 'light', contrast: 'no-preference', forcedColors: 'none', hasTouch: false, ignoreHTTPSErrors: false, isMobile: false, javaScriptEnabled: true, locale: 'en-US', offline: false, reducedMotion: 'no-preference', serviceWorkers: 'allow', viewport: { width: 1280, height: 720 } }
 export { selectors }
 export const errors = { TimeoutError }
@@ -60,6 +60,9 @@ let renewed: Prepared | undefined
 let turns = true
 /** Tells a worker about how many tests it will run. */
 export function expectTests(share: number) { turns = share >= 12 }
+/** The first time a whole Chrome on Windows empties its cache, it takes up to two seconds. With two contexts that happens
+ *  while a test runs in the other one. */
+const clearsSlowly = () => process.platform === 'win32' && Boolean(ambient.launchOptions?.channel || ambient.launchOptions?.headless === false)
 /** What a page has to be opened with, down to the text of a saved login, which another test may have written since.
  *  Nothing for a page that can't be opened before its test. */
 function keyOf(options: ContextOptions): string | undefined {
@@ -124,7 +127,7 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
       return
     }
     const key = keyOf(_options)
-    const alone = !turns && isolation !== 'strict' && browser.browserType().name() === 'chromium'
+    const alone = !turns && !clearsSlowly() && isolation !== 'strict' && browser.browserType().name() === 'chromium'
     const passed = alone && renewed?.key === key
     if (alone) { drop(spare); spare = renewed; renewed = undefined }
     const ready = await takeSpare(browser, key)

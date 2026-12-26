@@ -12,11 +12,11 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.3.0">
+  <img src="https://img.shields.io/badge/version-0.4.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.0">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18191b?style=flat-square&labelColor=26282d" alt="MIT license"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-18191b?style=flat-square&labelColor=26282d" alt="Apache License 2.0"></a>
 </p>
 
 <p align="center">
@@ -25,6 +25,7 @@
   <a href="#give-it-to-an-agent">For agents</a> |
   <a href="#measure-and-film-motion">Motion</a> |
   <a href="#how-fast-is-it">Benchmarks</a> |
+  <a href="#why-is-it-fast">How it works</a> |
   <a href="#what-it-doesnt-do">Limits</a>
 </p>
 
@@ -35,7 +36,7 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.3.0/bonker-browser-0.3.0.tgz
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.4.0/bonker-browser-0.4.0.tgz
 npx playwright install
 npx bonker doctor
 ```
@@ -139,11 +140,23 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 <!-- bench/report.mjs writes everything between these two lines -->
 
+![The same 24 tests in 10 tools, with 1 and with 4 workers](assets/tools.svg)
+
+Playwright's TodoMVC example, written for each tool the way that tool wants it, in the same Chromium. Bonker takes 2.01 s with one worker, where the next one, Flashwright, needs 3.81 s. It takes 2.98 s with four, where the next one, Flashwright, needs 4.40 s.
+
+![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
+
+These are Playwright test files, and all three tools run them without a change. Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker.
+
+The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, 15 times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
+
+### What an agent does
+
 ![Time for a whole job on both tools](assets/jobs.svg)
 
-Both tools ran in the same browser build and took turns, 10 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
+These ran on our own machine. Both tools had the same browser build and took turns, 10 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **Six commands an agent types: 0.4 s against 3.5 s, 89% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and 0.44 s, where Bonker takes 0.40 s, and prints 211 characters. With a second between commands, the way an agent works, it's 0.26 s for Bonker and 0.43 s for agent-browser. agent-browser has no test runner.
+- **Six commands an agent types: 0.4 s against 3.5 s, 89% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and 0.44 s, where Bonker takes 0.40 s, and prints 211 characters. With a second between commands, the way an agent works, it's 0.26 s for Bonker and 0.43 s for agent-browser. It has no test runner.
 - **As a script, the checkout takes 36% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take 12% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses 46% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 9% more CPU than Playwright's.
@@ -154,6 +167,38 @@ Both tools ran in the same browser build and took turns, 10 rounds each. A job r
 [How it was measured](bench/README.md), with every raw row beside it.
 
 <!-- /bench -->
+
+## Why is it fast?
+
+![Where the time goes in one test, in Playwright, Flashwright and Bonker](assets/where.svg)
+
+An average of 24 TodoMVC tests in the whole Chrome, one after the other. `node bench/suites/where.mjs` [measures it](bench/suites/where.mjs).
+
+- **The page does the waiting.** A click or a check is one message. The page looks on every frame and answers when the element is there, still and uncovered. Asking from outside costs a trip for every look.
+- **It waits for work, never for a length of time.** Bonker keeps a list of what the page has set for itself: timers, requests, frames, messages. An empty list means there is nothing to wait for, and a click takes 1 ms.
+- **A check that can't pass any more fails in about 0.1 s.** Both the page and your test have to be out of things to do. Then more time can't help.
+- **Chromium keeps the site's compiled scripts between tests, and the next page is ready before a test asks for it.** Two contexts take turns, and one is cleared while the other works. What can't be cleared for certain is thrown away.
+- **The browser starts while your test file is still loading.** After a failed test the next worker is already there.
+- **Names are ruled out before they are worked out.** Finding one row by its name among 8,500 elements takes 7 ms.
+- **A picture that is only compared is packed for speed.** One that you keep is packed small.
+
+Most of these had a wrong version first. [Decisions](docs/DECISIONS.md) says what broke and which number settled it.
+
+## Where it differs from Playwright
+
+Your tests can notice these:
+
+| | Playwright | Bonker | To get Playwright's way |
+| --- | --- | --- | --- |
+| Context per test, Chromium | A new one | A cleared one, with a new tab | `use: { isolation: 'strict' }` |
+| A click on something that slides in with a CSS transition | Watches until it stands still | Takes the movement to its end and clicks there | `use: { waitForAnimations: true }` |
+| A check that can't pass | Waits for the whole timeout | Fails when nothing is left to wait for | `--patient` |
+| Order with several workers | As in the files | The longest test goes first | `--workers 1` |
+| A page that a test routes, Chromium | Turns the browser's cache off | Keeps it, and the route still sees every request it matches | Not possible |
+
+The first three don't apply in a window you can see, or in a browser Bonker didn't start.
+
+Anything else is a bug, and [we want to hear about it](https://github.com/andreaskruszakin/Bonker/issues/new/choose).
 
 ## What it doesn't do
 
@@ -169,7 +214,7 @@ Bonker has 799 of Playwright 1.66's 850 methods. [The whole list of what is miss
 
 Only point it at pages you trust. A page can run scripts and reach whatever the machine can reach.
 
-## Architecture
+## How it is built
 
 ```mermaid
 flowchart LR
@@ -200,18 +245,34 @@ flowchart LR
   CR & WK & FF --- IN
 ```
 
-The waiting happens inside the page. A click or an assertion is one message: the page looks on every frame and answers when the element is there, still and uncovered. That is most of the speed. [Decisions](docs/DECISIONS.md) has the rules and why each exists.
+| Folder | What it holds |
+| --- | --- |
+| [`src/engine/`](src/engine) | The pipe to the browser and the three protocols |
+| [`src/page/`](src/page) | The code that runs inside the page: finding, waiting, names, the clock |
+| [`src/api/`](src/api) | `Page`, `Locator`, `expect` and the rest, with Playwright's names |
+| [`src/runner/`](src/runner) | `bonker test`: config, fixtures, workers, reporters |
+| [`src/agent/`](src/agent), [`starter/`](starter) | The shell commands, the browser that stays open between them, MCP |
+| [`src/media/`](src/media), [`src/trace/`](src/trace) | Pictures, films, easing curves, traces |
+| [`bench/`](bench) | Every benchmark on this page, its raw rows and the charts |
+| [`tests/`](tests) | Bonker's own suite. A `*parity.spec.ts` runs on Playwright too |
 
-## Development
+## Build it yourself
+
+Node 22.15 or newer, pnpm, and FFmpeg for the films.
 
 ```sh
 pnpm install
+pnpm exec playwright install chromium webkit firefox
 pnpm build
 pnpm test
 ```
 
-CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, 109 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
+CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, more than 120 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
 
-[Behaviour spec](openspec/specs/bonker/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
+[Contributing](CONTRIBUTING.md) | [Getting help](SUPPORT.md) | [Security](SECURITY.md) | [Code of conduct](CODE_OF_CONDUCT.md) | [Behaviour spec](openspec/specs/bonker/spec.md) | [Changelog](docs/CHANGELOG.md)
+
+## License
+
+[Apache License 2.0](LICENSE), like Playwright. Versions up to 0.3 are under the MIT license. Bonker is not affiliated with Microsoft.
 
 Version 0.1 was a Python driver for WebKit alone. It is still at the tag [`v0.1.0`](https://github.com/andreaskruszakin/Bonker/tree/v0.1.0). Inspired by Daniel White's [Native Kit](https://github.com/danielwh2/native-kit). The API and the browser builds are the work of the [Playwright](https://github.com/microsoft/playwright) team.

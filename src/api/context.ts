@@ -6,7 +6,7 @@ import type { ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, Coo
 import type { LaunchOptions } from '../engine/launch.ts'
 import { going } from '../engine/alone.ts'
 import { scratch } from '../engine/scratch.ts'
-import { Emitter, deadline, resolveUrl, within, type EventOptions, type UrlMatch } from './util.ts'
+import { Emitter, TimeoutError, deadline, resolveUrl, within, type EventOptions, type UrlMatch } from './util.ts'
 import { APIRequestContext, logins, routeEntry, stopRoutes, type RouteEntry, type RouteHandler, type StopBehavior } from './network.ts'
 import { CDPSession } from './cdp.ts'
 import { HarPlayer, HarRecorder, type RecordHar, type RouteFromHar } from './har.ts'
@@ -29,6 +29,8 @@ export type ContextOptions = {
   geolocation?: { latitude: number; longitude: number; accuracy?: number }; hasTouch?: boolean; httpCredentials?: Login | Login[]; ignoreHTTPSErrors?: boolean; isMobile?: boolean; javaScriptEnabled?: boolean; locale?: string
   offline?: boolean; permissions?: string[]; proxy?: LaunchOptions['proxy']; recordVideo?: { dir: string; size?: Size }; reducedMotion?: Emulation['reducedMotion']; screen?: Size; serviceWorkers?: 'allow' | 'block'; storageState?: string | StorageState
   strictSelectors?: boolean; locateOnlyVisible?: boolean; timezoneId?: string; userAgent?: string; viewport?: Size | null; recordHar?: RecordHar; defaultBrowserType?: string
+  /** Watch an element that slides in until it stands still, as Playwright does. Otherwise a click takes a transition to its end and presses there. */
+  waitForAnimations?: boolean
 }
 
 export class Download {
@@ -170,7 +172,7 @@ export class BrowserContext implements ContextHost {
   async _renew(): Promise<{ context: BrowserContext; page: Page } | undefined> {
     this._left = true
     const old = this._pages()
-    const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== (this.used ? 1 : 0) || old[0]?.isClosed() || old[0]?._dialogs ? 'tabs' : undefined)
+    const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._browser._slowToPass || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== (this.used ? 1 : 0) || old[0]?.isClosed() || old[0]?._dialogs ? 'tabs' : undefined)
     if (why) { await this.close(); return }
     let next: BrowserContext | undefined
     const work = async () => {
@@ -190,7 +192,9 @@ export class BrowserContext implements ContextHost {
       const ready = await within(work(), deadline(2000, 2000), () => 'The context took too long')
       await this.end(async () => {})
       return ready
-    } catch {
+    } catch (error) {
+      // A browser that is too slow at this once would cost every test after this one the same two seconds.
+      if (error instanceof TimeoutError) this._browser._slowToPass = true
       await Promise.all([this.close(), next?.close()])
     }
   }

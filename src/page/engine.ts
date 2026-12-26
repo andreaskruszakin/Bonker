@@ -39,17 +39,21 @@ const moving = (animation: Animation) => {
   return !(effect instanceof KeyframeEffect) || effect.getKeyframes().some((frame) => Object.keys(frame).some((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name) && !paint.test(name)))
 }
 const running = ({ playState }: Animation) => playState === 'running'
+/** Whether a movement ends where the element then stays. One with more than a beginning and an end may rest on the
+ *  way: a message that slides in, waits and slides out again can be a single animation. */
+const ends = ({ effect, timeline, playbackRate }: Animation) => timeline === document.timeline && playbackRate > 0 && (effect as KeyframeEffect).getKeyframes().length === 2 && effect!.getTiming().iterations === 1
+const frames = 'iframe,frame,object,embed'
 /** How many dialogs were open at the last look. Chromium tells the page of a closed one in the next frame. */
 let dialogs = 0
 /** Whether the page is known to have nothing left to do in the next `ms` milliseconds, so that a wait for it
  *  can be skipped. Not in a frame inside a page, which can be moved from outside, nor under a clock of ours,
  *  which holds the page's timers. */
-function quiet(ms: number, matters = moving) {
+function quiet(ms: number, matters = moving, scrolling = false) {
   const before = dialogs
   dialogs = document.querySelectorAll('dialog[open]').length
   if (dialogs < before) return false
   if (!work || (window as any).__bonkerClock || window !== window.parent || document.readyState !== 'complete') return false
-  return !document.getAnimations().some(matters) && work.over(ms)
+  return !document.getAnimations().some(matters) && work.over(ms, scrolling)
 }
 /** The same, with what the page hears of only in a frame, such as a size that changed. */
 const done = (ms: number, matters = moving) => (!work?.watching && quiet(ms, matters))
@@ -345,6 +349,8 @@ const revealed = () => new Promise<void>((resolve) => { real().setTimeout(resolv
 
 export type TargetOptions = {
   strict: boolean; timeout: Limit; force?: boolean; position?: { x: number; y: number }; visible?: boolean; stable?: boolean; enabled?: boolean; editable?: boolean; point?: boolean; hitTest?: boolean; guard?: 'mouse' | 'tap' | 'hover'; scroll?: 'auto' | 'none'
+  /** Take a transition that is carrying the element to its end, instead of watching it get there. */
+  arrive?: boolean
 }
 
 const guards: Record<string, string[]> = {
@@ -472,7 +478,7 @@ class Engine extends Values {
    * Gets an element ready to be acted on: there, visible, enabled, still, scrolled into view and
    * not covered. Returns the point to press, and leaves a guard that proves the press landed.
    */
-  async target(steps: Step[], handles: Element[], options: TargetOptions): Promise<{ done: { x: number; y: number; text: string } } | Failure> {
+  async target(steps: Step[], handles: Element[], options: TargetOptions): Promise<{ done: { x: number; y: number; text: string; own?: boolean } } | Failure> {
     this.guard?.end()
     const clock = real()
     const end = most(options.timeout) > 0 ? clock.now() + most(options.timeout) : Infinity
@@ -494,7 +500,7 @@ class Engine extends Values {
         })
         if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting()) && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
+        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting()) && !(await still(element, end, options.arrive ? () => this.arrive(element) : undefined))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         if (options.scroll !== 'none') bring(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
@@ -516,7 +522,8 @@ class Engine extends Values {
           }
           if (options.guard) this.protect(element, options.guard)
         }
-        return { done: { ...point, text: describe(element) } }
+        // A press on a box around a frame can go into the frame, so what counts is what lies under the point.
+        return { done: { ...point, text: describe(element), own: options.hitTest !== false && !options.force && !deepest(point.x, point.y)?.matches(frames) } }
       }
     } catch (error) {
       if (error instanceof Strict) return { failed: 'strict', log: error.message }
@@ -545,6 +552,29 @@ class Engine extends Values {
   private async resting() {
     for (let round = 0; round < 4 && !quiet(20); round++) { if (!work || document.getAnimations().some(moving)) return false; await this.turns(20) }
     return quiet(20)
+  }
+  /** Takes an element that is on its way in to where it is going. The page hears that the movement is over, as it
+   *  would a moment later. Left alone is whatever may go with more than the movement: a page that has set a timer
+   *  or a request which comes before its end, one that draws frames by itself, and a movement that could stop on the way.
+   *  A scroll doesn't count, because what slides in changes how far the box around it can scroll. */
+  private async arrive(element: Element) {
+    const carriers = new Set<Element>()
+    for (let at: Element | null = element; at; at = at.assignedSlot ?? at.parentElement ?? (at.getRootNode() as ShadowRoot).host ?? null) carriers.add(at)
+    let left = 0
+    const under = document.getAnimations().filter((animation) => {
+      const { effect } = animation
+      if (!moving(animation) || !(effect instanceof KeyframeEffect) || effect.pseudoElement || !carriers.has(effect.target!)) return false
+      const { progress, endTime } = effect.getComputedTiming()
+      if (progress === null) return false
+      left = Math.max(left, ends(animation) ? (Number(endTime) - Number(animation.currentTime)) / animation.playbackRate : Infinity)
+      return true
+    })
+    if (!under.length || left > 1000 || !quiet(left + 100, () => false, true)) return false
+    for (const animation of under) animation.finish()
+    // The browser says so in the next frame, and then the page may do something about it.
+    await frame()
+    await this.turns(20)
+    return true
   }
   async turns(count: number, enough?: () => boolean) { await turns(count, enough); return true }
   /** The same for a page that has just arrived. One that has set nothing for later is done as it is, unless a `fresh`
@@ -650,12 +680,14 @@ class Engine extends Values {
   }
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
    *  in a row within 40 ms. No person could press sooner, and a short animation that such a press starts is
-   *  over before anyone has seen a frame of it. */
-  async shown(most: number, early: boolean) {
+   *  over before anyone has seen a frame of it. Null when a press into a frame would still have to wait. */
+  async shown(most: number, early: boolean, own: boolean) {
     const clock = real()
     const painted = () => performance.getEntriesByType('paint').length > 0
-    // Only a press into a frame gets lost before that: none of 1,800 did in a page without one, in any engine.
-    if ((early || painted()) && !document.querySelector('iframe,frame,object,embed') && quiet(0)) return false
+    // Only a press into a frame gets lost before that. None of 1,800 did in a page without one, in any engine, and
+    // none of 1,500 clicks and keys that were meant for the page around a frame. Those are `own`.
+    const framed = document.querySelector(frames)
+    if ((early || painted()) && (own || !framed) && quiet(0)) return framed ? null : false
     const waited = !painted()
     const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
     const end = clock.now() + most
@@ -728,7 +760,7 @@ class Engine extends Values {
         chosen.push(option)
         left.splice(at, 1)
       })
-      if (left.length) return { wait: 'did not find some options' }
+      if (left.length) return { wait: `did not find some options, only ${[...select.options].slice(0, 20).map(({ label }) => JSON.stringify(label)).join(', ') || 'an empty list'}` }
       if (chosen.some(isDisabled)) return { wait: 'option being selected is not enabled' }
       if (select.multiple) for (const option of select.options) option.selected = false
       for (const option of chosen) option.selected = true
@@ -921,15 +953,22 @@ class Engine extends Values {
   /** The same for something that isn't there: nothing is on its way. */
   idle(ms: number) { return this.restingSince(stirred, ms) }
   private restingSince(last: number | undefined, ms: number) {
-    if (last === undefined || real().now() - last < ms) return false
+    // A page that has asked for its next frame may move in it, and a slow machine can take long to draw one.
+    if (last === undefined || real().now() - last < (work?.framed() ? Math.max(ms, 1000) : ms)) return false
     if (changes!.widen()) { changed = stirred = real().now(); return false }
-    return !arriving()
+    return !arriving() && !work?.scrolling()
   }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {
     let before = ''
     let since = 0
     const clock = real()
+    // Time alone doesn't show that the page stands still: a slow machine can go 100 ms without drawing a frame.
+    let frames = 0
+    let from = 0
+    let over = false
+    const count = () => { frames++; if (!over) clock.requestAnimationFrame(count) }
+    clock.requestAnimationFrame(count)
     return this.settle(() => until(timeout, () => {
       const running = document.getAnimations().filter((animation) => animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime as number))
       if (running.length) return { wait: `${running.length} animation(s) still running` }
@@ -938,9 +977,10 @@ class Engine extends Values {
       if (images.length) return { wait: `${images.length} image(s) loading` }
       const now = [...document.querySelectorAll('body *')].slice(0, 4000).map((element) => { const rect = element.getBoundingClientRect(); return `${rect.x | 0},${rect.y | 0},${rect.width | 0},${rect.height | 0}` }).join()
       // A smooth scroll hardly moves in its first frames, so two frames alike don't mean it is over.
-      if (now !== before) { since = before ? clock.now() : changed ?? clock.now(); before = now; return { wait: 'layout is moving' } }
-      return clock.now() - Math.max(since, changed ?? 0) >= 100 ? { done: true } : { wait: 'layout is moving' }
-    }))
+      if (now !== before) { since = before ? clock.now() : changed ?? clock.now(); from = frames; before = now; return { wait: 'layout is moving' } }
+      const still = clock.now() - Math.max(since, changed ?? 0)
+      return still >= 100 && (!work?.framed() || frames - from >= 4 || still >= 1000) ? { done: true } : { wait: 'layout is moving' }
+    })).finally(() => { over = true })
   }
   /** Where the page is scrolled to, in the window or in the one large box that scrolls instead of it. */
   private scroller() {
@@ -1002,19 +1042,22 @@ export function deepActive() {
 }
 /** Still means the same box on two looks, with a frame of the page between them and whatever its timers owed it in 12 ms.
  *  A slow machine draws several frames before it gets to a timer, and a box that a timer moves stands still in all of
- *  them. Timers run in the order they are due, so one of ours is behind the page's. */
-async function still(element: Element, end: number) {
+ *  them. Timers run in the order they are due, so one of ours is behind the page's. `arrive` may take the element to where it is going. */
+async function still(element: Element, end: number, arrive?: () => Promise<boolean>) {
   const look = () => { const { x, y, width, height } = element.getBoundingClientRect(); return `${x},${y},${width},${height}` }
   const clock = real()
   let before = look()
   let moved = -Infinity
   let again = true
   for (;;) {
+    // Asked again on every frame: a page that is busy as the element sets off may have finished before it gets there.
+    if (await arrive?.()) before = look()
     await Promise.all([frame(), new Promise((resolve) => clock.setTimeout(resolve, 12))])
     if (!element.isConnected) return false
     const after = look()
     const now = clock.now()
-    if (after === before) {
+    // A box that scrolls can pause between two steps, and says when it has arrived.
+    if (after === before && !work?.scrolling(element)) {
       // With a timer set for the next moment it may be between two steps. That is worth one more look, and more of
       // them for something that has just moved.
       if (!work?.due(20)) return true

@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test as base, type BrowserContext, type Page } from 'bonker-browser/test'
+import { chromium, expect, test as base, type BrowserContext, type Page } from 'bonker-browser/test'
 
 type Site = { url: string; other: string; asked: { path: string; headers: IncomingHttpHeaders }[]; slow: (() => void)[] }
 const test = base.extend<{}, { site: Site }>({
@@ -156,7 +156,23 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
   expect(context.pages()).toEqual([page])
 })
 
+test('a browser that was too slow to pass a context on is not asked again', async ({ channel }) => {
+  const slow = await chromium.launch({ channel })
+  const [one, two] = [await slow.newContext(), await slow.newContext()]
+  ;(one as any)._driver.passOn = () => new Promise(() => {})
+  expect(await (one as any)._renew()).toBeUndefined()
+  let asked = false
+  ;(two as any)._driver.passOn = async () => { asked = true }
+  expect(await (two as any)._renew()).toBeUndefined()
+  expect(asked).toBe(false)
+  expect([one.isClosed(), two.isClosed()]).toEqual([true, true])
+  await (await (await slow.newContext()).newPage()).setContent('<p>still at work</p>')
+  await slow.close()
+})
+/** The first clearing there takes up to two seconds, and a test that would have to wait longer gets a new context. */
+const slowly = process.platform === 'win32'
 test.describe('six tests in a row', () => {
+  test.skip(({ channel }) => slowly && Boolean(channel), 'a whole Chrome on Windows may take a new context')
   const seen: string[] = []
   for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context }) => {
     seen.push((context as any)._driver.id)
@@ -181,5 +197,5 @@ if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
     const two = names.slice(at, at + 2)
     test(`one context for a test that ${two.join(', and one that ')}`, () => again(two.map((name) => `after a test that ${name}`)))
   }
-  for (const project of ['chromium', 'whole-chrome']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
+  for (const project of slowly ? ['chromium'] : ['chromium', 'whole-chrome']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
 })

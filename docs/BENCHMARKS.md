@@ -1,0 +1,100 @@
+# Benchmarks
+
+<!-- Written by bench/report.mjs from bench/suites/matrix.json and frameworks.json. Change it there. -->
+
+Every number is the time of a complete test command, from the moment it is typed until it has exited, because that is what you
+wait for. Each tool ran each suite 15 times, the tools took turns, and the tables give the median. A run counts only
+when the right tests passed and, in the suites that fail on purpose, the right ones failed.
+
+Measured on 2026-12-26, GitHub's own machines (ubuntu-24.04, 4 cores, 16 GB), Google Chrome for Testing 161.0.8219.4, Node 24.22.3.
+
+## The same 24 tests in 10 tools
+
+![The same 24 tests in 10 tools](../assets/tools.svg)
+
+Playwright's TodoMVC example, ported from one description of its 24 tests, with the same actions, checks and CSS selectors.
+Every tool drives the same Chromium, with the waits it recommends and the isolation it has by default.
+
+| Tool | Version | Seven files, 1 worker | Seven files, 4 workers | A file per test, 1 worker | A file per test, 4 workers |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Bonker | 0.4.0 | **2.01 s** | **2.98 s** | **2.93 s** | **3.61 s** |
+| Flashwright | 1.64.1-flashwright.19 | 3.81 s | 4.40 s | 5.27 s | 5.20 s |
+| Bun test + Bun.WebView | 1.5.0 | 6.02 s | 5.89 s | 7.73 s | 10.39 s |
+| Playwright | 1.66.1 | 7.08 s | 7.06 s | 9.76 s | 8.22 s |
+| Selenium + Mocha | 4.55.0 | 7.83 s | 6.56 s | 18.37 s | 12.95 s |
+| Puppeteer + Jest | 26.3.0 | 7.93 s | 6.78 s | 9.75 s | 7.71 s |
+| Nightwatch | 3.16.0 | 8.97 s | 7.73 s | 20.77 s | 14.89 s |
+| WebdriverIO | 10.2.0 | 14.59 s | 10.91 s | 44.24 s | 26.08 s |
+| Cypress | 16.7.0 | 16.45 s | 18.42 s | 44.60 s | 44.70 s |
+| TestCafe | 3.7.9 | 24.49 s | 12.14 s | 26.48 s | 13.61 s |
+
+- "Seven files" keeps the tests of a feature together, as most people do. "A file per test" is how Playwright's example is laid out. Tools that
+  open a browser for each file lose there.
+- Cypress runs one file at a time without Cypress Cloud, so four workers don't help it.
+- `Bun.WebView` has no checks of its own. Its port waits with a helper of 40 lines.
+
+## The same test files in three tools
+
+![The same test files in Playwright, Flashwright and Bonker](../assets/suites.svg)
+
+Playwright 1.66.1, Flashwright 1.64.1-flashwright.19 and Bonker 0.4.0, all in Chromium's headless shell. The files are the same, down to the import.
+
+| What the tests do | Tests | Workers | Playwright | Flashwright | Bonker | Bonker against Playwright |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TodoMVC, Playwright's example suite | 24 | 1 | 4.64 s | 1.74 s | **1.46 s** | 3.18× |
+| TodoMVC, Playwright's example suite | 24 | 4 | 3.38 s | 1.90 s | **1.43 s** | 2.36× |
+| SVGOMG, Playwright's example suite | 6 | 1 | 2.25 s | **0.97 s** | 1.17 s | 1.93× |
+| SVGOMG, Playwright's example suite | 6 | 4 | 2.00 s | 1.31 s | **1.03 s** | 1.93× |
+| A shop with a login and a slow API | 18 | 1 | 7.12 s | **3.69 s** | 3.79 s | 1.88× |
+| A shop with a login and a slow API | 18 | 4 | 3.87 s | 2.47 s | **1.96 s** | 1.97× |
+| An admin page with 8,500 elements | 19 | 1 | 7.72 s | 4.72 s | **3.64 s** | 2.12× |
+| An admin page with 8,500 elements | 19 | 4 | 5.52 s | 3.50 s | **2.75 s** | 2.01× |
+| Tests that do nothing | 15 | 1 | 2.35 s | 1.01 s | **0.94 s** | 2.51× |
+| A click and a check | 15 | 1 | 3.01 s | 1.16 s | **1.03 s** | 2.91× |
+| A check on something that comes late | 15 | 1 | 2.63 s | 1.20 s | **1.03 s** | 2.55× |
+| Opening pages | 15 | 1 | 2.81 s | 1.30 s | **1.16 s** | 2.42× |
+| Fixtures only | 15 | 1 | 2.56 s | 1.09 s | **0.95 s** | 2.68× |
+| A form sent to a server | 15 | 1 | 3.52 s | 1.53 s | **1.33 s** | 2.65× |
+| Checks that fail on purpose | 15 | 1 | 5.71 s | 2.13 s | **1.73 s** | 3.30× |
+| Every third test fails | 15 | 1 | 6.74 s | 2.63 s | **2.18 s** | 3.09× |
+| Comparing a screenshot | 15 | 1 | 2.60 s | 1.40 s | **1.33 s** | 1.96× |
+| Taking a screenshot | 15 | 1 | 2.65 s | **1.10 s** | 1.13 s | 2.34× |
+| One test alone, a click and a check | 1 | 1 | 1.35 s | 0.53 s | **0.48 s** | 2.80× |
+| One test alone, from TodoMVC | 1 | 1 | 1.52 s | 0.66 s | **0.63 s** | 2.40× |
+
+Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker. These are geometric means, so a long suite counts as much as a short one.
+The small suites hold a single file, and a file runs in one worker, so they aren't run with four.
+
+## Where the difference comes from
+
+- Bonker passes a cleared context on to the next test in Chromium, and so does Flashwright. Playwright makes a new one. That is a real difference
+  in what happens, and `isolation: 'strict'` turns it off. [What gets cleared, and when Bonker doesn't dare](DECISIONS.md#chromium-passes-a-cleared-context-on-26-december-2026).
+- Bonker asks the page whether it has anything left to do, and waits only then. A click on a page at rest takes about a millisecond.
+- A test that fails doesn't sit out its timeout when nothing is left that could still make it pass.
+- The rest of the time belongs to the browser and the app. No tool can take that away.
+
+## What these numbers don't say
+
+- It is one browser on one kind of machine. In WebKit and Firefox every test gets a new context in Bonker too, so the lead over Playwright is
+  smaller there. Flashwright only speeds up Chromium.
+- Small suites on a quiet app show the tool. In a suite that waits for a slow server all day, the server decides.
+- Flashwright can keep a browser open between two runs, and then a single test starts in about 0.1 s. It is off here, as in its own
+  benchmark and in CI. Bonker has nothing like it for tests yet.
+- We wrote one of the tools. The ports, the scripts and the raw rows are in this repository so you can check.
+
+## Run it yourself
+
+```sh
+pnpm install && node scripts/build.mjs --fast     # Bonker, from this checkout
+sh bench/suites/setup.sh                          # the other nine tools, about 2 GB
+node bench/suites/matrix.mjs 15
+sh bench/suites/frameworks/run-all.sh 15
+node bench/suites/tables.mjs
+```
+
+Or without your own machine: fork the repository, open Actions, pick Benchmarks and press "Run workflow". The tables appear on the page of the run.
+[bench/suites](../bench/suites/README.md) says what each suite and each port does, and [bench](../bench/README.md) how the numbers about
+agents, broken tests and motion were made.
+
+A port that its users would write differently, or a setting that makes a tool faster? Please [open an
+issue](https://github.com/andreaskruszakin/Bonker/issues/new/choose).

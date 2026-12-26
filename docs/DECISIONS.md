@@ -39,10 +39,12 @@ Waiting less than Playwright broke real tests, so these rules hold:
   this wrong. One judged by the clock, and a busy machine always waited the full second. The other
   waited for two painted frames, which cost WebKit 100 ms on every page. A page that adds one piece per
   painted frame can still be read too early when its frames are more than 20 ms apart.
-- The first press on a new page with a frame in it waits until the page has been painted and two frames in a row
-  came less than 40 ms apart, at most a second. Until then a browser can drop a click that lands in an iframe: we lost
-  10 to 25% of them without this rule and none of 720 with it. A page without a frame lost none of 1,800 in any
-  engine, so there the press goes out at once. A browser with a window, or one somebody else started, always waits.
+- The first press into a frame waits until the page and the frame have been painted and two frames in a row
+  came less than 40 ms apart, at most a second. A frame from another site runs in a process of its own, and until then
+  Chromium can drop a click that lands in it: without this rule we lost 34 to 69 of every 100, and with it none of 1,800.
+  What goes to the page around the frame doesn't wait. None of 1,500 clicks and keys got lost there. A press by
+  coordinates always waits, because nobody has looked where it lands, and so does a browser with a window or one
+  somebody else started.
 - After a click or a key, the next read happens inside the page's next frame, once the page's own frame
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
   Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
@@ -154,6 +156,11 @@ The second one starts cold too, and that has to be earned back at 5 to 11 ms per
 suites, and it pays from about 12 tests per worker. The runner knows how many each worker will get, so a worker with fewer keeps
 one context and clears it between two tests (`expectTests` in `src/runner/fixtures.ts`).
 
+A whole Chrome on Windows is the exception. We timed 2,304 hand-overs on GitHub's machines there, with four browsers at work on each. The 576 that
+were the first in their browser took 591 ms in the middle and 2,170 at worst, nearly all of it in `Network.clearBrowserCache`. A usual one took 167 ms.
+So two contexts always take turns there, and the slow one happens while a test runs (`clearsSlowly`). A browser that needs more than two seconds is
+not asked again (`Browser._slowToPass`).
+
 The page of the next test is opened before that test starts. It stays out of `context.pages()` until the test asks for a
 page, and only then the `page` event goes out. `tests/api/context.parity.spec.ts` holds that against Playwright.
 
@@ -166,6 +173,29 @@ and looks for them in the four tests behind each.
 
 `isolation: 'strict'` in the config's `use` gives every test a new context, as Playwright does. WebKit and Firefox always
 work that way. Flashwright did this first, and we took the name of its option so that a config fits both.
+
+## A click takes a transition to its end, 26 December 2026
+
+A menu that slides in for 300 ms costs every test that clicks in it 300 ms, and a suite has hundreds of those. Playwright's
+advice is to turn animations off in the app. That needs a change to the app, and it hides a transition that ends in the wrong place.
+
+So a click on something that is on its way in finishes the movement with the browser's own `Animation.finish()`, lets the page answer
+`transitionend`, and presses where the element now is (`arrive` in `src/page/engine.ts`). Only what carries the element
+is finished. The rest of the page keeps moving.
+
+It has to be sure that the end of the movement is the end of the matter, so it watches like Playwright does when:
+
+- the movement has a stop on the way, repeats, or follows the scroll position. A message that slides in, waits and slides out again
+  can be one animation, and at its end the button is gone.
+- it has more than a second to go.
+- the page has a timer, a request or a frame of its own that is due before it ends. Such a page may be
+  counting on the time the movement takes. A scroll doesn't count here. A panel that slides in changes how far the box
+  around it can scroll, and Chromium reports that as a scroll in every frame, so SVGOMG's settings cost 330 ms a click.
+- somebody is watching: a window, a video, a browser Bonker didn't start.
+
+`waitForAnimations: true` in the config's `use` turns it off, and so does `--patient`. The switch has the name Flashwright gave
+it, so a config fits both. Flashwright clicks where the element is at that moment, and its README warns about apps that
+ignore input while they move. Here the movement is over by then. `tests/api/arrive.spec.ts` holds each of these cases.
 
 ## The whole Chrome is tested too, 26 December 2026
 

@@ -11,6 +11,8 @@ const movers = {
   'timers as long as a frame': `let left = 40; const step = () => { move(); if (--left) setTimeout(step, 17) }; setTimeout(step, 17)`,
   'a transition': `button.style.transition = 'margin-left 400ms linear'; getComputedStyle(button).marginLeft; button.style.marginLeft = '400px'`,
   'a script animation': `button.animate([{ transform: 'none' }, { transform: 'translateX(400px)' }], { duration: 400, fill: 'forwards' })`,
+  'a smooth scroll': `const box = document.createElement('div'); box.style.cssText = 'position: absolute; inset: 0; overflow: auto'; box.innerHTML = '<div style="width: 9000px"></div>'
+    document.body.append(box); box.prepend(button); button.style.marginLeft = '400px'; box.scrollLeft = 390; box.scrollTo({ left: 0, behavior: 'smooth' })`,
 }
 for (const [how, script] of Object.entries(movers)) {
   test(`a click waits for a button that moves by ${how}`, async ({ page }) => {

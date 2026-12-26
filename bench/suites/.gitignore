@@ -1,0 +1,13 @@
+# What setup.sh installs, and what generate.mjs writes from the adapters.
+node_modules/
+.browsers/
+frameworks/*/tests/
+frameworks/*/*.config.*
+frameworks/*/*.conf.js
+frameworks/*/.mocharc.cjs
+frameworks/*/.testcaferc.json
+frameworks/*/logs/
+frameworks/*/tests_output/
+frameworks/*/screenshots/
+frameworks/*/test-results/
+*.log

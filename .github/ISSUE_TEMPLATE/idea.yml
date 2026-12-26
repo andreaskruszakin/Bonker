@@ -1,0 +1,11 @@
+name: Something is missing
+description: A Playwright feature you use, or something an agent needs.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What do you want to do, and what do you do today instead?
+      description: If it is on the list of what is missing (docs/PLAYWRIGHT.md), say which line.
+    validations:
+      required: true

@@ -1,6 +1,8 @@
 // Turns the measurements into the charts the README shows and the numbers the film uses.
 //   node bench/report.mjs
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { suitesChart, toolsChart } from './suites/charts.mjs'
+import { faster, frameworksTable, matrixTable, scenarioNames } from './suites/tables.mjs'
 
 const here = (name) => new URL(name, import.meta.url)
 const rows = (name) => readFileSync(here(name), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
@@ -50,6 +52,29 @@ function chart(title, groups, unit, wide = 330) {
 const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`
 const save = (name, svg) => writeFileSync(here(`../assets/${name}.svg`), svg)
 
+/** One bar per tool, cut into the kinds of steps a test is made of. `suites/where.mjs` measures them. */
+const where = JSON.parse(readFileSync(here('suites/where.json'), 'utf8'))
+function whereChart(title) {
+  const kinds = { page: 'Fresh page', open: 'Open the app', act: 'Click and type', check: 'Check the result' }
+  const total = (tool) => Object.values(where.ms[tool]).reduce((sum, ms) => sum + ms, 0)
+  const scale = 640 / total('playwright')
+  let at = 110
+  const key = Object.entries(kinds).map(([kind, name]) => { const x = at; at += name.length * 7.4 + 48; return `<rect x="${x}" y="44" width="12" height="12" rx="3" class="${kind}"/><text x="${x + 19}" y="55">${name}</text>` }).join('')
+  const rows = Object.entries({ playwright: 'Playwright', flashwright: 'Flashwright', bonker: 'Bonker' }).map(([tool, name], row) => {
+    const y = 76 + row * 42
+    let x = 110
+    const parts = Object.keys(kinds).map((kind) => {
+      const long = where.ms[tool][kind] * scale
+      const part = `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1, long - 2).toFixed(1)}" height="30" rx="3" class="${kind}"/>${long > 34 ? `<text x="${(x + long / 2 - 1).toFixed(1)}" y="${y + 20}" text-anchor="middle" class="in-${kind}">${Math.round(where.ms[tool][kind])}</text>` : ''}`
+      x += long
+      return part
+    }).join('')
+    return `<text x="0" y="${y + 20}" class="${tool === 'bonker' ? 'us' : 'name'}">${name}</text>${parts}<text x="${(x + 8).toFixed(1)}" y="${y + 20}" class="sum">${Math.round(total(tool))} ms</text>`
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 200" width="860" height="200" role="img" aria-label="${title}"><style>text{font:400 14px -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;font-variant-numeric:tabular-nums;fill:#5f6166}.title{font-size:17px;font-weight:600;fill:#18191b}.name{fill:#18191b}.sum{font-weight:600;fill:#18191b}.us{font-weight:600;fill:#1f5eff}.page{fill:#1f5eff}.open{fill:#6f727a}.act{fill:#b4b7bd}.check{fill:#dcdee2}.in-page,.in-open{fill:#fff}.in-act,.in-check{fill:#18191b}@media (prefers-color-scheme:dark){text{fill:#a8a9ad}.title,.name,.sum{fill:#f2f2f2}.us{fill:#7ea2ff}.act{fill:#9a9da3}.check{fill:#4a4b4f}.in-page,.in-open{fill:#fff}.in-act{fill:#18191b}.in-check{fill:#f2f2f2}}</style><text x="0" y="22" class="title">${title}</text>${key}${rows}</svg>\n`
+}
+save('where', whereChart('Where the time goes in one test'))
+
 const flows = { checkout: 'Checkout test', counter: 'Ten clicks and pictures' }
 save('jobs', chart('Time for a whole job, from start to exit', [{ name: 'Six shell commands, one by one', bars: [{ label: 'Bonker', value: steps.bonker.ms, ours: true }, { label: 'Playwright', value: steps.playwright.ms }] }, ...Object.keys(flows).flatMap((flow) => Object.keys(engines).map((engine) => {
   const { bonker, playwright } = job(flow, engine)
@@ -81,10 +106,44 @@ const suiteLines = suites.map(({ name, tests, note, bonker, playwright }) => {
   const [ours, theirs] = [median(bonker), median(playwright)]
   return `- **${name}, ${tests} tests: ${say(ours)} against ${say(theirs)}, ${less(ours, theirs)}% less.** ${note}`
 })
+/** Whole suites against every other tool: a chart and a sentence for the README, all the rows for docs/BENCHMARKS.md. */
+const matrix = JSON.parse(readFileSync(here('suites/matrix.json'), 'utf8'))
+const races = JSON.parse(readFileSync(here('suites/frameworks.json'), 'utf8'))
+const listed = (names) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+const ranked = (layout, workers) => Object.entries(races.find((race) => race.layout === layout && race.workers === workers).tools).filter(([, { ms }]) => ms !== null).sort(([, a], [, b]) => a.ms - b.ms)
+/** Where Bonker comes in, and how far the best of the others is. */
+const place = (layout, workers) => {
+  const all = ranked(layout, workers)
+  const [, ours] = all.find(([tool]) => tool === 'bonker')
+  const [, next] = all.find(([tool]) => tool !== 'bonker')
+  return { rank: all.findIndex(([tool]) => tool === 'bonker') + 1, ours, next, of: all.length }
+}
+const toolCount = Object.keys(races[0].tools).length
+const inWords = { 1: 'one worker', 4: 'four' }
+const places = [1, 4].map((workers) => { const { rank, ours, next } = place('grouped', workers); return `${seconds(ours.ms)} with ${inWords[workers]}, ${rank === 1 ? `where the next one, ${next.label}, needs ${seconds(next.ms)}` : `behind ${next.label} with ${seconds(next.ms)}`}` })
+const lost = matrix.rows.filter(({ ms }) => ms.bonker > Math.min(...Object.values(ms)))
+const times = (tool) => `${faster(matrix.rows, 'playwright', tool).toFixed(1)}×`
+const suitesSay = `Over all ${matrix.rows.length} rows Bonker is ${times('bonker')} as fast as Playwright, and Flashwright ${times('flashwright')}. Bonker is first in ${lost.length ? `${matrix.rows.length - lost.length} of them. Flashwright wins ${listed([...new Set(lost.map(({ scenario, workers }) => `"${scenarioNames[scenario]}" with ${workers} ${workers === 1 ? 'worker' : 'workers'}`))])}` : 'every one'}.`
+save('tools', toolsChart(races, `The same 24 tests in ${toolCount} tools`))
+save('suites', suitesChart(matrix, 'The same test files in three tools'))
+const measuredOn = `${matrix.date.slice(0, 10)}, GitHub's own machines (ubuntu-24.04, 4 cores, 16 GB), ${matrix.chromium}, Node ${matrix.node.slice(1)}`
+
 const section = `
+![The same 24 tests in ${toolCount} tools, with 1 and with 4 workers](assets/tools.svg)
+
+Playwright's TodoMVC example, written for each tool the way that tool wants it, in the same Chromium. Bonker takes ${places.join('. It takes ')}.
+
+![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
+
+These are Playwright test files, and all three tools run them without a change. ${suitesSay}
+
+The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, ${matrix.rounds} times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
+
+### What an agent does
+
 ![Time for a whole job on both tools](assets/jobs.svg)
 
-Both tools ran in the same browser build and took turns, ${checkout.chromium.of} rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
+These ran on our own machine. Both tools had the same browser build and took turns, ${checkout.chromium.of} rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
 - **Six commands an agent types: ${say(steps.bonker.ms / 1000)} against ${say(steps.playwright.ms / 1000)}, ${summary.steps.less}% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to \`playwright cli\`. The agent has ${steps.bonker.read} characters to read, where Playwright gives it ${steps.playwright.read.toLocaleString('en')}.${steps['agent-browser'] ? ` Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and ${say(steps['agent-browser'].ms / 1000, 2)}, where Bonker takes ${say(steps.bonker.ms / 1000, 2)}, and prints ${steps['agent-browser'].read} characters. With a second between commands, the way an agent works, it's ${say(thinking.bonker.ms / 1000, 2)} for Bonker and ${say(thinking['agent-browser'].ms / 1000, 2)} for agent-browser. It has no test runner.` : ''}
 - **As a script, the checkout takes ${change(checkout.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(checkout.webkit.less.ms, 'more', 'less')} in WebKit.** Fill, click, check, one picture.
@@ -98,3 +157,74 @@ ${suiteLines.join('\n')}
 const readme = here('../README.md')
 const text = readFileSync(readme, 'utf8')
 writeFileSync(readme, text.replace(/(<!-- bench\/report\.mjs[^\n]*-->)[\s\S]*(<!-- \/bench -->)/, (_, open, close) => `${open}\n${section}\n${close}`))
+
+const full = `# Benchmarks
+
+<!-- Written by bench/report.mjs from bench/suites/matrix.json and frameworks.json. Change it there. -->
+
+Every number is the time of a complete test command, from the moment it is typed until it has exited, because that is what you
+wait for. Each tool ran each suite ${matrix.rounds} times, the tools took turns, and the tables give the median. A run counts only
+when the right tests passed and, in the suites that fail on purpose, the right ones failed.
+
+Measured on ${measuredOn}.
+
+## The same 24 tests in ${toolCount} tools
+
+![The same 24 tests in ${toolCount} tools](../assets/tools.svg)
+
+Playwright's TodoMVC example, ported from one description of its 24 tests, with the same actions, checks and CSS selectors.
+Every tool drives the same Chromium, with the waits it recommends and the isolation it has by default.
+
+${frameworksTable(races)}
+
+- "Seven files" keeps the tests of a feature together, as most people do. "A file per test" is how Playwright's example is laid out. Tools that
+  open a browser for each file lose there.
+- Cypress runs one file at a time without Cypress Cloud, so four workers don't help it.
+- \`Bun.WebView\` has no checks of its own. Its port waits with a helper of 40 lines.
+
+## The same test files in three tools
+
+![The same test files in Playwright, Flashwright and Bonker](../assets/suites.svg)
+
+Playwright ${matrix.versions.playwright}, Flashwright ${matrix.versions.flashwright} and Bonker ${matrix.versions.bonker}, all in Chromium's headless shell. The files are the same, down to the import.
+
+${matrixTable(matrix)}
+
+${suitesSay} These are geometric means, so a long suite counts as much as a short one.
+The small suites hold a single file, and a file runs in one worker, so they aren't run with four.
+
+## Where the difference comes from
+
+- Bonker passes a cleared context on to the next test in Chromium, and so does Flashwright. Playwright makes a new one. That is a real difference
+  in what happens, and \`isolation: 'strict'\` turns it off. [What gets cleared, and when Bonker doesn't dare](DECISIONS.md#chromium-passes-a-cleared-context-on-26-december-2026).
+- Bonker asks the page whether it has anything left to do, and waits only then. A click on a page at rest takes about a millisecond.
+- A test that fails doesn't sit out its timeout when nothing is left that could still make it pass.
+- The rest of the time belongs to the browser and the app. No tool can take that away.
+
+## What these numbers don't say
+
+- It is one browser on one kind of machine. In WebKit and Firefox every test gets a new context in Bonker too, so the lead over Playwright is
+  smaller there. Flashwright only speeds up Chromium.
+- Small suites on a quiet app show the tool. In a suite that waits for a slow server all day, the server decides.
+- Flashwright can keep a browser open between two runs, and then a single test starts in about 0.1 s. It is off here, as in its own
+  benchmark and in CI. Bonker has nothing like it for tests yet.
+- We wrote one of the tools. The ports, the scripts and the raw rows are in this repository so you can check.
+
+## Run it yourself
+
+\`\`\`sh
+pnpm install && node scripts/build.mjs --fast     # Bonker, from this checkout
+sh bench/suites/setup.sh                          # the other nine tools, about 2 GB
+node bench/suites/matrix.mjs ${matrix.rounds}
+sh bench/suites/frameworks/run-all.sh ${matrix.rounds}
+node bench/suites/tables.mjs
+\`\`\`
+
+Or without your own machine: fork the repository, open Actions, pick Benchmarks and press "Run workflow". The tables appear on the page of the run.
+[bench/suites](../bench/suites/README.md) says what each suite and each port does, and [bench](../bench/README.md) how the numbers about
+agents, broken tests and motion were made.
+
+A port that its users would write differently, or a setting that makes a tool faster? Please [open an
+issue](https://github.com/andreaskruszakin/Bonker/issues/new/choose).
+`
+writeFileSync(here('../docs/BENCHMARKS.md'), full)

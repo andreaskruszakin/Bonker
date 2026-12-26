@@ -236,7 +236,8 @@ for (const nth of [1, 2, 3, 4, 5]) test(\`test \${nth}\`, async ({ page }) => { 
       // A worker made ahead opens nothing until a test needs it, and closes what it opened.
       expect([tool, mine.filter((entry) => entry.what === 'opens').length, mine.filter((entry) => entry.what === 'closes').length]).toEqual([tool, 6, 6])
     }
-    for (const pid of new Set(notes.map((entry) => entry.pid))) expect(() => process.kill(pid, 0)).toThrow('ESRCH')
+    // Windows gives the number of an ended process to the next one. There, CI looks for leftovers after the whole suite.
+    if (process.platform !== 'win32') for (const pid of new Set(notes.map((entry) => entry.pid))) expect(() => process.kill(pid, 0)).toThrow('ESRCH')
   }
 })
 test('settings of a page need no other worker, and settings of a browser do', async () => {

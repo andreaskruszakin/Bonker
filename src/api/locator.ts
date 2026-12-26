@@ -382,21 +382,25 @@ export class Locator extends LocatorOwner {
 
   // ---- acting
 
+  /** Whether this is an element of the page itself. A page with a frame in it that has yet to be drawn can lose
+   *  what goes to the frame, and nothing else. */
+  private own() { return !this._frame._parent && !this._path.length && !this._handles.length }
   /** Readies the element, does `act` at its point, and checks the page saw it land there. */
-  private async point(action: string, options: PointOptions, target: Partial<TargetOptions>, act: (x: number, y: number) => Promise<void>) {
+  private async point(action: string, options: PointOptions, target: Partial<TargetOptions>, act: (x: number, y: number, own: boolean) => Promise<void>) {
     const limit = this.limit(options.timeout)
     const page = this.page()
-    await page._beforeAction()
+    await page._beforeAction(true)
     const before = options.modifiers && (await page.keyboard.hold(options.modifiers))
     try {
       for (;;) {
-        const { done, frame } = await this.must<{ x: number; y: number }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, scroll: options.scroll, ...target }], limit)
-        // A frame inside the page is only known now. If it had yet to be drawn, look for the spot again.
-        if (frame._parent && (await frame._shown())) continue
+        const { done, frame } = await this.must<{ x: number; y: number; own: boolean }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, scroll: options.scroll, arrive: page._arrives(), ...target }], limit)
+        // Whether the press goes into a frame is only known now. If that had yet to be drawn, look for the spot again.
+        const own = done.own && !frame._parent
+        if (!own && (await Promise.all([page.mainFrame()._shown(), frame._parent && frame._shown()])).some(Boolean)) continue
         if (options.trial) { await frame._ask('landed', [], () => []).catch(() => {}); return }
         const offset = frame._parent ? await this.offset(frame, done, limit) : { x: 0, y: 0 }
         if (page._slowMo) await sleep(page._slowMo)
-        await act(done.x + offset.x, done.y + offset.y)
+        await act(done.x + offset.x, done.y + offset.y, own)
         if (options.force) break
         const landed = await frame[target.guard === 'hover' ? '_call' : '_send']('function() { return this.landed() }', [], true, deadline(5000, 5000)).then(({ value }) => value, (error) => { if (isGone(error) || frame._detached || error instanceof TimeoutError) return true; throw error })
         if (landed === true) break
@@ -416,8 +420,8 @@ export class Locator extends LocatorOwner {
       await sleep(20)
     }
   }
-  async click(options: PointOptions = {}) { await this.point('click', options, { enabled: true, guard: 'mouse' }, (x, y) => this.page().mouse.click(x, y, options)) }
-  async dblclick(options: PointOptions = {}) { await this.point('dblclick', options, { enabled: true, guard: 'mouse' }, (x, y) => this.page().mouse.click(x, y, { ...options, clickCount: 2 })) }
+  async click(options: PointOptions = {}) { await this.point('click', options, { enabled: true, guard: 'mouse' }, (x, y, own) => this.page().mouse.click(x, y, options, own)) }
+  async dblclick(options: PointOptions = {}) { await this.point('dblclick', options, { enabled: true, guard: 'mouse' }, (x, y, own) => this.page().mouse.click(x, y, { ...options, clickCount: 2 }, own)) }
   async hover(options: PointOptions = {}) { await this.point('hover', options, { guard: 'hover' }, (x, y) => this.page().mouse.move(x, y)) }
   async tap(options: PointOptions = {}) {
     if (!this.page().hasTouch()) throw new Error('locator.tap: The page does not support tap. Use hasTouch context option to enable touch support.')
@@ -425,28 +429,28 @@ export class Locator extends LocatorOwner {
   }
   async fill(value: string, options: ActionOptions = {}) {
     if (typeof value !== 'string') throw new Error('locator.fill: value: expected string, got ' + typeof value)
-    await this.page()._beforeAction()
+    await this.page()._beforeAction(this.own())
     const { done } = await this.must<'type' | 'set'>('locator.fill', 'fill', (left) => [value, { strict: true, timeout: left, force: options.force }], this.limit(options.timeout))
-    if (done === 'type') { if (value) await this.page().keyboard.insertText(value); else await this.page().keyboard.press('Delete') }
+    if (done === 'type') { if (value) await this.page().keyboard.insertText(value); else await this.page().keyboard.press('Delete', {}, this.own()) }
     await this.page().afterInput()
   }
   async clear(options: ActionOptions = {}) { await this.fill('', options) }
   /** The page settles first: one that is still building may replace the element, and the focus is lost with it. */
-  async focus(options: ActionOptions = {}) { await this.page()._beforeAction(); await this.must('locator.focus', 'focus', (left) => [left], this.limit(options.timeout)) }
+  async focus(options: ActionOptions = {}) { await this.page()._beforeAction(this.own()); await this.must('locator.focus', 'focus', (left) => [left], this.limit(options.timeout)) }
   async blur(options: ActionOptions = {}) { await this.must('locator.blur', 'blur', (left) => [left], this.limit(options.timeout)) }
   async press(key: string, options: KeyOptions = {}) {
     const limit = this.limit(options.timeout)
-    await this.page()._beforeAction()
+    await this.page()._beforeAction(this.own())
     await this.must('locator.press', 'focus', (left) => [left], limit)
-    await this.page().keyboard.press(key, options)
+    await this.page().keyboard.press(key, options, this.own())
     if (!options.noWaitAfter) await this.page()._afterAction(limit)
   }
-  async pressSequentially(text: string, options: KeyOptions = {}) { await this.focus(options); await this.page().keyboard.type(text, options) }
+  async pressSequentially(text: string, options: KeyOptions = {}) { await this.focus(options); await this.page().keyboard.type(text, options, this.own()) }
   async type(text: string, options: KeyOptions = {}) { await this.pressSequentially(text, options) }
   async setChecked(checked: boolean, options: PointOptions = {}) {
     const name = checked ? 'check' : 'uncheck'
     if ((await this.isChecked(options)) === checked) return
-    await this.point(name, options, { enabled: true, guard: 'mouse' }, (x, y) => this.page().mouse.click(x, y))
+    await this.point(name, options, { enabled: true, guard: 'mouse' }, (x, y, own) => this.page().mouse.click(x, y, {}, own))
     if (!options.trial && (await this.isChecked(options)) !== checked) throw new Error(`locator.${name}: Clicking the checkbox did not change its state`)
   }
   async check(options: PointOptions = {}) { await this.setChecked(true, options) }
@@ -454,10 +458,10 @@ export class Locator extends LocatorOwner {
   async selectOption(values: OptionValues, options: ActionOptions = {}): Promise<string[]> {
     const given = (values === null ? [] : Array.isArray(values) ? values : [values]) as (string | OptionValue | ElementHandle)[]
     const wanted = await Promise.all(given.map(async (value) => (typeof value === 'string' ? { valueOrLabel: value } : '_objectId' in value ? { index: await value.evaluate((option: HTMLOptionElement) => option.index) } : value)))
-    await this.page()._beforeAction()
+    await this.page()._beforeAction(this.own())
     return (await this.must<string[]>('locator.selectOption', 'selectOption', (left) => [wanted, { strict: true, timeout: left, force: options.force }], this.limit(options.timeout))).done
   }
-  async selectText(options: ActionOptions = {}) { await this.page()._beforeAction(); await this.must('locator.selectText', 'selectTextOf', (left) => [{ strict: true, timeout: left, force: options.force }], this.limit(options.timeout)) }
+  async selectText(options: ActionOptions = {}) { await this.page()._beforeAction(this.own()); await this.must('locator.selectText', 'selectTextOf', (left) => [{ strict: true, timeout: left, force: options.force }], this.limit(options.timeout)) }
   async scrollIntoViewIfNeeded(options: { timeout?: number } = {}) { await this.must('locator.scrollIntoViewIfNeeded', 'scroll', (left) => [left], this.limit(options.timeout)) }
   async dispatchEvent(type: string, init: Record<string, unknown> = {}, options: { timeout?: number } = {}) {
     if (Object.values(init).some((value) => value && typeof value === 'object' && '_objectId' in value)) {
@@ -468,7 +472,7 @@ export class Locator extends LocatorOwner {
     await this.must('locator.dispatchEvent', 'dispatch', (left) => [type, init, left], this.limit(options.timeout))
   }
   async setInputFiles(files: InputFiles, options: ActionOptions = {}) {
-    await this.page()._beforeAction()
+    await this.page()._beforeAction(this.own())
     const handle = await this.elementHandle(options)
     const target = (await handle.evaluateHandle((node: any) => (node.nodeName === 'LABEL' ? node.control : node))) as ElementHandle
     await setFiles(target, files)

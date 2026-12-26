@@ -11,8 +11,10 @@ export type Work = {
   post(port: MessagePort): void
   spare(run: () => void): void
   /** Whether the page has nothing set for the next `ms` milliseconds: no timer, frame or idle work, no
-   *  request on its way, no scroll. */
-  over(ms: number): boolean
+   *  request on its way, no scroll. `scrolled` leaves the scroll out. */
+  over(ms: number, scrolled?: boolean): boolean
+  /** Whether a box is scrolling, or is about to. With an `element`, only one that takes it along counts. */
+  scrolling(element?: Element): boolean
   /** Whether the page has also opened no way for something else to reach it, and waits for no answer of the
    *  browser itself, such as a read from its database. */
   shut(): boolean
@@ -48,8 +50,27 @@ if (!w.__bonkerWork && w.Proxy) {
   let ours = false
   const soon = () => { if (ours) return; frames++; native.requestAnimationFrame(() => { frames-- }) }
   let asked = 0
-  /** When the page last scrolled, or last said or heard something over a socket or from a worker. */
+  /** When the page last said or heard something over a socket or from a worker. */
   let stirred = -Infinity
+  /** The boxes that are scrolling, with when each of them last moved. A slow machine can pause between two steps, so only
+   *  the browser's own word ends a scroll. It gives none for a box that is gone, and it is not waited for forever. */
+  const scrolls = new Map<Node, number>()
+  /** Smooth scrolls that were asked for and have not moved anything yet. Firefox starts one two frames late. */
+  let starting = 0
+  const starts = ([to]: any[]) => {
+    soon()
+    if (ours || to?.behavior !== 'smooth') return
+    starting++
+    let left = 3
+    const wait = () => { if (left--) native.requestAnimationFrame(wait); else starting-- }
+    wait()
+  }
+  const scrolling = (element?: Element) => {
+    for (const [box, at] of scrolls) if (now() - at > 500 || (box instanceof Element && !box.getClientRects().length)) scrolls.delete(box)
+    if (starting || !element || !scrolls.size) return starting + scrolls.size > 0
+    for (let at: Node | null = element; at; at = (at as Element).assignedSlot ?? at.parentNode ?? (at as ShadowRoot).host ?? null) if (scrolls.has(at)) return true
+    return false
+  }
   const stir = () => { stirred = now() }
   let marks = 0
   let posted = false
@@ -86,8 +107,8 @@ if (!w.__bonkerWork && w.Proxy) {
   wrap(w, 'requestAnimationFrame', soon)
   wrap(w, 'requestIdleCallback', () => { idles++; idly(() => { idles-- }) })
   // A scroll moves the page at once, and the page hears of it in the next frame, before its own callbacks.
-  for (const name of ['scroll', 'scrollTo', 'scrollBy']) wrap(w, name, soon)
-  for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(w.Element.prototype, name, soon)
+  for (const name of ['scroll', 'scrollTo', 'scrollBy']) wrap(w, name, starts)
+  for (const name of ['scroll', 'scrollTo', 'scrollBy', 'scrollIntoView', 'scrollIntoViewIfNeeded']) wrap(w.Element.prototype, name, starts)
   for (const name of ['scrollTop', 'scrollLeft']) {
     const own = Object.getOwnPropertyDescriptor(w.Element.prototype, name)
     if (own?.set) { wrap(own, 'set', soon); Object.defineProperty(w.Element.prototype, name, own) }
@@ -97,7 +118,17 @@ if (!w.__bonkerWork && w.Proxy) {
   for (const name of ['WebSocket', 'EventSource', 'Worker', 'SharedWorker']) wrap(w, name, ([url, protocol], made) => { stir(); if (protocol !== 'vite-hmr' && !reloads.test(String(url))) opens(); for (const event of ['open', 'message']) (made.port ?? made).addEventListener?.(event, stir) })
   for (const owner of [w.WebSocket, w.Worker]) for (const name of ['send', 'postMessage']) wrap(owner?.prototype, name, stir)
   // A field scrolls its own text along as it is typed, which moves nothing else.
-  addEventListener('scroll', ({ target }) => { if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) { stir(); marks++ } }, { capture: true, passive: true })
+  const listen = () => { for (const name of ['scroll', 'scrollend']) addEventListener(name, onscroll, { capture: true, passive: true }) }
+  const onscroll = ({ type, target }: Event) => {
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return
+    marks++
+    if (type === 'scroll') scrolls.set(target as Node, now())
+    // What the page makes of the last step may take it a frame.
+    else if (scrolls.delete(target as Node)) soon()
+  }
+  listen()
+  // Writing a document from scratch, as `setContent` does, takes every listener off the window.
+  for (const name of ['open', 'write', 'writeln']) wrap(w.Document.prototype, name, listen)
 
   // From here on, only what `shut` asks about. A renderer that works in slices posts itself a message for the next one.
   wrap(w.MessagePort?.prototype, 'postMessage', () => { posted = true })
@@ -152,8 +183,9 @@ if (!w.__bonkerWork && w.Proxy) {
       try { moved = run() } finally { ours = false }
       if (moved) soon()
     },
-    over(ms) {
-      if (frames || idles || now() - stirred < 100 || answered < asked) return false
+    scrolling,
+    over(ms, scrolled) {
+      if (frames || idles || now() - stirred < 100 || (!scrolled && scrolling()) || answered < asked) return false
       const at = now()
       for (const timer of timers.values()) {
         // How far an interval is from its next turn is a guess, so a quick one never counts as done.

@@ -313,17 +313,21 @@ export class Frame extends LocatorOwner implements Realm {
     } catch { /* as above */ }
   }
   private _seen?: World
+  /** The document that input of its own needn't wait for any more. A press into a frame still has to. */
+  private _open?: World
   /** Before the first input, a document with frames in it must also have been on the screen: a browser drops a
-   * press into a frame it hasn't drawn yet, and one that somebody else started may drop any press before that. Answers whether there was anything to wait for.
+   * press into a frame it hasn't drawn yet, and one that somebody else started may drop any press before that.
+   * `own` input is known to go to this document and not into a frame. Answers whether there was anything to wait for.
    * @internal */
-  async _shown(): Promise<boolean> {
+  async _shown(own = false): Promise<boolean> {
     await this._ready()
     const world = this.world
-    if (!world || world === this._seen) return false
+    if (!world || world === this._seen || (own && world === this._open)) return false
     this._seen = world
     try {
-      const waited = Boolean((await this._call('function(t, e) { return this.shown(t, e) }', [{ value: 1000 }, { value: Boolean(this._page.context().browser()?._ours) }], true, deadline(1500, 1500))).value)
-      if (!this._parent) return waited
+      const { value } = await this._call('function(t, e, o) { return this.shown(t, e, o) }', [{ value: 1000 }, { value: Boolean(this._page.context().browser()?._ours) }, { value: own }], true, deadline(1500, 1500))
+      if (value === null && this._seen === world) { this._seen = undefined; this._open = world }
+      if (!this._parent) return Boolean(value)
       // Presses go through the page around this frame, so that has to have drawn with the frame in it.
       await this._page.mainFrame()._drawn(500)
       return true

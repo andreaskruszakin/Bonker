@@ -115,6 +115,33 @@ test('a wrong name or a disabled button fails at once on a page that has been st
   } finally { await bonker('close') }
 })
 
+test('a name that fits two things lists both, with refs to go on with', async ({}, info) => {
+  const bonker = shell(info.outputDir, `twice-${process.pid}`)
+  await writeFile(info.outputPath('.keep'), '')
+  try {
+    await bonker('open', `data:text/html,<button onclick="hit.textContent='first'">Save</button><button onclick="hit.textContent='second'">Save</button><p id="hit">none</p>`)
+    const { code, text } = await bonker('click', 'Save')
+    expect(code).toBe(1)
+    expect(text).toContain('"Save" fits 2 things on the page')
+    const refs = text.match(/\be\d+(?= button "Save")/g)
+    expect(refs).toHaveLength(2)
+    expect((await bonker('click', refs![1]!)).text).toContain('second')
+    await bonker('open', `data:text/html,<button>Next</button><iframe srcdoc="<button>Send</button><button>Send</button>"></iframe>`)
+    const inside = (await bonker('click', 'Send')).text.match(/f1e\d+(?= button "Send")/g)
+    expect(inside).toHaveLength(2)
+    expect((await bonker('click', inside![1]!)).text).toContain(`button "Send" [focused] [ref=${inside![1]}]`)
+  } finally { await bonker('close') }
+})
+
+test('an option that is not there is answered with the ones that are', async ({}, info) => {
+  const bonker = shell(info.outputDir, `options-${process.pid}`)
+  await writeFile(info.outputPath('.keep'), '')
+  try {
+    await bonker('open', `data:text/html,<select aria-label="Size"><option>Small</option><option>Large</option></select>`)
+    expect((await bonker('select', 'Size', 'Huge', '--timeout', '300')).text).toContain('did not find some options, only "Small", "Large"')
+  } finally { await bonker('close') }
+})
+
 test('a page is not still while a web component in it changes', async ({}, info) => {
   const bonker = shell(info.outputDir, `component-${process.pid}`)
   await writeFile(info.outputPath('.keep'), '')
