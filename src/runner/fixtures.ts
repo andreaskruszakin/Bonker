@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { chromium, firefox, webkit, request as requestType, type Browser } from '../api/browser.ts'
 import { ambient } from '../api/ambient.ts'
 import { TimeoutError } from '../api/util.ts'
@@ -47,11 +48,28 @@ export { selectors }
 export const errors = { TimeoutError }
 export const playwright = { chromium, webkit, firefox, request: requestType, devices, selectors, errors }
 
+type Ready = { context: BrowserContext; page: Page }
+type Prepared = { key: string; ready: Promise<Ready | undefined> }
 /** A page opened ahead of time, so the next test starts on it at once. */
-const spare: { key?: string; ready?: Promise<{ context: BrowserContext; page: Page }> } = {}
-const keyOf = (options: ContextOptions) => JSON.stringify(options, (_, value) => (value === undefined ? '__undefined' : value))
-const canSpare = (options: ContextOptions) => !options.recordVideo && !options.storageState && !options.recordHar
-export function dropSpare() { const ready = spare.ready; spare.ready = spare.key = undefined; void ready?.then(({ context }) => context.close()).catch(() => {}) }
+let spare: Prepared | undefined
+/** The context of the test before, on its way to the one after the next. Two of them take turns, so one is made ready
+ *  while a test runs in the other, and both keep the process that has compiled the site's scripts. */
+let renewed: Prepared | undefined
+/** What a page has to be opened with, down to the text of a saved login, which another test may have written since.
+ *  Nothing for a page that can't be opened before its test. */
+function keyOf(options: ContextOptions): string | undefined {
+  if (options.recordVideo || options.recordHar) return
+  try { return JSON.stringify([options, typeof options.storageState === 'string' ? readFileSync(options.storageState, 'utf8') : ''], (_, value) => (value === undefined ? '__undefined' : value)) } catch { return }
+}
+const drop = (prepared?: Prepared) => { void prepared?.ready.then((ready) => ready?.context.close()).catch(() => {}) }
+export function dropSpare() { drop(spare); drop(renewed); spare = renewed = undefined }
+async function takeSpare(browser: Browser, key: string | undefined): Promise<Ready | undefined> {
+  const ready = spare?.key === key && key !== undefined ? await spare!.ready.catch(() => undefined) : (drop(spare), undefined)
+  spare = undefined
+  if (!ready || !browser.isConnected()) return
+  if (await ready.context._untouched().catch(() => false)) return ready
+  void ready.context.close().catch(() => {})
+}
 
 const videoMode = (video: any): string => (typeof video === 'string' ? video : video?.mode ?? 'off')
 type Uses = (value?: any) => Promise<void>
@@ -65,13 +83,13 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
   connectOptions: [undefined, { scope: 'worker', option: true }],
   screenshot: ['off', { scope: 'worker', option: true }], video: ['off', { scope: 'worker', option: true }], trace: ['off', { scope: 'worker', option: true }],
   _launch: [async ({ launchOptions, headless, channel }: any, use: Uses) => { ambient.launchOptions = { ...launchOptions, headless, channel }; await use(ambient.launchOptions); ambient.launchOptions = undefined }, { scope: 'worker', auto: true, deps: ['launchOptions', 'headless', 'channel'] }],
-  browser: [async ({ browserName, connectOptions }: any, use: Uses) => {
+  browser: [async ({ browserName, connectOptions, isolation }: any, use: Uses) => {
     const type = browserName === 'webkit' ? webkit : browserName === 'chromium' ? chromium : firefox
-    const browser = await (connectOptions ? type.connect(connectOptions) : type.launch())
+    const browser = await (connectOptions ? type.connect(connectOptions) : type._start(isolation !== 'strict'))
     await use(browser)
     dropSpare()
     await browser.close()
-  }, { scope: 'worker', deps: ['browserName', 'connectOptions', '_launch'] }],
+  }, { scope: 'worker', deps: ['browserName', 'connectOptions', 'isolation', '_launch'] }],
   actionTimeout: [0, { option: true }], navigationTimeout: [0, { option: true }], testIdAttribute: ['data-testid', { option: true }],
   baseURL: [async (_: any, use: Uses) => use(process.env.PLAYWRIGHT_TEST_BASE_URL), { option: true }],
   contextOptions: [{}, { option: true }],
@@ -85,33 +103,39 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
     await use(options)
     ambient.contextOptions = ambient.opened = undefined
   }, { auto: true, deps: [...contextKeys, 'contextOptions', 'baseURL', 'actionTimeout', 'navigationTimeout', 'testIdAttribute'] }],
-  _pair: [async ({ browser, video, _options }: { browser: Browser; video: any; _options: ContextOptions }, use: Uses, info: TestInfoImpl) => {
+  /** `strict` gives every test a context the browser has just made. Otherwise Chromium passes one on after clearing it. */
+  isolation: ['auto', { scope: 'worker', option: true }],
+  _pair: [async ({ browser, video, isolation, _options }: { browser: Browser; video: any; isolation: string; _options: ContextOptions }, use: Uses, info: TestInfoImpl) => {
     const mode = videoMode(video)
     const record = mode === 'on' || mode === 'retain-on-failure' || (mode === 'on-first-retry' && info.retry === 1)
-    let context: BrowserContext | undefined
-    let first: Page | undefined
-    if (record) context = await browser.newContext({ recordVideo: { dir: info.outputPath('video'), size: video?.size } })
-    else {
-      const key = keyOf(_options)
-      if (spare.ready && spare.key === key) { const ready = await spare.ready.catch(() => undefined); if (ready && browser.isConnected()) { context = browser._claim(ready.context); first = ready.page } } else dropSpare()
-      spare.ready = spare.key = undefined
-      context ??= await browser.newContext()
-      if (canSpare(_options)) {
-        spare.key = key
-        const prepare = () => browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() }))
-        // The next test's page is no part of this one's trace.
-        spare.ready = info._trace ? info._trace.quietly(prepare) : prepare()
-        spare.ready.catch(() => {})
-      }
+    // The next test's page is no part of this one's trace.
+    const quietly = <T>(work: () => Promise<T>) => (info._trace ? info._trace.quietly(work) : work())
+    if (record) {
+      const context = await browser.newContext({ recordVideo: { dir: info.outputPath('video'), size: video?.size } })
+      await use({ context })
+      const videos = context.pages().map((page) => page.video())
+      await context.close()
+      if (mode !== 'retain-on-failure' || info.status !== info.expectedStatus) for (const item of videos) { const path = await item?.path().catch(() => undefined); if (path) info.attachments.push({ name: 'video', path, contentType: 'video/webm' }) }
+      return
     }
-    await use({ context, first })
+    const key = keyOf(_options)
+    const ready = await takeSpare(browser, key)
+    const context = ready ? browser._claim(ready.context) : await browser.newContext()
+    if (key !== undefined) {
+      const fresh = () => quietly(() => browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() })))
+      const before = renewed
+      renewed = undefined
+      if (before?.key !== key) drop(before)
+      spare = { key, ready: before?.key === key ? before.ready.then((found) => found ?? fresh()) : fresh() }
+      spare.ready.catch(() => {})
+    }
+    await use({ context, first: ready?.page })
     // A recording is written as the context closes, so whoever reads it next has to find it whole.
-    if (!record && context._recorders.size) return context.close()
-    if (!record) { void context.close().catch(() => {}); return }
-    const videos = context.pages().map((page) => page.video())
-    await context.close()
-    if (mode !== 'retain-on-failure' || info.status !== info.expectedStatus) for (const item of videos) { const path = await item?.path().catch(() => undefined); if (path) info.attachments.push({ name: 'video', path, contentType: 'video/webm' }) }
-  }, { deps: ['browser', 'video', '_options'] }],
+    if (context._recorders.size) return context.close()
+    if (key === undefined || isolation === 'strict') { void context.close().catch(() => {}); return }
+    renewed = { key, ready: quietly(() => context._renew()) }
+    renewed.ready.catch(() => {})
+  }, { deps: ['browser', 'video', 'isolation', '_options'] }],
   context: [async ({ _pair }: any, use: Uses) => { _pair.context._waiting = _pair.first; await use(_pair.context) }, { deps: ['_pair'] }],
   page: [async ({ context }: { context: BrowserContext & { _waiting?: Page } }, use: Uses) => { const page = context._waiting && !context._waiting.isClosed() ? context._waiting : await context.newPage(); context._waiting = undefined; await use(page) }, { deps: ['context'] }],
   request: [async (_: any, use: Uses) => { const context = await requestType.newContext(); await use(context); await context.dispose() }, { deps: ['_options'] }],

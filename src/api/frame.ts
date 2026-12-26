@@ -220,6 +220,7 @@ export class Frame extends LocatorOwner implements Realm {
     await this._until(() => this._events.has(state), limit, () => `frame.setContent: Timeout ${limit.limit}ms exceeded.`)
   }
   async goto(url: string, options: NavigateOptions = {}): Promise<Response | null> {
+    if (/^\w+:\/\/[^/?#]*@/.test(url)) this._page.context()._spoil('a login')
     try { return await this.travel(url, options) } finally { if (!this._parent) this._page._goingTo = false }
   }
   private async travel(url: string, options: NavigateOptions): Promise<Response | null> {

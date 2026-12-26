@@ -297,6 +297,8 @@ export class Page extends LocatorOwner implements PageHost {
   private announce(request: Request) { if (this.unannounced.delete(request)) this.tell(request) }
   private tell(request: Request) { if (!request._announced) { request._announced = true; this.emit('request', request) } }
   responseReceived(info: ResponseInfo) {
+    // The browser keeps both for as long as the context lives: who it signed in as, and that a site is never plain http.
+    if (info.headers['www-authenticate'] || info.headers['strict-transport-security']) this._context._spoil('a login or a rule of the site')
     this.traffic = performance.now()
     const request = this.network.get(info.id)
     if (!request) return
@@ -361,7 +363,7 @@ export class Page extends LocatorOwner implements PageHost {
   socketClosed(id: string) { this.live.delete(id); this.sockets.get(id)?._close(); this.sockets.delete(id) }
   /** @internal */ _onFrameShot?: (data: Buffer, timestamp: number) => void
   screencastFrame(data: Buffer, timestamp: number) { this._onFrameShot?.(data, timestamp) }
-  crashed() { this._gone.end(new Error('Page crashed')); this.emit('crash', this) }
+  crashed() { this._context._spoil('a crash'); this._gone.end(new Error('Page crashed')); this.emit('crash', this) }
   /** Navigations that a recording sent elsewhere, by the document they started as.
    * @internal */
   readonly _moved = new Map<string, { loaderId?: string }>()

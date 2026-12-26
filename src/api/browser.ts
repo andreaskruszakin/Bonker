@@ -99,7 +99,9 @@ export class BrowserType {
   name() { return this.engine }
   executablePath() { return findBrowser(this.engine) }
   async launch(options: LaunchOptions = {}): Promise<Browser> { return (await this.begin(options)).browser }
-  private async begin(options: LaunchOptions & { profile?: string }) {
+  /** A browser for a run of tests. With `renews`, its contexts go from one test to the next. @internal */
+  async _start(renews: boolean): Promise<Browser> { return (await this.begin(renews ? { renews } : {})).browser }
+  private async begin(options: LaunchOptions & { profile?: string; renews?: boolean }) {
     options = { ...ambient.launchOptions, ...options }
     refuse('browserType.launch', gapsOf('BrowserType', 'launch'), [options])
     for (const name of ['handleSIGINT', 'handleSIGTERM', 'handleSIGHUP'] as const) if (options[name] === false) throw new Error(`browserType.launch: ${name}: false is not possible, because Bonker always ends its browsers with the process that opened them`)

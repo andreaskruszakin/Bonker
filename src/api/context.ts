@@ -2,7 +2,7 @@ import KEEP from 'injected:keep'
 import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ConsoleInfo, ContextDriver, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size, WorkerDriver } from '../engine/driver.ts'
+import type { ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size, WorkerDriver } from '../engine/driver.ts'
 import type { LaunchOptions } from '../engine/launch.ts'
 import { scratch } from '../engine/scratch.ts'
 import { Emitter, deadline, resolveUrl, within, type EventOptions, type UrlMatch } from './util.ts'
@@ -81,6 +81,8 @@ export class BrowserContext implements ContextHost {
 
   /** @internal */ constructor(private readonly _browser: Browser, readonly _driver: ContextDriver, readonly _options: ContextOptions) {
     this._emulation = BrowserContext.emulation(_options)
+    // The browser remembers a login for as long as the context lives.
+    if (_options.httpCredentials || _options.proxy) this._spoil('a login')
     _driver.host = this
     this.request = new APIRequestContext(() => ({ baseURL: _options.baseURL, extraHTTPHeaders: _options.extraHTTPHeaders, httpCredentials: this._emulation.credentials, ignoreHTTPSErrors: _options.ignoreHTTPSErrors, userAgent: _options.userAgent, proxy: _options.proxy ?? _browser._proxy }), _driver)
   }
@@ -119,23 +121,74 @@ export class BrowserContext implements ContextHost {
   private joining?: Set<Page>
   /** @internal */ static async open(browser: Browser, options: ContextOptions, own = false): Promise<BrowserContext> {
     refuse('browser.newContext', gapsOf('Browser', 'newContext'), [options])
+    const context = await BrowserContext.on(browser, options, (setup) => browser._driver[own ? 'ownContext' : 'newContext']!(setup))
+    await context.furnish()
+    await context.prepare()
+    return context
+  }
+  private static async on(browser: Browser, options: ContextOptions, from: (setup: ContextDriverOptions) => Promise<ContextDriver>) {
     if (browser._downloadsPath) await mkdir(browser._downloadsPath, { recursive: true })
     const downloadsPath = browser._downloadsPath ? await mkdtemp(join(browser._downloadsPath, 'bonker-dl-')) : scratch('downloads')
-    const driver = await browser._driver[own ? 'ownContext' : 'newContext']!({ emulation: BrowserContext.emulation(options), downloadsPath, acceptDownloads: options.acceptDownloads !== false, proxy: options.proxy, login: options.proxy ?? browser._proxy })
+    const driver = await from({ emulation: BrowserContext.emulation(options), downloadsPath, acceptDownloads: options.acceptDownloads !== false, proxy: options.proxy, login: options.proxy ?? browser._proxy })
     const context = new BrowserContext(browser, driver, options)
     context.downloadsPath = downloadsPath
     if (options.recordHar) context._record(options.recordHar)
     if (options.serviceWorkers === 'block') context.userScripts.push("if (navigator.serviceWorker) navigator.serviceWorker.register = async () => { console.warn('Service Worker registration blocked by Bonker') }")
-    if (options.permissions?.length) await driver.grantPermissions(undefined, options.permissions)
-    if (options.geolocation) await context.setGeolocation(options.geolocation)
-    if (options.storageState) {
-      const state: StorageState = typeof options.storageState === 'string' ? JSON.parse(await readFile(options.storageState, 'utf8')) : options.storageState
-      if (state.cookies?.length) await driver.setCookies(state.cookies)
-      await context.give(state.origins ?? [])
-    }
-    await context.prepare()
     return context
   }
+  /** Gives the context what its options say the browser should already know. */
+  private async furnish() {
+    const { permissions, geolocation, storageState } = this._options
+    if (permissions?.length) await this._driver.grantPermissions(undefined, permissions)
+    if (geolocation) await this.setGeolocation(geolocation)
+    if (storageState) {
+      const state: StorageState = typeof storageState === 'string' ? JSON.parse(await readFile(storageState, 'utf8')) : storageState
+      if (state.cookies?.length) await this._driver.setCookies(state.cookies)
+      await this.give(state.origins ?? [])
+    }
+  }
+
+  // ---- from one test to the next
+
+  /** What happened in here that can't be taken back for certain. Such a context ends with its test. */
+  private spoiled?: string
+  /** @internal */ _spoil(why: string) { this.spoiled ??= why }
+  private renewals = 0
+  /** The cookies right after it was made ready, to see whether an answer that came late has added one. */
+  private jar?: string
+  /** Ends this context and passes on what the browser keeps for it: a new context with a new tab, where the site's
+   *  scripts are compiled already. Nothing of this object goes along, so its routes, scripts, bindings and settings
+   *  end here. What the browser itself keeps, the cookies and what sites have stored, is cleared. Gives nothing when
+   *  that can't be done for certain, or isn't done in time.
+   * @internal */
+  async _renew(): Promise<{ context: BrowserContext; page: Page } | undefined> {
+    const old = this.pages()
+    const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== 1 || old[0]!.isClosed() || old[0]!._dialogs ? 'tabs' : undefined)
+    if (why) { await this.close(); return }
+    let next: BrowserContext | undefined
+    const work = async () => {
+      next = await BrowserContext.on(this._browser, this._options, (setup) => this._driver.passOn!(setup))
+      next.renewals = this.renewals + 1
+      await next.prepare()
+      // Opened while the old tab is still there, because the process ends with the last one in it.
+      const page = await next.newPage()
+      await old[0]!.close()
+      await next._driver.sweep!(page.driver, [...this.visited])
+      if ((await next._driver.cookies()).length) throw new Error('A cookie came back')
+      await next.furnish()
+      next.jar = JSON.stringify(await next._driver.cookies())
+      return { context: next, page }
+    }
+    try {
+      const ready = await within(work(), deadline(2000, 2000), () => 'The context took too long')
+      await this.end(async () => {})
+      return ready
+    } catch {
+      await Promise.all([this.close(), next?.close()])
+    }
+  }
+  /** Whether it is still as it was made ready. @internal */
+  async _untouched() { return this.jar === undefined || this.jar === JSON.stringify(await this._driver.cookies()) }
   private async prepare() { await this._driver.preparePages?.({ scripts: this._scripts, binding: this._bindings.size || this._socketRoutes.length ? '__bonkerCall' : undefined, routing: this._routes.length > 0, headers: this._emulation.headers }) }
 
   /** @internal */ _record(options: RecordHar, page?: Page) {
@@ -158,6 +211,7 @@ export class BrowserContext implements ContextHost {
     this.open.add(page)
     this.byDriver.set(driver, page)
     page._prepare()
+    if (this.open.size > 1 && !this.behind) this._spoil('a second tab')
     if (this.open.size > 1 && !this._crowded) { this._crowded = true; if (this.open.size) void this.syncRoutes() }
     if (this.joining) this.joining.add(page)
     else if (driver.openerId || driver.ours !== undefined) {
@@ -174,6 +228,7 @@ export class BrowserContext implements ContextHost {
     return page
   }
   downloadStarted({ pageDriver, id, url, name }: { pageDriver?: PageDriver; id: string; url: string; name?: string }) {
+    this._spoil('a download')
     const page = (pageDriver && this.byDriver.get(pageDriver)) ?? [...this.open][0]
     if (!page) return
     const main = page.mainFrame()
@@ -244,10 +299,12 @@ export class BrowserContext implements ContextHost {
     for (const { origin } of heavy) this.visited.add(origin)
     await this.backstage(heavy.map(({ origin }) => origin), (page, origin) => page.evaluate(`(() => {${KEEP}; return __bonkerModule.restore(${JSON.stringify(heavy.find((entry) => entry.origin === origin))})})()`))
   }
+  private behind = 0
   /** Goes to each site in a tab nobody hears about, where an empty page stands in for the site. */
   private async backstage(origins: string[], work: (page: Page, origin: string) => Promise<unknown>) {
     if (!origins.length) return
-    const driver = await this._driver.newPage()
+    this.behind++
+    const driver = await this._driver.newPage().finally(() => { this.behind-- })
     const page = this.byDriver.get(driver)!
     page._backstage = true
     this.open.delete(page)
@@ -291,7 +348,9 @@ export class BrowserContext implements ContextHost {
   /** The person's own context, in a browser we joined. */
   private theirs = false
   private readonly crew = new Map<WorkerDriver, Worker>()
+  guestSeen(type: string) { this._spoil(type) }
   serviceWorkerStarted(driver: WorkerDriver) {
+    this._spoil('a service worker')
     const worker = new Worker(driver, () => this._timeout())
     this.crew.set(driver, worker)
     this.events.emit('serviceworker', worker)
@@ -372,24 +431,27 @@ export class BrowserContext implements ContextHost {
     const kept = all.filter((cookie) => !(fits(cookie.name, filter.name) && fits(cookie.domain, filter.domain) && fits(cookie.path, filter.path)))
     if (kept.length) await this._driver.setCookies(kept)
   }
-  async grantPermissions(permissions: string[], options: { origin?: string } = {}) { await this._driver.grantPermissions(options.origin, permissions) }
-  async clearPermissions() { await this._driver.clearPermissions() }
+  async grantPermissions(permissions: string[], options: { origin?: string } = {}) { this._spoil('permissions'); await this._driver.grantPermissions(options.origin, permissions) }
+  async clearPermissions() { this._spoil('permissions'); await this._driver.clearPermissions() }
   async setGeolocation(position: { latitude: number; longitude: number; accuracy?: number } | null) {
     await this._driver.setGeolocation(position ?? undefined)
     if (this._browser.browserType().name() === 'chromium') { this.geolocation = position; await Promise.all(this.pages().map((page) => (page.driver as any).client.send('Emulation.setGeolocationOverride', position ? { accuracy: 0, ...position } : {}))) }
   }
   /** @internal */ geolocation?: { latitude: number; longitude: number; accuracy?: number } | null
   async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers }; await this.prepare(); await Promise.all(this.pages().map((page) => page.setExtraHTTPHeaders({}))) }
-  async setHTTPCredentials(given: Login | Login[] | null) { const credentials = given ? logins(given) : undefined; this._emulation = { ...this._emulation, credentials }; await Promise.all(this.pages().map((page) => { page._emulation = { ...page._emulation, credentials }; return page.driver.emulate(page._emulation, ['credentials']) })) }
-  async setOffline(offline: boolean) { this._emulation = { ...this._emulation, offline }; await Promise.all(this.pages().map((page) => page._setOffline(offline))) }
-  async newCDPSession(target: Page | Frame): Promise<CDPSession> { return new CDPSession(await (target instanceof Page ? target : target._page).driver.session()) }
+  async setHTTPCredentials(given: Login | Login[] | null) { this._spoil('a login'); const credentials = given ? logins(given) : undefined; this._emulation = { ...this._emulation, credentials }; await Promise.all(this.pages().map((page) => { page._emulation = { ...page._emulation, credentials }; return page.driver.emulate(page._emulation, ['credentials']) })) }
+  async setOffline(offline: boolean) { this._spoil('offline'); this._emulation = { ...this._emulation, offline }; await Promise.all(this.pages().map((page) => page._setOffline(offline))) }
+  async newCDPSession(target: Page | Frame): Promise<CDPSession> { this._spoil('a protocol session'); return new CDPSession(await (target instanceof Page ? target : target._page).driver.session()) }
   isClosed() { return this.closed }
   async close({ reason }: { reason?: string } = {}) {
     if (this.closed) return
-    this.closed = true
     if (reason) for (const page of this.open) page._endWith(reason)
+    await this.end(() => this._driver.close())
+  }
+  private async end(letGo: () => Promise<void>) {
+    this.closed = true
     await Promise.all([...[...this._videos.values()].map((video) => video._stop().catch(() => {})), ...[...this._recorders].map((recorder) => recorder.save())])
-    await this._driver.close()
+    await letGo()
     // The context a browser came with ends with the browser, or with our visit to it.
     if (this._ownsBrowser) await this._browser._driver.close()
     for (const page of [...this.open]) page.closed()

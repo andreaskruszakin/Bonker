@@ -25,8 +25,9 @@ export type LaunchOptions = {
   handleSIGTERM?: boolean
   handleSIGHUP?: boolean
 }
-/** `profile` is the folder a browser keeps between runs. Without one it gets a scratch folder. */
-type StartOptions = LaunchOptions & { profile?: string }
+/** `profile` is the folder a browser keeps between runs. Without one it gets a scratch folder. `renews` is set for a
+ *  browser whose contexts are passed on from one test to the next. */
+type StartOptions = LaunchOptions & { profile?: string; renews?: boolean }
 
 const cacheDir = () => {
   const set = process.env.PLAYWRIGHT_BROWSERS_PATH
@@ -75,7 +76,7 @@ export function findBrowser(engine: EngineName, options: LaunchOptions = {}): st
   return found
 }
 
-const chromiumArgs = (options: LaunchOptions) => [
+const chromiumArgs = (options: StartOptions) => [
   '--remote-debugging-pipe', '--no-first-run', '--no-default-browser-check', '--no-startup-window', '--no-service-autorun',
   '--disable-field-trial-config', '--disable-background-networking', '--disable-background-timer-throttling',
   '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-back-forward-cache', '--disable-breakpad',
@@ -92,7 +93,16 @@ const chromiumArgs = (options: LaunchOptions) => [
   ...(options.headless === false ? [] : ['--headless', '--hide-scrollbars', '--mute-audio', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']),
   ...(options.chromiumSandbox ? [] : ['--no-sandbox']),
   ...(options.devtools ? ['--auto-open-devtools-for-tabs'] : []),
+  // A context's next tab moves in with the one before, where the site's scripts are compiled already. Chromium
+  // would compile them again on another thread while they stream in, so there it doesn't.
+  ...(options.renews ? ['--renderer-process-limit=1', '--disable-features=ScriptStreaming'] : []),
 ]
+/** Chromium listens to the last list of features only, so all of them go into one, a test's own included. */
+function oneList(args: string[]) {
+  const flag = '--disable-features='
+  const off = args.filter((arg) => arg.startsWith(flag))
+  return off.length < 2 ? args : [...args.filter((arg) => !off.includes(arg)), flag + [...new Set(off.flatMap((arg) => arg.slice(flag.length).split(',')))].filter(Boolean).join(',')]
+}
 
 /** A browser that comes up before anybody asks for it, while the rest of Bonker is still loading. The first
  *  launch takes it when it wants the same one, and ends it otherwise. */
@@ -127,6 +137,7 @@ export function start(engine: EngineName, options: StartOptions = {}): { pipe: P
   if (drop === true) args = args.filter((arg) => /pipe|profile|user-data-dir/.test(arg) || arg === folder)
   else if (drop) args = args.filter((arg) => !drop.includes(arg))
   args.push(...(options.args ?? []))
+  if (engine === 'chromium') args = oneList(args)
   const pipe = command.endsWith('.sh') ? new Pipe('/bin/bash', [command, ...args], env) : new Pipe(command, args, env)
   const cleanup = () => discard(folder)
   void pipe.exited.then(cleanup)
