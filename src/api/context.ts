@@ -1,10 +1,10 @@
 import KEEP from 'injected:keep'
 import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { ConsoleInfo, ContextDriver, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size, WorkerDriver } from '../engine/driver.ts'
 import type { LaunchOptions } from '../engine/launch.ts'
+import { scratch } from '../engine/scratch.ts'
 import { Emitter, deadline, resolveUrl, within, type EventOptions, type UrlMatch } from './util.ts'
 import { APIRequestContext, logins, routeEntry, stopRoutes, type RouteEntry, type RouteHandler, type StopBehavior } from './network.ts'
 import { CDPSession } from './cdp.ts'
@@ -93,7 +93,7 @@ export class BrowserContext implements ContextHost {
   /** The tabs of a browser we joined, exactly as their owner has them.
    * @internal */
   static async joined(browser: Browser): Promise<BrowserContext> {
-    const downloadsPath = await mkdtemp(join(browser._downloadsPath ?? tmpdir(), 'bonker-dl-'))
+    const downloadsPath = browser._downloadsPath ? await mkdtemp(join(browser._downloadsPath, 'bonker-dl-')) : scratch('downloads')
     const options: ContextOptions = { viewport: null, colorScheme: null }
     const driver = await browser._driver.ownContext!({ emulation: { viewport: null, colorScheme: null }, downloadsPath, acceptDownloads: true })
     const context = new BrowserContext(browser, driver, options)
@@ -119,7 +119,7 @@ export class BrowserContext implements ContextHost {
   /** @internal */ static async open(browser: Browser, options: ContextOptions, own = false): Promise<BrowserContext> {
     refuse('browser.newContext', gapsOf('Browser', 'newContext'), [options])
     if (browser._downloadsPath) await mkdir(browser._downloadsPath, { recursive: true })
-    const downloadsPath = await mkdtemp(join(browser._downloadsPath ?? tmpdir(), 'bonker-dl-'))
+    const downloadsPath = browser._downloadsPath ? await mkdtemp(join(browser._downloadsPath, 'bonker-dl-')) : scratch('downloads')
     const driver = await browser._driver[own ? 'ownContext' : 'newContext']!({ emulation: BrowserContext.emulation(options), downloadsPath, acceptDownloads: options.acceptDownloads !== false, proxy: options.proxy, login: options.proxy ?? browser._proxy })
     const context = new BrowserContext(browser, driver, options)
     context.downloadsPath = downloadsPath

@@ -2,6 +2,7 @@
 import { Hub, ProtocolError, type Json } from './pipe.ts'
 import type { Wire } from './attach.ts'
 import { macCommands } from './mac.ts'
+import { ownWorld } from './driver.ts'
 import type {
   BrowserDriver, ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
   PageDriver, PageHost, Paused, RouteRules, RawSession, Remote, RemoteArg, ShotOptions, Size, WorkerDriver,
@@ -327,7 +328,7 @@ class ChromiumPage implements PageDriver {
       if (name === 'load') this.host.frameLifecycle(frameId, 'load')
       else if (name === 'DOMContentLoaded') this.host.frameLifecycle(frameId, 'domcontentloaded')
     })
-    on('Runtime.executionContextCreated', ({ context }) => { if (context.auxData?.isDefault) this.host.contextCreated(context.auxData.frameId, client.mark(context.id), client) })
+    on('Runtime.executionContextCreated', ({ context }) => { if (this.emulation.javaScriptEnabled === false ? context.name === ownWorld : context.auxData?.isDefault) this.host.contextCreated(context.auxData.frameId, client.mark(context.id), client) })
     on('Runtime.executionContextDestroyed', ({ executionContextId }) => this.host.contextDestroyed(client.mark(executionContextId), client))
     on('Runtime.executionContextsCleared', () => this.host.contextsCleared(client))
     on('Runtime.consoleAPICalled', (event) => this.host.consoleMessage(said(event, client)))
@@ -557,7 +558,7 @@ class ChromiumPage implements PageDriver {
     if (touches('userAgent', 'locale') && (next.userAgent || next.locale)) jobs.push(client.send('Emulation.setUserAgentOverride', { userAgent: next.userAgent ?? '', acceptLanguage: next.locale, userAgentMetadata: next.userAgent ? metadata(next.userAgent, next.isMobile) : undefined }))
     if (touches('locale') && next.locale) jobs.push(client.send('Emulation.setLocaleOverride', { locale: next.locale }).catch(() => {}))
     if (touches('timezoneId') && next.timezoneId) jobs.push(client.send('Emulation.setTimezoneOverride', { timezoneId: next.timezoneId }).catch((error) => { if (!/already in effect/.test(error.message)) throw error }))
-    if (touches('javaScriptEnabled') && next.javaScriptEnabled === false) jobs.push(client.send('Emulation.setScriptExecutionDisabled', { value: true }))
+    if (touches('javaScriptEnabled') && next.javaScriptEnabled === false) jobs.push(client.send('Emulation.setScriptExecutionDisabled', { value: true }), client.send('Page.addScriptToEvaluateOnNewDocument', { source: '', worldName: ownWorld, runImmediately: true }))
     if (touches('bypassCSP') && next.bypassCSP) jobs.push(client.send('Page.setBypassCSP', { enabled: true }))
     if (touches('ignoreHTTPSErrors') && next.ignoreHTTPSErrors) jobs.push(client.send('Security.setIgnoreCertificateErrors', { ignore: true }))
     // Before anything asks for it, a borrowed tab keeps the look its owner chose.

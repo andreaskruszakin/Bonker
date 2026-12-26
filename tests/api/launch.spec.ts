@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { chmod, readFile, writeFile } from 'node:fs/promises'
-import { pathToFileURL } from 'node:url'
-import { resolve } from 'node:path'
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { expect, test } from 'bonker-browser'
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
@@ -39,3 +39,26 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGKILL', 'exit'] as const) {
     await expect.poll(() => alive(pid)).toBe(false)
   })
 }
+
+test('nothing stays in the temp folder, not even after a worker was killed', async ({ browserName }, info) => {
+  test.setTimeout(60_000)
+  const folder = info.outputPath('project')
+  const temp = info.outputPath('temp')
+  await mkdir(folder, { recursive: true })
+  await mkdir(temp)
+  const entry = (name: string) => fileURLToPath(new URL(`../../dist/${name}.js`, import.meta.url))
+  await writeFile(join(folder, 'program.mjs'), `import { ${browserName} } from ${JSON.stringify(pathToFileURL(entry('index')).href)}
+const page = await (await ${browserName}.launch()).newPage()
+await page.setContent('<input type="file">')
+await page.locator('input').setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') })
+process.exit(0)`)
+  await writeFile(join(folder, 'page.spec.mjs'), `import { test } from '@playwright/test'
+test('open', async ({ page }) => { await page.setContent('<h1>Hi</h1>') })
+test('killed', async ({ page }) => { await page.setContent('<h1>Hi</h1>'); process.kill(process.pid, 'SIGKILL') })`)
+  const run = (...args: string[]) => new Promise((resolve) => spawn(process.execPath, args, { cwd: folder, env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp } }).once('exit', resolve))
+  const left = async () => (await Promise.all((await readdir(temp)).filter((name) => name.startsWith('bonker')).map(async (name) => (name.startsWith('bonker-scratch-') ? readdir(join(temp, name)) : [name])))).flat()
+  expect(await run('program.mjs')).toBe(0)
+  await expect.poll(left).toEqual([])
+  expect(await run(entry('cli'), 'test', '--browser', browserName)).toBe(1)
+  await expect.poll(left).toEqual([])
+})

@@ -255,6 +255,7 @@ export class Frame extends LocatorOwner implements Realm {
     this.arriving = wait
   }
   private trip?: object
+  /** @internal */ _landed() { this._page.mainFrame().trip = this.trip = this._page.mainFrame().arriving = this.arriving = undefined }
   /** @internal */ async _arrived() { await this._page.mainFrame().arriving; await this.arriving }
   /** Waits for lazy code and gives it 20 turns to put itself on the page, 300 ms at most, so what
    * follows sees the page a person would.
