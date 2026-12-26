@@ -37,7 +37,7 @@ export function readTestList(path: string, rootDir: string) {
     if (project !== undefined) parts.shift()
     else if (parts[0]!.startsWith('[')) throw new Error(`Cannot read test list file: ${path}: this line is no test: ${line}`)
     const [file = '', ...titles] = parts
-    return { project, file: file.replace(/(:\d+){1,2}$/, ''), titles }
+    return { project, file: file.replace(/(:\d+){1,2}$/, '').split(sep).join('/'), titles }
   })
   return (test: TestCase, project: FullProject) => {
     const file = relative(rootDir, test.location.file).split(sep).join('/')

@@ -33,6 +33,14 @@ test('a picture shows the change made on the line before it', async ({ page }) =
     expect(await read.evaluate(async (data) => { const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode(); const pen = document.createElement('canvas').getContext('2d')!; pen.drawImage(image, 0, 0); return `rgb(${[...pen.getImageData(5, 5, 1, 1).data].slice(0, 3).join(', ')})` }, picture)).toBe(color)
   }
 })
+test('a picture comes in the format it was asked for, or says that it can\'t', async ({ page, browserName }) => {
+  await page.setContent('<h1>Hello</h1>')
+  expect([...(await page.screenshot({ type: 'png' })).subarray(1, 4)]).toEqual([...Buffer.from('PNG')])
+  expect([...(await page.screenshot({ type: 'jpeg' })).subarray(0, 2)]).toEqual([0xff, 0xd8])
+  const webp = page.screenshot({ type: 'webp' as 'png' })
+  if (browserName === 'webkit' && process.platform === 'darwin') await expect(webp).rejects.toThrow('Take a png or a jpeg')
+  else expect((await webp).subarray(8, 12).toString()).toBe('WEBP')
+})
 test('a key press reaches a button that the page redraws while it starts', async ({ page }) => {
   await page.route('http://redraws.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<main></main><output></output><script>
     const draw = () => { document.querySelector('main').innerHTML = '<button onclick="document.querySelector(\\'output\\').textContent = \\'opened\\'">Open</button>' }
@@ -41,6 +49,17 @@ test('a key press reaches a button that the page redraws while it starts', async
   await page.goto('http://redraws.test/')
   await page.getByRole('button', { name: 'Open' }).press('Enter')
   await expect(page.locator('output')).toHaveText('opened')
+})
+test('a page that freezes half-way through building itself still gets the time it needs', async ({ page }) => {
+  await page.route('http://freezes.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<main></main><output></output><script>
+    const draw = () => { document.querySelector('main').innerHTML = '<button onclick="document.querySelector(\\'output\\').textContent = left < 0 ? \\'finished\\' : \\'too early\\'">Open</button>' }
+    draw(); let left = 24
+    const again = () => { if (left-- > 0) { if (left === 12) { const end = performance.now() + 700; while (performance.now() < end); } setTimeout(again, 8); draw() } }
+    addEventListener('load', () => setTimeout(again, 8))
+  </script>` }))
+  await page.goto('http://freezes.test/')
+  await page.getByRole('button', { name: 'Open' }).press('Enter')
+  await expect(page.locator('output')).toHaveText('finished')
 })
 test('a script in the page sees the page\'s own names, even one-letter ones', async ({ page }) => {
   await page.setContent('<p>hi</p><script>var a = 1, c = 2, f = 3, h = 4, p = 5, s = 6, t = 7, node = 8</script>')
@@ -166,12 +185,14 @@ test('a promise in a worker is answered as soon as it settles', async ({ page })
   expect(performance.now() - from).toBeLessThan(3000)
 })
 test('the window is as large as the viewport', async ({ page, browserName }) => {
-  // Firefox counts a toolbar nobody sees, under Playwright as well.
-  const bar = browserName === 'firefox' ? 86 : 0
-  const size = () => page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight])
-  expect(await size()).toEqual([1280, 720 + bar, 1280, 720])
+  const size = () => page.evaluate(() => [innerWidth, innerHeight, outerWidth, outerHeight])
+  // WebKit draws a window frame on Windows, headless too. Firefox counts a toolbar nobody sees, under
+  // Playwright as well, and each system draws it at its own height. Both add that to the outer size.
+  const framed = browserName === 'firefox' || (browserName === 'webkit' && process.platform === 'win32')
+  const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height])]
+  expect(await size()).toEqual(expected(1280, 720))
   await page.setViewportSize({ width: 700, height: 500 })
-  expect(await size()).toEqual([700, 500 + bar, 700, 500])
+  expect(await size()).toEqual(expected(700, 500))
 })
 for (const answer of ['continue', 'fulfill', 'abort'] as const) test(`${answer} on a request the page has given up is no error`, async ({ page }) => {
   await page.route('http://slow.test/', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Slow</h1>' }))

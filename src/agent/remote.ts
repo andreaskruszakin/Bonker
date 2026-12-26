@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { windows } from '../engine/tree.ts'
 import { runtimeFolder } from './folder.ts'
 import { Session, type Call, type Reply } from './session.ts'
 
@@ -14,7 +15,9 @@ const idle = 20 * 60_000
 const home = () => runtimeFolder()
 /** Each agent conversation gets a browser of its own. Without one to go by, each folder does. */
 export const sessionName = (given?: string) => given ?? process.env.BONKER_SESSION ?? createHash('sha256').update(process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CODEX_SESSION_ID ?? process.env.T3CODE_THREAD_ID ?? process.cwd()).digest('hex').slice(0, 10)
-const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return join(home(), `${name}.sock`) }
+const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return windows ? `\\\\.\\pipe\\bonker-${createHash('sha256').update(home()).digest('hex').slice(0, 10)}-${name}` : join(home(), `${name}.sock`) }
+/** Windows removes a named pipe by itself, with the process that made it. */
+const forget = (path: string) => { if (!windows) rmSync(path, { force: true }) }
 
 export function ask(name: string, call: Call): Promise<Answer> {
   return new Promise((resolve, reject) => {
@@ -35,7 +38,7 @@ export async function send(name: string, call: Call, entry: string): Promise<Ans
     if (call.name !== 'open') return { failed: true, text: 'No page is open. Start with: bonker open <url>' }
   }
   const log = join(home(), `${name}.log`)
-  const child = spawn(process.execPath, [entry, '__serve', name], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], cwd: homedir() || '/' })
+  const child = spawn(process.execPath, [entry, '__serve', name], { detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], cwd: homedir() || '/' })
   await new Promise<void>((resolve, reject) => { child.stdout!.once('data', () => resolve()); child.once('exit', (code) => reject(new Error(`The session could not start (exit ${code}). See ${log}`))) })
   child.stdout!.destroy()
   child.unref()
@@ -45,10 +48,10 @@ export async function send(name: string, call: Call, entry: string): Promise<Ans
 export async function serve(name: string, session = new Session()) {
   const path = socketOf(name)
   const note = join(home(), `${name}.json`)
-  rmSync(path, { force: true })
+  forget(path)
   let last = Date.now()
   let queue: Promise<unknown> = Promise.resolve()
-  const stop = async () => { server.close(); rmSync(path, { force: true }); rmSync(note, { force: true }); await Promise.race([session.close(), new Promise((resolve) => setTimeout(resolve, 3000))]); process.exit(0) }
+  const stop = async () => { server.close(); forget(path); rmSync(note, { force: true }); await Promise.race([session.close(), new Promise((resolve) => setTimeout(resolve, 3000))]); process.exit(0) }
   const server = createServer((socket) => {
     let text = ''
     socket.setEncoding('utf8')

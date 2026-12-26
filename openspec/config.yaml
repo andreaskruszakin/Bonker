@@ -1,6 +1,6 @@
 schema: spec-driven
 context: |
-  One TypeScript package for Node 22.15 or newer that drives Chromium and WebKit.
+  One TypeScript package for Node 22.15 or newer that drives Chromium, WebKit and Firefox.
   Implementation in src/, examples in examples/, measurements in bench/.
   Run pnpm typecheck, pnpm test and openspec validate --specs --strict.
   Commit as type: what changed and why.

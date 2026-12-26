@@ -80,7 +80,7 @@ export function readableTrace(args: string[]): string {
   const bad = culprit(actions, errors)
   const from = facts.monotonicTime ?? actions[0]?.start ?? 0
   const end = Math.max(from, ...actions.map((action) => action.end ?? action.start))
-  const place = (action: Action) => { const [frame] = action.stack; if (!frame) return ''; const near = relative(process.cwd(), frame.file); return `${near.startsWith('..') ? frame.file.split('/').slice(-2).join('/') : near}:${frame.line}` }
+  const place = (action: Action) => { const [frame] = action.stack; if (!frame) return ''; const near = relative(process.cwd(), frame.file); return `${near.startsWith('..') ? frame.file.split(/[\\/]/).slice(-2).join('/') : near}:${frame.line}` }
   const out = [cut(facts.title ?? path), `${errors.length ? 'failed' : 'no errors'}, ${time(end - from)}${facts.browserName ? `, ${facts.browserName}` : ''}, recorded ${new Date(facts.wallTime).toISOString().slice(0, 19).replace('T', ' ')} UTC`]
 
   const tail: string[] = []
