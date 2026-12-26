@@ -23,6 +23,8 @@ export type LaunchOptions = {
   handleSIGTERM?: boolean
   handleSIGHUP?: boolean
 }
+/** `profile` is the folder a browser keeps between runs. Without one it gets a scratch folder. */
+type StartOptions = LaunchOptions & { profile?: string }
 
 const cacheDir = () => {
   const set = process.env.PLAYWRIGHT_BROWSERS_PATH
@@ -84,16 +86,17 @@ const chromiumArgs = (options: LaunchOptions) => [
   '--export-tagged-pdf', '--edge-skip-compat-layer-relaunch', '--enable-automation', '--unsafely-disable-devtools-self-xss-warnings',
   ...(options.headless === false ? [] : ['--headless', '--hide-scrollbars', '--mute-audio', '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4']),
   ...(options.chromiumSandbox ? [] : ['--no-sandbox']),
+  ...(options.devtools ? ['--auto-open-devtools-for-tabs'] : []),
 ]
 
 /** Starts a browser and hands back the pipe to it, plus the cleanup for its scratch profile. */
-export function start(engine: EngineName, options: LaunchOptions = {}) {
+export function start(engine: EngineName, options: StartOptions = {}) {
   const command = findBrowser(engine, options)
   const env = { ...process.env, ...options.env } as NodeJS.ProcessEnv
   const scratch = mkdtempSync(join(tmpdir(), 'bonker-'))
   let args: string[]
   if (engine === 'chromium') {
-    args = [...chromiumArgs(options), `--user-data-dir=${scratch}`]
+    args = [...chromiumArgs(options), `--user-data-dir=${options.profile || scratch}`]
     if (options.proxy) args.push(`--proxy-server=${options.proxy.server}`, `--proxy-bypass-list=${['<-loopback>', options.proxy.bypass].filter(Boolean).join(';')}`)
   } else {
     env.CURL_COOKIE_JAR_PATH ??= join(scratch, 'cookiejar.db')

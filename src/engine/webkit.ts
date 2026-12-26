@@ -3,18 +3,19 @@ import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
 import { macCommands } from './mac.ts'
 import { lower, preview } from './chromium.ts'
 import type {
-  BrowserDriver, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
-  PageDriver, PageHost, Paused, Remote, RemoteArg, ShotOptions, Size,
+  BrowserDriver, ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, ContinueInfo, Cookie, Emulation, FulfillInfo, KeyStroke, MouseButton,
+  PageDriver, PageHost, Paused, Remote, RemoteArg, ShotOptions, Size, WorkerDriver,
 } from './driver.ts'
 
 const gone = 'Target page, context or browser has been closed'
 
-/** One page process. A cross-site navigation starts in a second one and swaps over when it commits. */
-class Target extends Hub {
+/** A line to something inside the browser, whose messages travel in the envelopes of another line. */
+class Line extends Hub {
   private readonly pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; method: string; now?: (value: any) => void }>()
   private nextId = 0
   dead = false
-  constructor(private readonly page: WebKitPage, readonly id: string) { super() }
+  /** `carry` puts a message in the envelope that reaches the other end. */
+  constructor(readonly id: string, private readonly carry: (message: string) => Promise<unknown>) { super() }
   /** `now` runs before the next message is read, see Pipe.send. */
   send(method: string, params: Json = {}, now?: (value: any) => void): Promise<any> {
     if (this.dead) return Promise.reject(new ProtocolError(method, gone))
@@ -22,7 +23,7 @@ class Target extends Hub {
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, method, now })
       // The outer envelope only answers when the target itself is missing.
-      this.page.proxy('Target.sendMessageToTarget', { targetId: this.id, message: JSON.stringify({ id, method, params }) }).catch((error) => {
+      this.carry(JSON.stringify({ id, method, params })).catch((error) => {
         if (this.pending.delete(id)) reject(error)
       })
     })
@@ -41,6 +42,48 @@ class Target extends Hub {
     for (const { reject, method } of this.pending.values()) reject(new ProtocolError(method, gone))
     this.pending.clear()
   }
+}
+
+/** One page process. A cross-site navigation starts in a second one and swaps over when it commits. Its workers are reached through it. */
+class Target extends Line {
+  readonly crew = new Map<string, WebKitWorker>()
+  override end() {
+    super.end()
+    for (const worker of this.crew.values()) worker.client.end()
+  }
+}
+
+const run = async (line: Line, method: 'Runtime.evaluate' | 'Runtime.callFunctionOn', params: Json): Promise<Remote> => {
+  const { result, wasThrown } = await line.send(method, params)
+  if (wasThrown) throw asThrown(result)
+  return result
+}
+
+const kinds: Record<string, string> = { warning: 'warning', error: 'error', info: 'info', debug: 'debug' }
+const said = ({ level, text, parameters = [], type, stackTrace, url, line, column }: Json): ConsoleInfo => {
+  const [frame] = stackTrace?.callFrames ?? stackTrace ?? []
+  return {
+    type: type === 'log' || !type ? kinds[level] ?? 'log' : type === 'timing' ? 'timeEnd' : type, args: parameters, text: parameters.length ? parameters.map(preview).join(' ') : text,
+    location: { url: frame?.url ?? url ?? '', lineNumber: (frame?.lineNumber ?? line ?? 1) - 1, columnNumber: (frame?.columnNumber ?? column ?? 1) - 1 },
+  }
+}
+
+class WebKitWorker implements WorkerDriver {
+  readonly ready = Promise.resolve()
+  readonly client: Line
+  /** Settles once the worker runs its own code, or is gone. */
+  readonly started: Promise<unknown>
+  constructor(target: Target, readonly id: string, readonly url: string, heard: (message: ConsoleInfo) => void) {
+    this.client = new Line(id, (message) => target.send('Worker.sendMessageToWorker', { workerId: id, message }))
+    this.client.on('Console.messageAdded', ({ message }) => heard({ ...said(message), worker: this }))
+    this.client.post('Runtime.enable')
+    this.client.post('Console.enable')
+    target.post('Worker.initialized', { workerId: id })
+    this.started = this.client.send('Runtime.evaluate', { expression: '0' }).catch(() => {})
+  }
+  evaluate(expression: string) { return run(this.client, 'Runtime.evaluate', { expression, returnByValue: false }) }
+  call(objectId: string, functionDeclaration: string, args: RemoteArg[], returnByValue: boolean) { return run(this.client, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, awaitPromise: true }) }
+  release(objectId: string) { this.client.post('Runtime.releaseObject', { objectId }) }
 }
 
 export class WebKitBrowser implements BrowserDriver {
@@ -86,6 +129,7 @@ export class WebKitBrowser implements BrowserDriver {
   }
   page(id: string) { return this.pages.get(id) }
   async newContext(options: ContextDriverOptions) {
+    if (options.login?.username) throw new Error('browser.newContext: a proxy that asks for a username works in Chromium only')
     const { browserContextId } = await this.pipe.send('Playwright.createContext', options.proxy ? { proxyServer: options.proxy.server, proxyBypassList: options.proxy.bypass } : {})
     const context = new WebKitContext(this, browserContextId, options)
     this.contexts.set(browserContextId, context)
@@ -127,6 +171,7 @@ class WebKitContext implements ContextDriver {
     this.permissions.set(origin ?? '*', permissions)
     await Promise.all(this.browserPages().map((page) => page.applyPermissions()))
   }
+  async cancelDownload(uuid: string) { await this.browser.pipe.send('Playwright.cancelDownload', { uuid }) }
   async clearPermissions() {
     this.permissions.clear()
     await Promise.all(this.browserPages().map((page) => page.proxy('Emulation.resetPermissions')))
@@ -202,7 +247,7 @@ class WebKitPage implements PageDriver {
 
   private targetCreated(info: Json) {
     if (info.type !== 'page') return
-    const target = new Target(this, info.targetId)
+    const target = new Target(info.targetId, (message) => this.proxy('Target.sendMessageToTarget', { targetId: info.targetId, message }))
     this.targets.set(info.targetId, target)
     const provisional = Boolean(info.isProvisional)
     if (!provisional) this.target = target
@@ -218,7 +263,7 @@ class WebKitPage implements PageDriver {
     const next = this.targets.get(newId)
     if (!next) return
     const old = this.targets.get(oldId)
-    if (old) { this.host.contextsCleared(old); this.targets.delete(oldId); old.end() }
+    if (old) { this.host.contextsCleared(old); for (const id of [...old.crew.keys()]) this.workerGone(old, id); this.targets.delete(oldId); old.end() }
     this.target = next
     for (const [name, params] of this.held.splice(0)) next.emit(name, params)
   }
@@ -229,7 +274,7 @@ class WebKitPage implements PageDriver {
     const jobs = [
       target.send('Page.enable'),
       target.send('Page.getResourceTree', {}, ({ frameTree }) => { if (target === this.target) this.adoptTree(frameTree) }),
-      target.send('Runtime.enable'), target.send('Console.enable'), target.send('Network.enable'),
+      target.send('Runtime.enable'), target.send('Console.enable'), target.send('Network.enable'), target.send('Worker.enable'),
       ...this.bindings.map((name) => target.send('Runtime.addBinding', { name })),
       ...this.mediaJobs(target),
       target.send('Page.setBootstrapScript', { source: this.bootstrap() }),
@@ -301,19 +346,21 @@ class WebKitPage implements PageDriver {
     on('Runtime.executionContextCreated', ({ context }) => { if (context.type === 'normal') this.host.contextCreated(context.frameId, context.id, target) })
     on('Runtime.bindingCalled', ({ name, argument, contextId }) => this.host.bindingCalled(name, argument, contextId))
     on('Console.messageAdded', ({ message }) => {
-      const { level, text, parameters = [], source, type } = message
-      const [frame] = message.stackTrace?.callFrames ?? message.stackTrace ?? []
+      const { level, text, source } = message
       if (level === 'error' && source === 'javascript') {
-        const match = /^([A-Z]\w*(?:Error|Exception)?): ([\s\S]*)$/.exec(text)
+        const match = /^(Unhandled Promise Rejection|[A-Z]\w*(?:Error|Exception)?): ([\s\S]*)$/.exec(text)
         const lines = (message.stackTrace?.callFrames ?? []).map((entry: Json) => `    at ${entry.functionName || 'unknown'} (${entry.url}:${entry.lineNumber}:${entry.columnNumber})`)
         return this.host.pageError({ name: match?.[1] ?? 'Error', message: match?.[2] ?? text, stack: [text, ...lines].join('\n') })
       }
-      const kind = type === 'log' || !type ? ({ warning: 'warning', error: 'error', info: 'info', debug: 'debug' } as Record<string, string>)[level] ?? 'log' : type === 'timing' ? 'timeEnd' : type
-      this.host.consoleMessage({
-        type: kind, args: parameters, text: parameters.length ? parameters.map(preview).join(' ') : text,
-        location: { url: frame?.url ?? message.url ?? '', lineNumber: (frame?.lineNumber ?? message.line ?? 1) - 1, columnNumber: (frame?.columnNumber ?? message.column ?? 1) - 1 },
-      })
+      this.host.consoleMessage(said(message))
     })
+    on('Worker.workerCreated', ({ workerId, url }) => {
+      const worker = new WebKitWorker(target, workerId, url, (message) => this.host.consoleMessage(message))
+      target.crew.set(workerId, worker)
+      this.host.workerStarted(worker)
+    })
+    on('Worker.dispatchMessageFromWorker', ({ workerId, message }) => target.crew.get(workerId)?.client.receive(message))
+    on('Worker.workerTerminated', ({ workerId }) => this.workerGone(target, workerId))
     on('Page.fileChooserOpened', ({ frameId, element }) => this.host.fileChooserOpened(frameId, { objectId: element.objectId }, /multiple/.test(element.description ?? '')))
     on('Network.requestWillBeSent', (event) => {
       const { request, requestId } = event
@@ -334,12 +381,28 @@ class WebKitPage implements PageDriver {
       else this.intercepted.set(event.requestId, event)
     })
     on('Network.responseReceived', ({ requestId, response }) => this.response(requestId, response))
-    on('Network.loadingFinished', ({ requestId }) => { this.sent.delete(requestId); this.host.requestFinished(requestId) })
+    on('Network.loadingFinished', ({ requestId, metrics }) => {
+      this.sent.delete(requestId)
+      const [, ipAddress, port] = /^(.*)[:.](\d+)$/.exec(metrics?.remoteAddress ?? '') ?? []
+      const seen = this.certificates.get(requestId)
+      this.certificates.delete(requestId)
+      this.host.requestFinished(requestId, metrics && {
+        protocol: metrics.protocol, headersSize: metrics.responseHeaderBytesReceived, bodySize: metrics.responseBodyBytesReceived, remoteAddress: ipAddress ? { ipAddress: ipAddress.replace(/^\[|\]$/g, ''), port: Number(port) } : undefined,
+        certificate: seen && { protocol: metrics.securityConnection?.protocol, subjectName: seen.subject, validFrom: seen.validFrom, validTo: seen.validUntil },
+      })
+    })
     on('Network.loadingFailed', ({ requestId, errorText, canceled }) => { this.sent.delete(requestId); this.host.requestFailed(requestId, errorText || (canceled ? 'Load request cancelled' : 'Load failed')) })
     on('Network.webSocketCreated', ({ requestId, url }) => this.host.socketOpened(requestId, url))
     on('Network.webSocketFrameSent', ({ requestId, response }) => this.host.socketFrame(requestId, 'sent', response.payloadData))
     on('Network.webSocketFrameReceived', ({ requestId, response }) => this.host.socketFrame(requestId, 'received', response.payloadData))
     on('Network.webSocketClosed', ({ requestId }) => this.host.socketClosed(requestId))
+  }
+  private workerGone(target: Target, id: string) {
+    const worker = target.crew.get(id)
+    if (!worker) return
+    target.crew.delete(id)
+    worker.client.end()
+    this.host.workerEnded(worker)
   }
   private readonly sent = new Map<string, Json>()
   private readonly pausedOn = new Map<string, Target>()
@@ -350,8 +413,15 @@ class WebKitPage implements PageDriver {
       postData: request.postData === undefined ? undefined : Buffer.from(request.postData, 'base64'), resourceType: resourceType(sent.type ?? 'Other'),
     })
   }
+  private readonly certificates = new Map<string, Json>()
   private response(id: string, response: Json) {
-    this.host.responseReceived({ id, url: response.url, status: response.status, statusText: response.statusText, headers: lower(response.headers), fromCache: response.source === 'memory-cache' || response.source === 'disk-cache', timing: response.timing })
+    const { requestHeaders } = response
+    if (requestHeaders && Object.keys(requestHeaders).length) this.host.rawHeaders(id, 'request', [...Object.entries(requestHeaders).map(([name, value]) => ({ name, value: String(value) })), ...('host' in lower(requestHeaders) ? [] : [{ name: 'Host', value: new URL(response.url).host }])])
+    if (response.security?.certificate) this.certificates.set(id, response.security.certificate)
+    // Several cookies arrive as one value with this word between them.
+    const headers = lower(response.headers)
+    if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replaceAll('playwright-set-cookie-separator', '\n')
+    this.host.responseReceived({ id, url: response.url, status: response.status, statusText: response.statusText, headers, fromCache: response.source === 'memory-cache' || response.source === 'disk-cache', timing: response.timing && timingOf(response.timing) })
   }
   loadFailed(loaderId: string, error: string) { this.host.navigationFailed(undefined, loaderId, error) }
   destroyed() {
@@ -362,25 +432,28 @@ class WebKitPage implements PageDriver {
   }
 
   async evaluate(contextId: number, expression: string): Promise<Remote> {
-    const { result, wasThrown } = await this.target.send('Runtime.evaluate', { expression, contextId, returnByValue: false, emulateUserGesture: true })
-    if (wasThrown) throw asThrown(result)
-    return result
+    return run(this.target, 'Runtime.evaluate', { expression, contextId, returnByValue: false, emulateUserGesture: true })
   }
   async call(objectId: string, functionDeclaration: string, args: RemoteArg[], returnByValue: boolean): Promise<Remote> {
-    const { result, wasThrown } = await this.target.send('Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, emulateUserGesture: true, awaitPromise: true })
-    if (wasThrown) throw asThrown(result)
-    return result
+    return run(this.target, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, emulateUserGesture: true, awaitPromise: true })
   }
   release(objectId: string) { this.target.post('Runtime.releaseObject', { objectId }) }
 
+  /** WebKit crashes about once in 50 times when a page leaves while a worker is still starting, so that is waited for. A worker with no script yet gets half a second. */
+  private async workersUp() {
+    const { crew } = this.target
+    if (crew.size) await Promise.race([Promise.all([...crew.values()].map((worker) => worker.started)), new Promise((resolve) => setTimeout(resolve, 500).unref())])
+  }
   async navigate(frameId: string, url: string, referrer?: string) {
+    await this.workersUp()
     try {
       const { loaderId } = await this.browser.pipe.send('Playwright.navigate', { url, pageProxyId: this.id, frameId, referrer })
       return { loaderId: loaderId || undefined }
     } catch (error) { return { error: (error as Error).message.replace(/^Playwright\.navigate: /, '') } }
   }
-  async reload() { await this.target.send('Page.reload') }
+  async reload() { await this.workersUp(); await this.target.send('Page.reload') }
   async history(delta: number) {
+    await this.workersUp()
     try { await this.target.send(delta < 0 ? 'Page.goBack' : 'Page.goForward'); return true } catch (error) {
       if (/Failed to go/.test((error as Error).message)) return false
       throw error
@@ -478,6 +551,7 @@ class WebKitPage implements PageDriver {
   async close(runBeforeUnload: boolean) { await this.browser.pipe.send('Playwright.closePage', { pageProxyId: this.id, runBeforeUnload }).catch(() => {}) }
 }
 
+const timingOf = (timing: Json) => ({ domainLookupStart: timing.domainLookupStart, domainLookupEnd: timing.domainLookupEnd, connectStart: timing.connectStart, secureConnectionStart: timing.secureConnectionStart, connectEnd: timing.connectEnd, requestStart: timing.requestStart, responseStart: timing.responseStart })
 const resourceType = (type: string) => ({ Document: 'document', StyleSheet: 'stylesheet', Image: 'image', Font: 'font', Script: 'script', XHR: 'xhr', Fetch: 'fetch', Ping: 'ping', Beacon: 'beacon', WebSocket: 'websocket', EventSource: 'eventsource' } as Record<string, string>)[type] ?? 'other'
 
 /** Shared modifier bits are Chromium's: alt 1, control 2, meta 4, shift 8. WebKit counts shift 1, control 2, alt 4, meta 8. */

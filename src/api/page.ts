@@ -1,12 +1,17 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { Emulation, PageDriver, PageHost, Paused, Rect, Remote, RequestInfo, ResponseInfo, Size } from '../engine/driver.ts'
-import { deadline, Emitter, functionText, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type UrlMatch } from './util.ts'
+import type { ConsoleInfo, RouteRules, Emulation, PageDriver, PageHost, Paused, Rect, Remote, RequestInfo, ResponseEnd, ResponseInfo, Header, Size, WorkerDriver } from '../engine/driver.ts'
+import { broadPattern, deadline, Emitter, functionText, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type EventOptions, type UrlMatch } from './util.ts'
 import { Frame, World, type NavigateOptions, type WaitUntil } from './frame.ts'
 import { ElementHandle, JSHandle } from './handle.ts'
-import { Locator, LocatorOwner, setFiles } from './locator.ts'
+import { Locator, LocatorOwner, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import { Keyboard, Mouse, Touchscreen } from './input.ts'
-import { Request, Response, Route, runRoutes, WebSocket, type FilePayload, type RouteEntry, type RouteHandler } from './network.ts'
+import { Request, Response, Route, runRoutes, WebSocket, routeEntry, stopRoutes, type RouteEntry, type RouteHandler, type StopBehavior } from './network.ts'
+import type { RouteFromHar } from './har.ts'
+import { SocketDesk, socketScript, type SocketEntry } from './sockets.ts'
+import { WebStorage } from './storage.ts'
+import { Coverage } from './coverage.ts'
+import { Worker } from './worker.ts'
 import type { BrowserContext } from './context.ts'
 import type { Clock } from './clock.ts'
 import { film, track, type FilmOptions, type Motion, type TrackOptions } from './motion.ts'
@@ -20,12 +25,19 @@ export type ScreenshotOptions = {
 export type MediaOptions = Pick<Emulation, 'media' | 'colorScheme' | 'reducedMotion' | 'forcedColors' | 'contrast'>
 
 export class ConsoleMessage {
-  /** @internal */ constructor(private readonly _page: Page, private readonly _type: string, private readonly _text: string, private readonly _args: Remote[], private readonly _location: { url: string; lineNumber: number; columnNumber: number }) {}
+  /** @internal */ constructor(private readonly _page: Page | null, private readonly _type: string, private readonly _text: string, private readonly _args: Remote[] | undefined, private readonly _location: { url: string; lineNumber: number; columnNumber: number }, private readonly _worker: Worker | null = null) {}
+  private readonly at = Date.now()
   type() { return this._type }
   text() { return this._text }
-  args(): JSHandle[] { return this._args.map((remote) => this._page.mainFrame()._handle(remote)) }
+  args(): JSHandle[] {
+    if (!this._args) throw new Error("consoleMessage.args: the values are kept only while something listens to 'console', so add the listener before the message is written")
+    return this._args.map((remote) => (this._worker ? new JSHandle(this._worker, remote) : this._page!.mainFrame()._handle(remote)))
+  }
+  timestamp() { return this.at }
   location() { return this._location }
   page() { return this._page }
+  /** The worker that wrote it, or null for the page itself. */
+  worker() { return this._worker }
   toString() { return this._text }
 }
 export class Dialog {
@@ -44,7 +56,14 @@ export class FileChooser {
   element() { return this._element }
   isMultiple() { return this.multiple }
   page() { return this._page }
-  async setFiles(files: string | string[] | FilePayload | FilePayload[]) { await setFiles(this._element, files) }
+  async setFiles(files: InputFiles, options?: ActionOptions) { await this._element.setInputFiles(files, options) }
+}
+
+export class WebError {
+  /** @internal */ constructor(private readonly _page: Page, private readonly _error: Error) {}
+  error() { return this._error }
+  page(): Page | null { return this._page }
+  location() { const [, url = '', line = '0', column = '0'] = /((?:https?|file|data|blob|about):[^\s()]*?):(\d+):(\d+)/.exec(this._error.stack ?? '') ?? []; return { url, line: Number(line), column: Number(column) } }
 }
 
 type Commit = { request: Request; _superseded?: boolean }
@@ -62,9 +81,18 @@ export class Page extends LocatorOwner implements PageHost {
   private main!: Frame
   private closing = false
   private isGone = false
-  private readonly requests = new Map<string, Request>()
+  private readonly network = new Map<string, Request>()
+  private readonly said: { message: ConsoleMessage; visit: number }[] = []
+  private readonly thrown: { error: Error; visit: number }[] = []
+  /** Counts the documents the page has shown, so what it said can be told apart by visit. */
+  private visit = 0
+  readonly localStorage = new WebStorage(this, 'localStorage')
+  readonly sessionStorage = new WebStorage(this, 'sessionStorage')
+  readonly coverage = new Coverage(this)
   private readonly sockets = new Map<string, WebSocket>()
   private readonly routes: RouteEntry[] = []
+  private readonly socketRoutes: SocketEntry[] = []
+  private readonly desk = new SocketDesk(this, () => [...[...this.socketRoutes].reverse(), ...[...this._context._socketRoutes].reverse()])
   private readonly bindings = new Map<string, (source: any, ...args: any[]) => unknown>()
   private readonly scripts: string[] = []
   private timeout?: number
@@ -104,15 +132,19 @@ export class Page extends LocatorOwner implements PageHost {
     for (const child of [...frame._children]) this.frameDetached(child._id)
     this.frameMap.delete(id)
     frame._detach()
+    this.desk.left(frame)
     this.emit('framedetached', frame)
   }
   frameNavigated({ id, parentId, url, name, loaderId }: { id: string; parentId?: string; url: string; name?: string; loaderId?: string }, initial: boolean) {
     if (!this.frameMap.has(id)) this.frameAttached(id, parentId)
     const frame = this.frameMap.get(id)!
+    if (frame === this.main && !initial) this.visit++
     if (initial && frame._loaderId === loaderId && frame._url === url) return
     for (const child of [...frame._children]) this.frameDetached(child._id)
+    if (!initial) this.desk.left(frame)
     frame._committed(url, name, loaderId)
     frame._moves++
+    if (!this._backstage) this._context._went(url)
     if (initial && url === 'about:blank') { frame._events.add('domcontentloaded'); frame._events.add('load') }
     if (!initial) this.emit('framenavigated', frame)
   }
@@ -156,20 +188,39 @@ export class Page extends LocatorOwner implements PageHost {
   }
   contextDestroyed(contextId: any, key: object) { for (const frame of this.frameMap.values()) frame._dropWorld((world) => world.id === contextId && world.key === key) }
   contextsCleared(key: object, frameId?: string) { for (const frame of this.frameMap.values()) if (!frameId || frame._id === frameId) frame._dropWorld((world) => world.key === key) }
-  consoleMessage({ type, text, args, location }: { type: string; text: string; args: Remote[]; location: { url: string; lineNumber: number; columnNumber: number } }) {
+  consoleMessage({ type, text, args, location, worker: driver }: ConsoleInfo) {
+    const worker = driver ? this.crew.get(driver) ?? null : null
     if (type === 'error') this.note('console', text)
-    const heard = this.events.listenerCount('console') || this._context._listenerCount('console')
-    if (heard) this.emit('console', new ConsoleMessage(this, type, text, args, location))
+    const heard = this.events.listenerCount('console') || this._context._listenerCount('console') || worker?._heard('console')
+    const message = new ConsoleMessage(this, type, text, heard || !args.some((arg) => arg.objectId) ? args : undefined, location, worker)
+    this.said.push({ message, visit: this.visit })
+    if (this.said.length > 200) this.said.shift()
+    if (heard) { worker?._emit('console', message); this.emit('console', message) }
     // Arguments nobody reads would pin page memory for the life of the page.
-    else for (const arg of args) if (arg.objectId) this.driver.release(arg.objectId)
+    else for (const arg of args) if (arg.objectId) (driver ?? this.driver).release(arg.objectId)
+  }
+  private readonly crew = new Map<WorkerDriver, Worker>()
+  workerStarted(driver: WorkerDriver) {
+    const worker = new Worker(driver, () => this._timeout())
+    this.crew.set(driver, worker)
+    this.emit('worker', worker)
+  }
+  workerEnded(driver: WorkerDriver) {
+    const worker = this.crew.get(driver)
+    this.crew.delete(driver)
+    worker?._closed()
   }
   pageError({ name, message, stack }: { name: string; message: string; stack: string }) {
+    // WebKit throws these in the old page when a test moves on while it still loads. The page did nothing wrong.
+    if (this._goingTo && /^(TypeError: )?(Importing a module script failed|Load failed)\.?$/.test(message)) return
     this.note('error', `${name}: ${message}`)
     const error = new Error(message)
     error.name = name
     error.stack = stack
+    this.thrown.push({ error, visit: this.visit })
+    if (this.thrown.length > 200) this.thrown.shift()
     this.emit('pageerror', error)
-    this._context._emit('weberror', { error: () => error, page: () => this })
+    this._context._emit('weberror', new WebError(this, error))
   }
   private note(kind: 'console' | 'error' | 'request', text: string) { this._trouble.push({ kind, text: text.slice(0, 2000), at: Date.now() }); if (this._trouble.length > 200) this._trouble.shift() }
   dialogOpened(info: { type: string; message: string; defaultValue: string; answer: (accept: boolean, text?: string) => Promise<void> }) {
@@ -177,13 +228,16 @@ export class Page extends LocatorOwner implements PageHost {
     const dialog = new Dialog(this, info)
     const heard = this.events.listenerCount('dialog') + this._context._listenerCount('dialog')
     if (heard) { this.emit('dialog', dialog); return }
+    // In a browser we joined, a tab we never touched has a person in front of it.
+    if (this.driver.untouched) return
     // Nobody listens, so answer it: a page that waits on a dialog is a page that hangs.
     void (info.type === 'beforeunload' ? dialog.accept() : dialog.dismiss()).catch(() => {})
   }
   bindingCalled(name: string, payload: string, contextId: any) {
     const frame = [...this.frameMap.values()].find((entry) => (entry as any).world?.id === contextId) ?? this.main
     if (name !== '__bonkerCall') return
-    const { name: called, id, args } = JSON.parse(payload)
+    const { name: called, id, args, socket } = JSON.parse(payload)
+    if (socket) return this.desk.hear(socket, frame)
     const handler = this.bindings.get(called) ?? this._context._bindings.get(called)
     void (async () => {
       let answer: { v?: unknown; e?: { message: string; stack?: string } }
@@ -200,7 +254,7 @@ export class Page extends LocatorOwner implements PageHost {
     })().catch(() => {})
   }
   requestSent(info: RequestInfo) {
-    const from = info.redirectedFrom ? this.requests.get(info.redirectedFrom) : undefined
+    const from = info.redirectedFrom ? this.network.get(info.redirectedFrom) : undefined
     const frame = info.frameId ? this.frameMap.get(info.frameId) : undefined
     const request = new Request(this, info, frame ?? this.main)
     if (from) {
@@ -211,31 +265,46 @@ export class Page extends LocatorOwner implements PageHost {
       frame?._inflight.delete(info.id)
       this.emit('requestfinished', from)
     }
-    this.requests.set(info.id, request)
+    this.network.set(info.id, request)
+    const hop = this.hop(info.id)
+    const place = hop.requests.push(request) - 1
+    for (const side of ['request', 'response'] as const) { const early = hop[side][place]; if (early) request._setRaw(side, early) }
     if (info.documentId) this._documents.set(info.documentId, { request })
     if (frame && info.resourceType !== 'websocket' && info.resourceType !== 'eventsource') { frame._inflight.add(info.id); if (codeTypes.has(info.resourceType)) frame._code.add(info.id); frame._idle() }
     const paused = this.pausedFirst.get(info.id)
     if (paused) { this.pausedFirst.delete(info.id); this.offer(request, paused) }
-    else if (!this._routing()) this.emit('request', request)
+    else if (!this.stops(info.url)) this.tell(request)
     else this.unannounced.add(request)
+  }
+  private readonly hops = new Map<string, { requests: Request[]; request: (Header[] | undefined)[]; response: (Header[] | undefined)[] }>()
+  private hop(id: string) { let known = this.hops.get(id); if (!known) this.hops.set(id, known = { requests: [], request: [], response: [] }); return known }
+  /** A redirect keeps its id, so the nth headers belong to the nth request with that id. They may arrive before it does. */
+  rawHeaders(id: string, side: 'request' | 'response', headers: Header[]) {
+    const known = this.hop(id)
+    const place = known[side].push(headers) - 1
+    known.requests[place]?._setRaw(side, headers)
   }
   /** With routing on, a request is announced when it pauses, so handlers and events agree on order. */
   private readonly unannounced = new Set<Request>()
-  private announce(request: Request) { if (this.unannounced.delete(request)) this.emit('request', request) }
+  private announce(request: Request) { if (this.unannounced.delete(request)) this.tell(request) }
+  private tell(request: Request) { if (!request._announced) { request._announced = true; this.emit('request', request) } }
   responseReceived(info: ResponseInfo) {
     this.traffic = performance.now()
-    const request = this.requests.get(info.id)
+    const request = this.network.get(info.id)
     if (!request) return
     this.announce(request)
+    // An answer that never touched the network has no raw headers, and must not take the next one's.
+    if (!info.raw) { const hop = this.hop(info.id); for (const side of ['request', 'response'] as const) while (hop[side].length < hop.requests.length) hop[side].push(undefined) }
     const response = new Response(request, info)
     request._response = response
     request._answer()
     if (info.status >= 400) this.note('request', `${request.method()} ${info.url} answered ${info.status}`)
     this.emit('response', response)
   }
-  requestFinished(id: string) {
-    const request = this.requests.get(id)
+  requestFinished(id: string, end?: ResponseEnd) {
+    const request = this.network.get(id)
     if (!request) return
+    request._end = end
     this.announce(request)
     request._finished = true
     request._ended = Date.now() - request._info.time
@@ -243,7 +312,7 @@ export class Page extends LocatorOwner implements PageHost {
     this.emit('requestfinished', request)
   }
   requestFailed(id: string, error: string) {
-    const request = this.requests.get(id)
+    const request = this.network.get(id)
     if (!request) return
     this.announce(request)
     request._failure = error
@@ -262,14 +331,15 @@ export class Page extends LocatorOwner implements PageHost {
     if (frame?._leaving && request.isNavigationRequest() && [204, 205].includes(request._response?.status() ?? 0)) { frame._leaving = undefined; frame._changed() }
   }
   requestPaused(paused: Paused) {
-    const request = paused.requestId ? this.requests.get(paused.requestId) : undefined
+    const request = paused.requestId ? this.network.get(paused.requestId) : undefined
     if (request) return this.offer(request, paused)
     if (paused.requestId) { this.pausedFirst.set(paused.requestId, paused); return }
     void this.driver.proceed(paused, {}).catch(() => {})
   }
   private offer(request: Request, paused: Paused) {
-    if (this.unannounced.has(request)) this.announce(request)
-    else this.emit('request', request)
+    this.unannounced.delete(request)
+    this.tell(request)
+    request._setRaw('request', Object.entries(paused.headers).map(([name, value]) => ({ name, value })))
     const route = new Route(this, request, paused)
     void runRoutes(route, request, [this.routes, this._context._routes], this._baseURL()).then(async (handled) => { if (!handled) await route.continue() }, (error) => {
       // A handler that throws must not leave the page waiting forever, nor be hidden.
@@ -283,19 +353,45 @@ export class Page extends LocatorOwner implements PageHost {
   /** @internal */ _onFrameShot?: (data: Buffer, timestamp: number) => void
   screencastFrame(data: Buffer, timestamp: number) { this._onFrameShot?.(data, timestamp) }
   crashed() { this._gone.end(new Error('Page crashed')); this.emit('crash', this) }
+  /** Navigations that a recording sent elsewhere, by the document they started as.
+   * @internal */
+  readonly _moved = new Map<string, { loaderId?: string }>()
+  /** @internal */ async _moveOn(request: Request, url: string) {
+    const step: { loaderId?: string } = {}
+    this._moved.set(request._info.documentId!, step)
+    step.loaderId = (await this.driver.navigate(request.frame()._id, url, request.headers().referer)).loaderId
+    request.frame()._changed()
+  }
+  /** Ends the work in progress with the caller's own words, before the page itself goes.
+   * @internal */
+  _endWith(reason: string) {
+    this.closing = true
+    this._gone.end(new Error(reason))
+    for (const frame of this.frameMap.values()) frame._dropWorld(() => true, reason)
+  }
+  private leave!: () => void
+  private readonly left = new Promise<void>((resolve) => { this.leave = resolve })
   closed() {
     if (this.isGone) return
     this.isGone = true
+    this.leave()
     this._gone.end(new Error('Target page, context or browser has been closed'))
     for (const frame of this.frameMap.values()) frame._detach()
+    this.desk.left()
+    for (const driver of [...this.crew.keys()]) this.workerEnded(driver)
     this._context._pageClosed(this)
     this.emit('close', this)
   }
 
   // ---- plumbing
 
+  /** A tab the context opened for itself, which nobody hears about.
+   * @internal */
+  _backstage = false
   private emit(name: string, payload: any) {
+    if (this._backstage) return
     this.events.emit(name, payload)
+    for (const recorder of this._context._recorders) recorder.heard(name, payload, this)
     if (['console', 'dialog', 'request', 'response', 'requestfinished', 'requestfailed'].includes(name)) this._context._emit(name, payload)
   }
   on(name: string, handler: (payload: any) => any): this { this.events.on(name, handler); if (name === 'filechooser') void this.chooser(true); return this }
@@ -304,7 +400,7 @@ export class Page extends LocatorOwner implements PageHost {
   prependListener(name: string, handler: (payload: any) => any): this { this.events.prependListener(name, handler); return this }
   off(name: string, handler: (payload: any) => any): this { this.events.off(name, handler); return this }
   removeListener(name: string, handler: (payload: any) => any): this { return this.off(name, handler) }
-  async removeAllListeners(name?: string) { await this.events.removeAllListeners(name) }
+  async removeAllListeners(name?: string, options?: { behavior?: StopBehavior }) { await this.events.removeAllListeners(name, options) }
   private choosing = false
   private async chooser(on: boolean) { if (this.choosing === on) return; this.choosing = on; await this.driver.setFileChooser(on).catch(() => {}) }
   /** @internal */ _timeout() { return this.timeout ?? this._context._timeout() }
@@ -338,25 +434,36 @@ export class Page extends LocatorOwner implements PageHost {
     const patience = deadline(limit.end === Infinity ? 30_000 : limit.left(), 30_000)
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
-  /** @internal */ async beforeInput() { await this.main._ready() }
+  /** @internal */ async beforeInput() { await this.driver.use?.(); await this.main._shown() }
   /** One element read once, such as its box or its text, has no second chance. Bonker hears of an
    *  element the moment it appears, often before the page has drawn what belongs beside it.
    *  @internal */
   async beforeRead() { await this.main._ready() }
-  /** A page answers input on its next drawn frame, and reading it sooner reads the state before the
-   *  answer. So input marks the page as stale, and the next look at it waits for that frame. Thirty
-   *  key presses in a row wait once, at the end.
+  /** A page answers input in its next frame, and reading it sooner reads the state before the answer. So
+   *  input marks the page as stale, and the next look at it happens in that frame. Thirty key presses in
+   *  a row wait once, at the end.
+   *
+   *  Most of the answer to a click is there at once, and a busy machine can take 200 ms to its next frame,
+   *  with an animation running meanwhile. So that look waits 20 ms at most. A page answers a wheel, a
+   *  resize or a moved pointer only in a frame, so those wait for it.
    *  @internal */
-  async afterInput() {
-    this._stale = true
+  async afterInput(most = 20) {
+    this._stale = Math.max(this._stale, most)
     if (this._slowMo) await sleep(this._slowMo)
   }
-  /** @internal */ _stale = false
-  private refreshing?: Promise<void>
-  /** @internal */ _fresh(): Promise<void> {
-    if (!this._stale) return this.refreshing ?? Promise.resolve()
-    this._stale = false
-    return (this.refreshing = this.nextFrame().finally(() => { this.refreshing = undefined }))
+  /** How long the next look may wait for a frame, in milliseconds. @internal */ _stale = 0
+  private answering = 0
+  /** The test has asked for another page, and this is still the old one. @internal */ _goingTo = false
+  /** Whether the look that is about to happen has to wait for the page's next frame. Call the result once it has happened.
+   *  @internal */
+  _answering(): { most: number; done: () => void } | undefined {
+    const most = this._stale || (this.answering && 20)
+    this._stale = 0
+    if (!most) return
+    // A dialog or a navigation that the input opened stops the page from drawing.
+    if (this._dialogs || this.isGone || this.main._leaving) return
+    this.answering++
+    return { most, done: () => { this.answering-- } }
   }
   /** @internal */ async nextFrame() {
     const elsewhere = () => this._dialogs || this.isGone || this.main._leaving
@@ -374,14 +481,28 @@ export class Page extends LocatorOwner implements PageHost {
   }
   /** @internal */ _initScripts() { return [...this._context._scripts, ...this.scripts] }
   /** @internal */ async _syncScripts() { await this.driver.setInitScripts(this._initScripts()) }
-  /** @internal */ async _syncRouting() { const on = this._routing(); if (on !== this.routingOn) { this.routingOn = on; await this.driver.setRouting(on).catch((error) => { if (!this.isClosed()) throw error }) } }
-  private routingOn = false
+  /** @internal */ async _syncRouting() { if (this.routingChanged()) await this.driver.setRouting(this._routing(), this.rules).catch((error) => { if (!this.isClosed()) throw error }) }
+  private routingKey = 'false'
+  private rules: RouteRules = { patterns: [], alone: true }
+  private catches = /^$/
+  private routingChanged() {
+    const patterns = [...new Set([...this.routes, ...this._context._routes].map(({ match }) => broadPattern(this._baseURL(), match)))]
+    // Pages of one context can share memory, so a file another page loaded could reach this one without asking.
+    this.rules = { patterns: patterns.includes('*') ? ['*'] : patterns, alone: !this.routes.length || !this._context._crowded }
+    const key = this.driver.sorts ? JSON.stringify([this._routing(), this.rules]) : String(this._routing())
+    if (key === this.routingKey) return false
+    this.routingKey = key
+    this.catches = this.driver.sorts ? new RegExp(`^(?:${patterns.map((pattern) => pattern.replace(/[.+^${}()|[\]\\?]/g, '\\$&').replaceAll('*', '.*')).join('|')})$`, 's') : /^/
+    return true
+  }
+  /** Whether a request will be held for a route to look at. */
+  private stops(url: string) { return this._routing() && this.catches.test(url.split('#')[0]!) }
   /** Called before the engine starts the page, so the first document already has everything.
    * @internal */
   _prepare() {
     void this.driver.setInitScripts(this._initScripts())
-    if (this._routing()) { this.routingOn = true; void this.driver.setRouting(true) }
-    if (this._context._bindings.size) void this.driver.addBinding('__bonkerCall').catch(() => {})
+    if (this._routing()) { this.routingChanged(); void this.driver.setRouting(true, this.rules) }
+    if (this._context._bindings.size || this._context._socketRoutes.length) void this.driver.addBinding('__bonkerCall').catch(() => {})
   }
 
   // ---- the page
@@ -422,45 +543,45 @@ export class Page extends LocatorOwner implements PageHost {
   waitForFunction(fn: string | ((arg: any) => any), arg?: unknown, options?: { timeout?: number; polling?: number | 'raf' }) { return this.main.waitForFunction(fn, arg, options) }
   locator(selector: string | Locator, options?: Parameters<Locator['filter']>[0]) { return this.main.locator(selector, options) }
   frameLocator(selector: string) { return this.main.frameLocator(selector) }
-  $(selector: string) { return this.main.$(selector) }
+  $(selector: string, options?: { strict?: boolean }) { return this.main.$(selector, options) }
   $$(selector: string) { return this.main.$$(selector) }
   $eval(selector: string, fn: (element: any, arg: any) => any, arg?: unknown) { return this.main.$eval(selector, fn, arg) }
   $$eval(selector: string, fn: (elements: any[], arg: any) => any, arg?: unknown) { return this.main.$$eval(selector, fn, arg) }
   waitForSelector(selector: string, options?: Parameters<Frame['waitForSelector']>[1]) { return this.main.waitForSelector(selector, options) }
   addScriptTag(options?: Parameters<Frame['addScriptTag']>[0]) { return this.main.addScriptTag(options) }
   addStyleTag(options?: Parameters<Frame['addStyleTag']>[0]) { return this.main.addStyleTag(options) }
-  click(selector: string, options?: any) { return this.main.click(selector, options) }
-  dblclick(selector: string, options?: any) { return this.main.dblclick(selector, options) }
-  tap(selector: string, options?: any) { return this.main.tap(selector, options) }
-  hover(selector: string, options?: any) { return this.main.hover(selector, options) }
-  fill(selector: string, value: string, options?: any) { return this.main.fill(selector, value, options) }
-  type(selector: string, text: string, options?: any) { return this.main.type(selector, text, options) }
-  press(selector: string, key: string, options?: any) { return this.main.press(selector, key, options) }
-  focus(selector: string, options?: any) { return this.main.focus(selector, options) }
-  check(selector: string, options?: any) { return this.main.check(selector, options) }
-  uncheck(selector: string, options?: any) { return this.main.uncheck(selector, options) }
-  setChecked(selector: string, checked: boolean, options?: any) { return this.main.setChecked(selector, checked, options) }
-  selectOption(selector: string, values: any, options?: any) { return this.main.selectOption(selector, values, options) }
-  setInputFiles(selector: string, files: any, options?: any) { return this.main.setInputFiles(selector, files, options) }
-  textContent(selector: string, options?: any) { return this.main.textContent(selector, options) }
-  innerText(selector: string, options?: any) { return this.main.innerText(selector, options) }
-  innerHTML(selector: string, options?: any) { return this.main.innerHTML(selector, options) }
-  inputValue(selector: string, options?: any) { return this.main.inputValue(selector, options) }
-  getAttribute(selector: string, name: string, options?: any) { return this.main.getAttribute(selector, name, options) }
-  isVisible(selector: string) { return this.main.isVisible(selector) }
-  isHidden(selector: string) { return this.main.isHidden(selector) }
-  isEnabled(selector: string, options?: any) { return this.main.isEnabled(selector, options) }
-  isDisabled(selector: string, options?: any) { return this.main.isDisabled(selector, options) }
-  isEditable(selector: string, options?: any) { return this.main.isEditable(selector, options) }
-  isChecked(selector: string, options?: any) { return this.main.isChecked(selector, options) }
-  dispatchEvent(selector: string, type: string, init?: any, options?: any) { return this.main.dispatchEvent(selector, type, init, options) }
-  dragAndDrop(source: string, target: string, options?: any) { return this.main.dragAndDrop(source, target, options) }
+  click(selector: string, options?: PointOptions) { return this.main.click(selector, options) }
+  dblclick(selector: string, options?: PointOptions) { return this.main.dblclick(selector, options) }
+  tap(selector: string, options?: PointOptions) { return this.main.tap(selector, options) }
+  hover(selector: string, options?: PointOptions) { return this.main.hover(selector, options) }
+  fill(selector: string, value: string, options?: ActionOptions) { return this.main.fill(selector, value, options) }
+  type(selector: string, text: string, options?: KeyOptions) { return this.main.type(selector, text, options) }
+  press(selector: string, key: string, options?: KeyOptions) { return this.main.press(selector, key, options) }
+  focus(selector: string, options?: ReadOptions) { return this.main.focus(selector, options) }
+  check(selector: string, options?: PointOptions) { return this.main.check(selector, options) }
+  uncheck(selector: string, options?: PointOptions) { return this.main.uncheck(selector, options) }
+  setChecked(selector: string, checked: boolean, options?: PointOptions) { return this.main.setChecked(selector, checked, options) }
+  selectOption(selector: string, values: OptionValues, options?: ActionOptions) { return this.main.selectOption(selector, values, options) }
+  setInputFiles(selector: string, files: InputFiles, options?: ActionOptions) { return this.main.setInputFiles(selector, files, options) }
+  textContent(selector: string, options?: ReadOptions) { return this.main.textContent(selector, options) }
+  innerText(selector: string, options?: ReadOptions) { return this.main.innerText(selector, options) }
+  innerHTML(selector: string, options?: ReadOptions) { return this.main.innerHTML(selector, options) }
+  inputValue(selector: string, options?: ReadOptions) { return this.main.inputValue(selector, options) }
+  getAttribute(selector: string, name: string, options?: ReadOptions) { return this.main.getAttribute(selector, name, options) }
+  isVisible(selector: string, options?: ReadOptions) { return this.main.isVisible(selector, options) }
+  isHidden(selector: string, options?: ReadOptions) { return this.main.isHidden(selector, options) }
+  isEnabled(selector: string, options?: ReadOptions) { return this.main.isEnabled(selector, options) }
+  isDisabled(selector: string, options?: ReadOptions) { return this.main.isDisabled(selector, options) }
+  isEditable(selector: string, options?: ReadOptions) { return this.main.isEditable(selector, options) }
+  isChecked(selector: string, options?: ReadOptions) { return this.main.isChecked(selector, options) }
+  dispatchEvent(selector: string, type: string, init?: Record<string, unknown>, options?: ReadOptions) { return this.main.dispatchEvent(selector, type, init, options) }
+  dragAndDrop(source: string, target: string, options?: DragOptions) { return this.main.dragAndDrop(source, target, options) }
   /** The whole page as an outline of roles, names and states. With refs, `[ref=e5]` finds the element again. */
   ariaSnapshot(options: { mode?: string; depth?: number; boxes?: boolean; timeout?: number } = {}): Promise<string> { return this.main._call('function(o) { return this.snapshot(o) }', [{ value: { refs: options.mode === 'ai', depth: options.depth, boxes: options.boxes } }], true, deadline(options.timeout, this._timeout())).then(({ value }) => value) }
 
   // ---- waiting for events
 
-  /** @internal */ async _waitForEvent(source: { on(name: string, handler: any): any; off(name: string, handler: any): any }, name: string, options: any = {}, label = 'page.waitForEvent'): Promise<any> {
+  /** @internal */ async _waitForEvent(source: { on(name: string, handler: any): any; off(name: string, handler: any): any }, name: string, options: EventOptions = {}, label = 'page.waitForEvent'): Promise<any> {
     const { predicate, timeout } = typeof options === 'function' ? { predicate: options, timeout: undefined } : options
     const limit = deadline(timeout, this._timeout())
     let stop!: () => void
@@ -471,7 +592,7 @@ export class Page extends LocatorOwner implements PageHost {
     })
     try { return await within(name === 'close' ? wait : Promise.race([wait, this._gone.promise]), limit, () => `${label}: Timeout ${limit.limit}ms exceeded while waiting for event "${name}"`) } finally { stop() }
   }
-  waitForEvent(name: string, options?: any): Promise<any> { return this._waitForEvent(this, name, options) }
+  waitForEvent(name: string, options?: EventOptions): Promise<any> { return this._waitForEvent(this, name, options) }
   waitForRequest(match: UrlMatch | ((request: Request) => boolean | Promise<boolean>), options: { timeout?: number } = {}): Promise<Request> {
     return this._waitForEvent(this, 'request', { ...options, predicate: (request: Request) => (typeof match === 'function' ? (match as any)(request) : urlMatches(this._baseURL(), request.url(), match)) }, `page.waitForRequest(${String(match)})`)
   }
@@ -482,14 +603,14 @@ export class Page extends LocatorOwner implements PageHost {
   // ---- setting it up
 
   viewportSize(): Size | null { return this._emulation.viewport }
-  async setViewportSize(viewport: Size) { this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']); this._stale = true }
+  async setViewportSize(viewport: Size) { this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']); this._stale = 500 }
   async emulateMedia(options: MediaOptions) {
     const next = { ...this._emulation }
     // null goes back to what the browser would do by itself.
     for (const key of ['media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast'] as const) if (options[key] !== undefined) (next as any)[key] = options[key] === null && key !== 'colorScheme' ? undefined : options[key]
     this._emulation = next
     await this.driver.emulate(next, ['media'])
-    this._stale = true
+    this._stale = 500
   }
   async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers: { ...this._context._emulation.headers, ...headers } }; await this.driver.emulate(this._emulation, ['headers']) }
   /** @internal */ async _setOffline(offline: boolean) { this._emulation = { ...this._emulation, offline }; await this.driver.emulate(this._emulation, ['offline']) }
@@ -498,7 +619,7 @@ export class Page extends LocatorOwner implements PageHost {
   async addInitScript(script: string | Function | { path?: string; content?: string }, arg?: unknown) { this.scripts.push(await initScript(script, arg)); await this._syncScripts() }
   async exposeBinding(name: string, handler: (source: any, ...args: any[]) => unknown) { this.bindings.set(name, handler); await this._bind(name, this.scripts) }
   /** @internal */ async _bind(name: string, scripts: string[]) {
-    if (!this.bound) { this.bound = true; await this.driver.addBinding('__bonkerCall').catch(() => {}) }
+    await this._listenIn()
     const source = bindingScript(name)
     if (!scripts.includes(source)) scripts.push(source)
     await this._syncScripts()
@@ -506,23 +627,40 @@ export class Page extends LocatorOwner implements PageHost {
   }
   private bound = false
   async exposeFunction(name: string, handler: (...args: any[]) => unknown) { await this.exposeBinding(name, (_source, ...args) => handler(...args)) }
-  async route(match: UrlMatch, handler: RouteHandler, { times = Infinity }: { times?: number } = {}) { this.routes.push({ match, handler, left: times }); await this._syncRouting() }
+  async route(match: UrlMatch, handler: RouteHandler, { times }: { times?: number } = {}) { this.routes.push(routeEntry(match, handler, times)); await this._syncRouting() }
+  /** Puts the test between the page and its sockets. Counts for documents that load after this. */
+  async routeWebSocket(match: UrlMatch, handler: SocketEntry['handler']) {
+    this.socketRoutes.push({ match, handler })
+    if (!this.scripts.includes(socketScript)) this.scripts.push(socketScript)
+    await this._listenIn()
+    await this._syncScripts()
+  }
+  /** @internal */ async _listenIn() { if (!this.bound) { this.bound = true; await this.driver.addBinding('__bonkerCall').catch(() => {}) } }
   async unroute(match: UrlMatch, handler?: RouteHandler) { for (const entry of [...this.routes]) if (String(entry.match) === String(match) && (!handler || entry.handler === handler)) this.routes.splice(this.routes.indexOf(entry), 1); await this._syncRouting() }
-  async unrouteAll(_options?: { behavior?: string }) { this.routes.length = 0; await this._syncRouting() }
-  async routeFromHAR() { throw new Error('routeFromHAR is not supported yet') }
+  async unrouteAll({ behavior }: { behavior?: StopBehavior } = {}) { const ended = await stopRoutes(this.routes, behavior); await ended(); await this._syncRouting() }
+  /** Answers from a recording instead of the network, or makes that recording with `update`. */
+  async routeFromHAR(path: string, options: RouteFromHar = {}) { await this._context._fromHar(path, options, this) }
   async bringToFront() { await this.driver.bringToFront() }
-  async pause() {}
+  /** Playwright opens its inspector here. Without a window there is nothing to open, and both go on. */
+  async pause() { if (this._context.browser()?._headed) throw new Error("page.pause: Bonker has no inspector window. Use bonker open --headed to look at the page and drive it by hand") }
+  async consoleMessages({ filter = 'since-navigation' }: { filter?: 'all' | 'since-navigation' } = {}): Promise<ConsoleMessage[]> { return this.said.filter(({ visit }) => filter === 'all' || visit === this.visit).map(({ message }) => message) }
+  async clearConsoleMessages() { this.said.length = 0 }
+  async pageErrors({ filter = 'since-navigation' }: { filter?: 'all' | 'since-navigation' } = {}): Promise<Error[]> { return this.thrown.filter(({ visit }) => filter === 'all' || visit === this.visit).map(({ error }) => error) }
+  async clearPageErrors() { this.thrown.length = 0 }
+  /** The last hundred requests the page made. */
+  async requests(): Promise<Request[]> { return [...this.network.values()].slice(-100) }
   opener(): Promise<Page | null> { return Promise.resolve(this.driver.openerId ? this._context.pages().find((page) => (page.driver as any).targetId === this.driver.openerId || (page.driver as any).id === this.driver.openerId) ?? null : null) }
-  workers() { return [] }
+  workers(): Worker[] { return [...this.crew.values()] }
   video() { return this._context._videos.get(this) ?? null }
   async requestGC() { await this.driver.collectGarbage() }
+  async hideHighlight() { await Promise.all(this.frames().map((frame) => frame.evaluate(() => { for (const box of document.querySelectorAll('bonker-highlight')) box.remove() }).catch(() => {}))) }
   isClosed() { return this.isGone || this.closing }
-  async close({ runBeforeUnload = false }: { runBeforeUnload?: boolean; reason?: string } = {}) {
+  async close({ runBeforeUnload = false, reason }: { runBeforeUnload?: boolean; reason?: string } = {}) {
     if (this.isGone) return
     if (!runBeforeUnload) await this._context._videos.get(this)?._stop()
-    const ended = this._gone.promise.catch(() => {})
+    if (reason && !runBeforeUnload) this._endWith(reason)
     await this.driver.close(runBeforeUnload)
-    if (!runBeforeUnload) { this.closing = true; await Promise.race([ended, sleep(2000)]) }
+    if (!runBeforeUnload) { this.closing = true; await Promise.race([this.left, sleep(2000)]) }
   }
   async [Symbol.asyncDispose]() { await this.close() }
 

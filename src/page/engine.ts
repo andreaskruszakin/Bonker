@@ -6,7 +6,8 @@ import {
 import { query, refOf, toRegExp, type Step } from './select.ts'
 import { snapshot, type SnapshotOptions } from './snapshot.ts'
 import { filmControl, track } from './motion.ts'
-import { naming } from './naming.ts'
+import { Values } from './values.ts'
+import { named, naming } from './naming.ts'
 import { nearest } from './nearest.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
@@ -103,7 +104,13 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
     timer = clock.setTimeout(run, 8)
   })
 }
-const frame = () => new Promise<number>((resolve) => real().requestAnimationFrame(() => resolve(real().now())))
+/** The next drawn frame. An iframe that is scrolled away is not drawn at all, so there a timer steps in. */
+const frame = () => new Promise<number>((resolve) => {
+  const clock = real()
+  const done = () => resolve(clock.now())
+  clock.requestAnimationFrame(done)
+  if (window !== window.parent) clock.setTimeout(done, 100)
+})
 
 class Strict extends Error {}
 function one(steps: Step[], handles: Element[], strict: boolean): Element | undefined {
@@ -201,83 +208,9 @@ export type Expectation = {
 }
 type Reading = { pass: boolean; received?: any; missing?: boolean }
 
-class Engine {
+class Engine extends Values {
   private guard?: { hit?: true | string; end: () => void }
 
-  // ---- values in and out
-
-  parse(json: any, handles: any[]): any {
-    const seen: any[] = []
-    const read = (value: any): any => {
-      if (value === null || typeof value !== 'object') return value
-      if (Array.isArray(value)) { const list: any[] = []; seen.push(list); for (const item of value) list.push(read(item)); return list }
-      if ('$b' in value) {
-        const { $b: kind, v } = value
-        switch (kind) {
-          case 'u': return undefined
-          case 'n': return v === '-0' ? -0 : Number(v)
-          case 'i': return BigInt(v)
-          case 'd': return new Date(v)
-          case 'r': return new RegExp(v, value.f)
-          case 'l': return new URL(v)
-          case 'e': { const error = new Error(v); error.name = value.n; error.stack = value.s; return error }
-          case 'h': return handles[v]
-          case 't': { const bytes = Uint8Array.from(atob(v), (char) => char.charCodeAt(0)); return value.k === 'ArrayBuffer' ? bytes.buffer : new (window as any)[value.k](bytes.buffer) }
-          case 's': return seen[v]
-        }
-      }
-      const object: any = {}
-      seen.push(object)
-      for (const key of Object.keys(value)) object[key] = read(value[key])
-      return object
-    }
-    return read(json)
-  }
-
-  /** Values JSON would lose (undefined, NaN, dates, errors, cycles) travel under a `$b` tag. */
-  pack(input: any): any {
-    const seen = new Map<object, number>()
-    const write = (value: any): any => {
-      if (value === undefined || typeof value === 'function' || typeof value === 'symbol') return { $b: 'u' }
-      if (value === null || typeof value === 'string' || typeof value === 'boolean') return value
-      if (typeof value === 'number') return Number.isFinite(value) && !Object.is(value, -0) ? value : { $b: 'n', v: Object.is(value, -0) ? '-0' : String(value) }
-      if (typeof value === 'bigint') return { $b: 'i', v: String(value) }
-      if (value === window) return 'ref: <Window>'
-      if (value instanceof Document) return 'ref: <Document>'
-      if (value instanceof Node) return 'ref: <Node>'
-      if (value instanceof Date) return { $b: 'd', v: Number.isNaN(Number(value)) ? NaN : value.toISOString() }
-      if (value instanceof URL) return { $b: 'l', v: value.href }
-      if (value instanceof RegExp) return { $b: 'r', v: value.source, f: value.flags }
-      if (value instanceof Error) return { $b: 'e', n: value.name, v: value.message, s: String(value.stack ?? '') }
-      const known = seen.get(value)
-      if (known !== undefined) return { $b: 's', v: known }
-      if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-        const bytes = value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
-        let text = ''
-        for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768))
-        return { $b: 't', k: value.constructor.name, v: btoa(text) }
-      }
-      seen.set(value, seen.size)
-      if (Array.isArray(value)) return value.map(write)
-      const keys = Object.keys(value)
-      if (!keys.length && typeof value.toJSON === 'function') { try { return write(value.toJSON()) } catch { /* fall through to an empty object */ } }
-      const out: any = {}
-      for (const key of keys) { let item; try { item = value[key] } catch { continue } out[key] = write(item) }
-      return out
-    }
-    return write(input)
-  }
-
-  private async packed(work: () => any) {
-    try { return { v: this.pack(await work()) } } catch (error) {
-      return { e: error instanceof Error ? { name: error.name, message: error.message, stack: String(error.stack ?? '') } : { name: 'Error', message: typeof error === 'object' ? JSON.stringify(error) : String(error), stack: '' } }
-    }
-  }
-  evaluate(fn: any, arg: any, handles: any[]) { return this.packed(() => fn(this.parse(arg, handles))) }
-  evaluateText(text: string, arg: any, handles: any[]) {
-    return this.packed(() => { const value = (0, eval)(text); return typeof value === 'function' ? value(this.parse(arg, handles)) : value })
-  }
-  handleText(text: string, arg: any, handles: any[]) { const value = (0, eval)(text); return typeof value === 'function' ? value(this.parse(arg, handles)) : value }
   /** Waits for the element, then runs the caller's function on it, in one trip. */
   async evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], timeout: Limit, count: number) {
     const waited = await this.settle(() => until(timeout, () => { const element = one(steps, handles.slice(count), true); return element ? { done: element } : { wait: '' } }))
@@ -466,7 +399,7 @@ class Engine {
   /** How often the page added or removed something, and when it last did, from the moment the engine arrives. */
   private growth = { count: 0, at: real().now() }
   private readonly growing = new MutationObserver(() => { this.growth = { count: this.growth.count + 1, at: real().now() } })
-  constructor() { this.growing.observe(document, { subtree: true, childList: true }) }
+  constructor() { super(); this.growing.observe(document, { subtree: true, childList: true }) }
   /** Resolves once the page has stopped building itself: 30 of its turns in a row changed no element,
    *  and nothing changed one in the last 20 ms either. The turns are what counts on a slow machine,
    *  because they count the page's work and never the clock. A page that never stops gets `most`
@@ -491,6 +424,39 @@ class Engine {
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
+  /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does
+   *  in it, and before it is painted. Painting can take a busy machine 200 ms, and an animation goes on meanwhile. The size of the root is observed
+   *  because a browser reports sizes last, once every animation callback of the frame has run. */
+  async inFrame<T>(work: () => T, most: number): Promise<T> {
+    const clock = real()
+    await new Promise<void>((resolve) => {
+      const late = clock.setTimeout(resolve, most)
+      clock.requestAnimationFrame(() => {
+        const last = new ResizeObserver(() => { last.disconnect(); clock.clearTimeout(late); resolve() })
+        if (document.documentElement) last.observe(document.documentElement)
+        clock.setTimeout(resolve, 0)
+      })
+    })
+    return work()
+  }
+  /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
+   *  in a row within 40 ms. No person could press sooner, and a short animation that such a press starts is
+   *  over before anyone has seen a frame of it. */
+  async shown(most: number) {
+    const clock = real()
+    const painted = () => performance.getEntriesByType('paint').length > 0
+    const waited = !painted()
+    const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
+    const end = clock.now() + most
+    await next()
+    for (let steady = 0, frames = 1, last = clock.now(); (steady < 2 || (!painted() && frames < 3)) && clock.now() < end; frames++) {
+      await next()
+      const now = clock.now()
+      steady = now - last < 40 ? steady + 1 : 0
+      last = now
+    }
+    return waited
+  }
   landed() {
     const { guard } = this
     guard?.end()
@@ -701,7 +667,6 @@ class Engine {
 
   snapshot(options: SnapshotOptions) { return cached(() => snapshot(document.body ?? document.documentElement, options)) }
   refFor(steps: Step[], handles: Element[]) { const element = one(steps, handles, true); return element ? refOf(element) : null }
-  storage() { try { return Object.entries({ ...localStorage }).map(([name, value]) => ({ name, value: String(value) })) } catch { return [] } }
   hideCaret(on: boolean, css = '', stopMotion = false) {
     document.getElementById('__bonker_shot')?.remove()
     this.restoreMotion?.()
@@ -767,7 +732,8 @@ class Engine {
   track = (steps: Step[], handles: Element[], options: any) => track(() => query(steps, document, handles), options)
   film = filmControl
   /** How a test would name this element: the shortest description that finds it and nothing else. */
-  naming(steps: Step[], handles: Element[]) { const element = one(steps, handles, true); return element ? naming(element) : null }
+  naming(steps: Step[], handles: Element[]) { return this.named(steps, handles)?.[0] ?? null }
+  named(steps: Step[], handles: Element[]) { const element = one(steps, handles, true); return element ? named(element) : null }
   /** What to say about a locator that finds nothing. */
   nearest(steps: Step[], handles: Element[]) { return { ...nearest(steps, handles), title: document.title, blank: !document.body?.innerText.trim() && !document.querySelector('canvas,img,svg,video,input,iframe') } }
   /** Role and name of each match, for comparing against another tool. */

@@ -26,6 +26,7 @@ const testHelp = `bonker test [files...]          run a project's tests, Playwri
   --shard <n/total>             one part of the suite
   --browser <name>              chromium or webkit, without a config
   --headed                      show the browser
+  --tsconfig <file>             read import paths from this file, for every import
 `
 function parseTest(args: string[]): Options {
   const options: Options = { files: [], projects: [] }
@@ -59,10 +60,11 @@ function parseTest(args: string[]): Options {
       case '--forbid-only': options.forbidOnly = true; break
       case '--pass-with-no-tests': options.passWithNoTests = true; break
       case '--no-deps': options.noDeps = true; break
+      case '--tsconfig': options.tsconfig = value(); break
       case '--warm': options.warm = true; break
       case '--hold': options.hold = true; break
       case '--patient': process.env.BONKER_PATIENT = '1'; break
-      case '--trace': case '--tsconfig': case '--ui-host': case '--ui-port': value(); break
+      case '--trace': case '--ui-host': case '--ui-port': value(); break
       case '--debug': case '--ui': throw new Error(`${arg} is not available in Bonker. A failed test leaves error-context.md with the page, console and requests in it.`)
       default:
         if (arg.startsWith('-')) throw new Error(`unknown option '${arg}'\n\n${testHelp}`)
@@ -81,6 +83,7 @@ Open a page, act on it, prove it. The browser stays open between commands.
       --size 390x844  --phone  --device "Pixel 7"  --browser webkit
       --scale 1                 pictures and films are 2x without it
       --dark  --reduced-motion  --login login.json  --headed
+      --attach http://127.0.0.1:9222    a tab in a browser that is already open, logins included
   bonker look [target]              the page as an outline. e12 is a ref you can act on
   bonker click <target>             also dblclick, tap, hover, focus, check, uncheck
       --accept ["text"]             say OK to the confirm or prompt it opens

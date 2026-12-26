@@ -1,0 +1,1303 @@
+{
+ "Page": {
+  "members": [
+   "ariaSnapshotJSON",
+   "cancelPickLocator",
+   "pickLocator"
+  ],
+  "properties": [
+   "screencast"
+  ],
+  "options": {
+   "evaluate": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "evaluateHandle": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "addInitScript": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "waitForFunction": {
+    "2": [
+     "signal"
+    ]
+   },
+   "waitForSelector": {
+    "1": [
+     "signal"
+    ]
+   },
+   "ariaSnapshot": {
+    "0": [
+     "signal"
+    ]
+   },
+   "check": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "click": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "dblclick": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "dispatchEvent": {
+    "3": [
+     "signal"
+    ]
+   },
+   "dragAndDrop": {
+    "2": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "fill": {
+    "2": [
+     "signal"
+    ]
+   },
+   "focus": {
+    "1": [
+     "signal"
+    ]
+   },
+   "getAttribute": {
+    "2": [
+     "signal"
+    ]
+   },
+   "goBack": {
+    "0": [
+     "signal"
+    ]
+   },
+   "goForward": {
+    "0": [
+     "signal"
+    ]
+   },
+   "goto": {
+    "1": [
+     "signal"
+    ]
+   },
+   "hover": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "innerHTML": {
+    "1": [
+     "signal"
+    ]
+   },
+   "innerText": {
+    "1": [
+     "signal"
+    ]
+   },
+   "inputValue": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isChecked": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isDisabled": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isEditable": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isEnabled": {
+    "1": [
+     "signal"
+    ]
+   },
+   "press": {
+    "2": [
+     "signal"
+    ]
+   },
+   "reload": {
+    "0": [
+     "signal"
+    ]
+   },
+   "screenshot": {
+    "0": [
+     "signal"
+    ]
+   },
+   "selectOption": {
+    "2": [
+     "signal"
+    ]
+   },
+   "setChecked": {
+    "2": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "setContent": {
+    "1": [
+     "signal"
+    ]
+   },
+   "setInputFiles": {
+    "2": [
+     "signal"
+    ]
+   },
+   "tap": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "textContent": {
+    "1": [
+     "signal"
+    ]
+   },
+   "type": {
+    "2": [
+     "signal"
+    ]
+   },
+   "uncheck": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "waitForEvent": {
+    "1": [
+     "signal"
+    ]
+   },
+   "waitForLoadState": {
+    "1": [
+     "signal"
+    ]
+   },
+   "waitForNavigation": {
+    "0": [
+     "signal"
+    ]
+   },
+   "waitForRequest": {
+    "1": [
+     "signal"
+    ]
+   },
+   "waitForResponse": {
+    "1": [
+     "signal"
+    ]
+   },
+   "waitForURL": {
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "Frame": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "evaluate": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "evaluateHandle": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "waitForFunction": {
+    "2": [
+     "signal"
+    ]
+   },
+   "waitForSelector": {
+    "1": [
+     "signal"
+    ]
+   },
+   "check": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "click": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "dblclick": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "dispatchEvent": {
+    "3": [
+     "signal"
+    ]
+   },
+   "dragAndDrop": {
+    "2": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "fill": {
+    "2": [
+     "signal"
+    ]
+   },
+   "focus": {
+    "1": [
+     "signal"
+    ]
+   },
+   "getAttribute": {
+    "2": [
+     "signal"
+    ]
+   },
+   "goto": {
+    "1": [
+     "signal"
+    ]
+   },
+   "hover": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "innerHTML": {
+    "1": [
+     "signal"
+    ]
+   },
+   "innerText": {
+    "1": [
+     "signal"
+    ]
+   },
+   "inputValue": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isChecked": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isDisabled": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isEditable": {
+    "1": [
+     "signal"
+    ]
+   },
+   "isEnabled": {
+    "1": [
+     "signal"
+    ]
+   },
+   "press": {
+    "2": [
+     "signal"
+    ]
+   },
+   "selectOption": {
+    "2": [
+     "signal"
+    ]
+   },
+   "setChecked": {
+    "2": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "setContent": {
+    "1": [
+     "signal"
+    ]
+   },
+   "setInputFiles": {
+    "2": [
+     "signal"
+    ]
+   },
+   "tap": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "textContent": {
+    "1": [
+     "signal"
+    ]
+   },
+   "type": {
+    "2": [
+     "signal"
+    ]
+   },
+   "uncheck": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "waitForLoadState": {
+    "1": [
+     "signal"
+    ]
+   },
+   "waitForNavigation": {
+    "0": [
+     "signal"
+    ]
+   },
+   "waitForURL": {
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "Locator": {
+  "members": [
+   "ariaSnapshotJSON"
+  ],
+  "properties": [],
+  "options": {
+   "evaluate": {
+    "2": [
+     "exposeFunctions",
+     "signal"
+    ]
+   },
+   "evaluateHandle": {
+    "2": [
+     "exposeFunctions",
+     "signal"
+    ]
+   },
+   "waitForFunction": {
+    "2": [
+     "signal"
+    ]
+   },
+   "ariaSnapshot": {
+    "0": [
+     "signal"
+    ]
+   },
+   "blur": {
+    "0": [
+     "signal"
+    ]
+   },
+   "boundingBox": {
+    "0": [
+     "signal"
+    ]
+   },
+   "check": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "clear": {
+    "0": [
+     "signal"
+    ]
+   },
+   "click": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "dblclick": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "dispatchEvent": {
+    "2": [
+     "signal"
+    ]
+   },
+   "dragTo": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "drop": {
+    "1": [
+     "signal"
+    ]
+   },
+   "fill": {
+    "1": [
+     "signal"
+    ]
+   },
+   "focus": {
+    "0": [
+     "signal"
+    ]
+   },
+   "getAttribute": {
+    "1": [
+     "signal"
+    ]
+   },
+   "hover": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "innerHTML": {
+    "0": [
+     "signal"
+    ]
+   },
+   "innerText": {
+    "0": [
+     "signal"
+    ]
+   },
+   "inputValue": {
+    "0": [
+     "signal"
+    ]
+   },
+   "isChecked": {
+    "0": [
+     "signal"
+    ]
+   },
+   "isDisabled": {
+    "0": [
+     "signal"
+    ]
+   },
+   "isEditable": {
+    "0": [
+     "signal"
+    ]
+   },
+   "isEnabled": {
+    "0": [
+     "signal"
+    ]
+   },
+   "press": {
+    "1": [
+     "signal"
+    ]
+   },
+   "pressSequentially": {
+    "1": [
+     "signal"
+    ]
+   },
+   "screenshot": {
+    "0": [
+     "signal"
+    ]
+   },
+   "scrollIntoViewIfNeeded": {
+    "0": [
+     "signal"
+    ]
+   },
+   "selectOption": {
+    "1": [
+     "signal"
+    ]
+   },
+   "selectText": {
+    "0": [
+     "signal"
+    ]
+   },
+   "setChecked": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "setInputFiles": {
+    "1": [
+     "signal"
+    ]
+   },
+   "tap": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "textContent": {
+    "0": [
+     "signal"
+    ]
+   },
+   "type": {
+    "1": [
+     "signal"
+    ]
+   },
+   "uncheck": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "waitFor": {
+    "0": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "ElementHandle": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "waitForSelector": {
+    "1": [
+     "signal"
+    ]
+   },
+   "check": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "click": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "dblclick": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "fill": {
+    "1": [
+     "signal"
+    ]
+   },
+   "hover": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "press": {
+    "1": [
+     "signal"
+    ]
+   },
+   "screenshot": {
+    "0": [
+     "signal"
+    ]
+   },
+   "scrollIntoViewIfNeeded": {
+    "0": [
+     "signal"
+    ]
+   },
+   "selectOption": {
+    "1": [
+     "signal"
+    ]
+   },
+   "selectText": {
+    "0": [
+     "signal"
+    ]
+   },
+   "setChecked": {
+    "1": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "setInputFiles": {
+    "1": [
+     "signal"
+    ]
+   },
+   "tap": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "type": {
+    "1": [
+     "signal"
+    ]
+   },
+   "uncheck": {
+    "0": [
+     "scroll",
+     "signal"
+    ]
+   },
+   "waitForElementState": {
+    "1": [
+     "signal"
+    ]
+   },
+   "evaluate": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "evaluateHandle": {
+    "2": [
+     "exposeFunctions"
+    ]
+   }
+  }
+ },
+ "JSHandle": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "evaluate": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "evaluateHandle": {
+    "2": [
+     "exposeFunctions"
+    ]
+   }
+  }
+ },
+ "BrowserContext": {
+  "members": [],
+  "properties": [
+   "credentials",
+   "debugger"
+  ],
+  "options": {
+   "addInitScript": {
+    "2": [
+     "exposeFunctions"
+    ]
+   },
+   "storageState": {
+    "0": [
+     "credentials"
+    ]
+   },
+   "waitForEvent": {
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "Browser": {
+  "members": [
+   "bind",
+   "unbind"
+  ],
+  "properties": [],
+  "options": {
+   "newContext": {
+    "0": [
+     "clientCertificates",
+     "logger"
+    ]
+   },
+   "newPage": {
+    "0": [
+     "clientCertificates",
+     "logger"
+    ]
+   }
+  }
+ },
+ "BrowserType": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "connectOverCDP": {
+    "0": [
+     "artifactsDir"
+    ],
+    "1": [
+     "artifactsDir"
+    ]
+   },
+   "connect": {
+    "0": [
+     "exposeNetwork"
+    ],
+    "1": [
+     "exposeNetwork"
+    ]
+   },
+   "launch": {
+    "0": [
+     "artifactsDir",
+     "firefoxUserPrefs",
+     "logger"
+    ]
+   },
+   "launchPersistentContext": {
+    "1": [
+     "artifactsDir",
+     "clientCertificates",
+     "firefoxUserPrefs",
+     "logger"
+    ]
+   },
+   "launchServer": {
+    "0": [
+     "artifactsDir",
+     "firefoxUserPrefs",
+     "host",
+     "logger",
+     "wsPath"
+    ]
+   }
+  }
+ },
+ "Route": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "fetch": {
+    "0": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "WebSocket": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "waitForEvent": {
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "APIRequestContext": {
+  "members": [],
+  "properties": [
+   "tracing"
+  ],
+  "options": {
+   "delete": {
+    "1": [
+     "signal"
+    ]
+   },
+   "fetch": {
+    "1": [
+     "signal"
+    ]
+   },
+   "get": {
+    "1": [
+     "signal"
+    ]
+   },
+   "head": {
+    "1": [
+     "signal"
+    ]
+   },
+   "patch": {
+    "1": [
+     "signal"
+    ]
+   },
+   "post": {
+    "1": [
+     "signal"
+    ]
+   },
+   "put": {
+    "1": [
+     "signal"
+    ]
+   },
+   "storageState": {
+    "0": [
+     "indexedDB",
+     "opfs"
+    ]
+   }
+  }
+ },
+ "FileChooser": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "setFiles": {
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "Worker": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "waitForEvent": {
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "Tracing": {
+  "members": [
+   "startHar",
+   "stopHar"
+  ],
+  "properties": [],
+  "options": {
+   "group": {
+    "1": [
+     "location"
+    ]
+   },
+   "start": {
+    "0": [
+     "live",
+     "name",
+     "screenshots",
+     "snapshots",
+     "sources",
+     "title"
+    ]
+   },
+   "startChunk": {
+    "0": [
+     "name",
+     "title"
+    ]
+   },
+   "stop": {
+    "0": [
+     "path"
+    ]
+   },
+   "stopChunk": {
+    "0": [
+     "path"
+    ]
+   }
+  }
+ },
+ "Screencast": {
+  "whole": true,
+  "members": [
+   "hideActions",
+   "hideOverlays",
+   "showActions",
+   "showChapter",
+   "showOverlay",
+   "showOverlays",
+   "start",
+   "stop"
+  ],
+  "properties": [],
+  "options": {}
+ },
+ "Credentials": {
+  "whole": true,
+  "members": [
+   "create",
+   "delete",
+   "get",
+   "install"
+  ],
+  "properties": [],
+  "options": {}
+ },
+ "Debugger": {
+  "whole": true,
+  "members": [
+   "addListener",
+   "next",
+   "off",
+   "on",
+   "once",
+   "pausedDetails",
+   "prependListener",
+   "removeListener",
+   "requestPause",
+   "resume",
+   "runTo"
+  ],
+  "properties": [],
+  "options": {}
+ },
+ "TestInfo": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "snapshotPath": {
+    "1": [
+     "kind"
+    ]
+   }
+  }
+ },
+ "TestStepInfo": {
+  "whole": true,
+  "members": [
+   "attach",
+   "skip"
+  ],
+  "properties": [
+   "annotations",
+   "titlePath"
+  ],
+  "options": {}
+ },
+ "TestType": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "only": {
+    "1": [
+     "lock"
+    ]
+   },
+   "describe": {
+    "1": [
+     "lock"
+    ]
+   },
+   "skip": {
+    "1": [
+     "lock"
+    ]
+   },
+   "fixme": {
+    "1": [
+     "lock"
+    ]
+   },
+   "fail": {
+    "1": [
+     "lock"
+    ]
+   },
+   "step": {
+    "2": [
+     "location",
+     "params",
+     "subtitle"
+    ]
+   }
+  }
+ },
+ "LocatorAssertions": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "toBeAttached": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeChecked": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeDisabled": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeEditable": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeEmpty": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeEnabled": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeFocused": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeHidden": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeInViewport": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toBeVisible": {
+    "0": [
+     "signal"
+    ]
+   },
+   "toContainClass": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toContainText": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveAccessibleDescription": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveAccessibleErrorMessage": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveAccessibleName": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveAttribute": {
+    "1": [
+     "signal"
+    ],
+    "2": [
+     "signal"
+    ]
+   },
+   "toHaveClass": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveCount": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveCSS": {
+    "2": [
+     "signal"
+    ]
+   },
+   "toHaveId": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveJSProperty": {
+    "2": [
+     "signal"
+    ]
+   },
+   "toHaveRole": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveScreenshot": {
+    "0": [
+     "signal"
+    ],
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveText": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveValue": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveValues": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toMatchAriaSnapshot": {
+    "0": [
+     "name",
+     "signal",
+     "timeout"
+    ],
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "PageAssertions": {
+  "members": [],
+  "properties": [],
+  "options": {
+   "toHaveScreenshot": {
+    "0": [
+     "signal"
+    ],
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveTitle": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toHaveURL": {
+    "1": [
+     "signal"
+    ]
+   },
+   "toMatchAriaSnapshot": {
+    "0": [
+     "name",
+     "signal",
+     "timeout"
+    ],
+    "1": [
+     "signal"
+    ]
+   }
+  }
+ },
+ "TestConfig": {
+  "members": [],
+  "properties": [
+   "build",
+   "captureGitInfo",
+   "failOnFlakyTests",
+   "preserveOutput",
+   "reportSlowTests",
+   "respectGitIgnore",
+   "retryStrategy",
+   "tag",
+   "updateSourceMethod"
+  ],
+  "options": {}
+ },
+ "TestProject": {
+  "members": [],
+  "properties": [
+   "respectGitIgnore"
+  ],
+  "options": {}
+ },
+ "TestConfigWebServer": {
+  "members": [],
+  "properties": [
+   "wait"
+  ],
+  "options": {}
+ },
+ "PlaywrightTestOptions": {
+  "members": [],
+  "properties": [
+   "clientCertificates"
+  ],
+  "options": {}
+ },
+ "PlaywrightWorkerOptions": {
+  "members": [],
+  "properties": [
+   "reuseContext"
+  ],
+  "options": {}
+ },
+ "PlaywrightTestArgs": {
+  "members": [
+   "mount"
+  ],
+  "properties": [],
+  "options": {}
+ }
+}

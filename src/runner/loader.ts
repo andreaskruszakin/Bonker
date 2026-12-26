@@ -31,7 +31,14 @@ function readPaths(file: string, depth = 0): Paths | undefined {
     for (const reference of raw.references ?? []) if (depth < 2) { let path = resolve(dirname(file), reference.path); if (!path.endsWith('.json')) path = join(path, 'tsconfig.json'); const found = readPaths(path, depth + 1); if (found) return found }
   } catch { /* a tsconfig that can't be read has no paths */ }
 }
+let only: { paths: Paths | undefined } | undefined
+/** Reads import paths from this one file for everything, instead of the nearest tsconfig.json to each file. */
+export function useTsconfig(file: string) {
+  if (!existsSync(file)) throw new Error(`${file} does not exist. The tsconfig setting names it`)
+  only = { paths: readPaths(file) }
+}
 function pathsFor(folder: string): Paths | undefined {
+  if (only) return only.paths
   if (projects.has(folder)) return projects.get(folder)
   const file = [join(folder, 'tsconfig.json'), join(folder, 'jsconfig.json')].find((path) => existsSync(path))
   const found = file ? readPaths(file) : dirname(folder) === folder ? undefined : pathsFor(dirname(folder))
@@ -49,7 +56,8 @@ function mapped(specifier: string, from: string): string | undefined {
   }
 }
 
-const withoutComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\/|(^|[^:"'`\\])\/\/[^\n]*/g, (text, before) => (before ?? '') + ' '.repeat(Math.max(0, text.length - (before?.length ?? 0))))
+// Strings are read first, or the glob in route('**/api/**') would open a comment.
+const withoutComments = (code: string) => code.replace(/("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (text, string) => string ?? text.replace(/[^\n]/g, ' '))
 /** Drops imports that only name types. Stripping leaves them behind and Node then looks for them. */
 function dropTypeImports(code: string): string {
   if (!/^\s*import\b/m.test(code)) return code

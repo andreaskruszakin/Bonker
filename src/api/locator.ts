@@ -6,8 +6,8 @@ import type { MouseButton, Rect } from '../engine/driver.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
-import { deadline, isGone, isRegExp, packMatch, patience, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
-import type { FilePayload } from './network.ts'
+import { deadline, functionText, isGone, isRegExp, packMatch, patience, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
+import { payloadOf, type FilePayload } from './network.ts'
 import type { ElementHandle, JSHandle } from './handle.ts'
 import type { Frame } from './frame.ts'
 import type { Modifier } from './input.ts'
@@ -15,12 +15,30 @@ import type { ScreenshotOptions } from './page.ts'
 
 export type ActionOptions = { timeout?: number; force?: boolean; noWaitAfter?: boolean; trial?: boolean; strict?: boolean }
 export type PointOptions = ActionOptions & { position?: { x: number; y: number }; modifiers?: Modifier[]; button?: MouseButton; clickCount?: number; delay?: number; steps?: number }
+export type ReadOptions = { timeout?: number; strict?: boolean }
+export type KeyOptions = ActionOptions & { delay?: number }
+export type DragOptions = PointOptions & { sourcePosition?: { x: number; y: number }; targetPosition?: { x: number; y: number } }
+type OptionValue = { value?: string; label?: string; index?: number }
+export type OptionValues = string | readonly string[] | OptionValue | readonly OptionValue[] | ElementHandle | readonly ElementHandle[] | null
+export type InputFiles = string | readonly string[] | FilePayload | readonly FilePayload[]
 export type ByRoleOptions = { name?: Pattern; description?: Pattern; exact?: boolean; checked?: boolean; pressed?: boolean; disabled?: boolean; expanded?: boolean; selected?: boolean; level?: number; includeHidden?: boolean }
 export type FilterOptions = { hasText?: Pattern; hasNotText?: Pattern; has?: Locator; hasNot?: Locator; visible?: boolean }
 
 const show = (value: Pattern) => (typeof value === 'string' ? `'${value.replace(/'/g, "\\'")}'` : String(value))
 let testIdAttribute = 'data-testid'
 export const setTestIdAttribute = (name: string) => { testIdAttribute = name }
+
+/** Engines a test wrote itself, by name, as the text that builds each one in the page. */
+const customEngines = new Map<string, string>()
+const ownNames = ['css', 'xpath', 'text', 'role', 'id', 'nth', 'visible', 'data-testid', 'data-test-id', 'data-test', 'aria-ref', '_react', '_vue']
+export function registerEngine(name: string, source: string) {
+  if (!/^[\w-]+$/.test(name)) throw new Error('Selector engine name may only contain [a-zA-Z0-9_] characters')
+  if (ownNames.includes(name)) throw new Error(`"${name}" is a predefined selector engine`)
+  if (customEngines.has(name)) throw new Error(`"${name}" selector engine has been already registered`)
+  customEngines.set(name, source)
+}
+/** Runs inside the page, right after Bonker's own code. */
+export const customEngineSource = () => [...customEngines].map(([name, source]) => `__bonkerModule.customEngines[${JSON.stringify(name)}] = ${source};`).join('\n')
 
 const splitChain = (selector: string) => {
   const parts: string[] = []
@@ -48,8 +66,13 @@ export function parseSelector(selector: string): { path: Step[][]; steps: Step[]
   if (known) return known
   const path: Step[][] = []
   let steps: Step[] = []
+  let capture: number | undefined
   for (const part of splitChain(selector)) {
-    const match = /^([a-zA-Z_:-][\w:-]*)=(.*)$/s.exec(part)
+    const match = /^\*?([\w:+-]+)\s*=(.*)$/s.exec(part)
+    if (match && part.startsWith('*')) {
+      if (capture !== undefined) throw new Error('Only one of the selectors can capture using * modifier')
+      capture = steps.length + 1
+    }
     const [engine, body] = match && !part.startsWith('[') ? [match[1]!, match[2]!] : ['', part]
     if (engine === 'text') steps.push({ text: textBody(body), own: true })
     else if (engine === 'xpath' || (!engine && /^(\(*\/\/|\.\.)/.test(part))) steps.push({ xpath: body })
@@ -59,7 +82,7 @@ export function parseSelector(selector: string): { path: Step[][]; steps: Step[]
     else if (engine === 'visible') steps.push({ visible: body === 'true' })
     else if (engine === 'id') steps.push({ css: `[id=${JSON.stringify(body)}]` })
     else if (/^data-(testid|test-id|test)$/.test(engine)) steps.push({ css: `[${engine}=${JSON.stringify(body)}]` })
-    else if (engine === 'internal:control' && body === 'enter-frame') { path.push(steps); steps = [] }
+    else if (engine === 'internal:control' && body === 'enter-frame') { if (capture !== undefined) throw new Error('Can not capture the selector before diving into the frame. Only use * after the last frame has been selected'); path.push(steps); steps = [] }
     else if (engine === 'role') {
       const role = /^\w+/.exec(body)?.[0] ?? ''
       const query: RoleQuery = {}
@@ -70,8 +93,12 @@ export function parseSelector(selector: string): { path: Step[][]; steps: Step[]
         ;(query as any)[key] = typeof value === 'object' && 'text' in value ? { ...value, exact: flag !== 'i' } : value
       }
       steps.push({ role, query })
-    } else steps.push({ css: engine === 'css' ? body : part })
+    } else if (customEngines.has(engine)) steps.push({ custom: engine, body })
+    else if (engine && engine !== 'css' && engine !== 'css:light') throw new Error(`Unknown engine "${engine}" while parsing selector ${selector}`)
+    else steps.push({ css: engine === 'css:light' ? `:light(${body})` : engine ? body : part })
   }
+  // `*css=article >> text=Hello` is the article, not the text in it.
+  if (capture !== undefined && capture < steps.length) steps.push({ has: steps.splice(capture) })
   const out = { path, steps }
   parsed.set(selector, out)
   return out
@@ -113,8 +140,9 @@ export class Locator extends LocatorOwner {
   constructor(readonly _frame: Frame, readonly _path: Step[][], readonly _steps: Step[], readonly _text: string, readonly _handles: ElementHandle[] = []) { super() }
   /** @internal */ _locate(steps: Step[], text: string) { return new Locator(this._frame, this._path, [...this._steps, ...steps], `${this._text}.${text}`, this._handles) }
   toString() { return this._text }
-  description() { return null }
-  describe(text: string) { return new Locator(this._frame, this._path, this._steps, text, this._handles) }
+  private described?: string
+  description() { return this.described ?? null }
+  describe(text: string) { const made = new Locator(this._frame, this._path, this._steps, text, this._handles); made.described = text; return made }
   page() { return this._frame._page }
 
   // ---- narrowing
@@ -127,6 +155,7 @@ export class Locator extends LocatorOwner {
   }
   frameLocator(selector: string) { return new FrameLocator(this.locator(selector)) }
   contentFrame() { return new FrameLocator(this) }
+  visible() { return this.filter({ visible: true }) }
   filter(options: FilterOptions = {}) { const { steps, text } = filterSteps(options); return this._locate(steps, `filter({ ${text} })`) }
   first() { return this._locate([{ nth: 0 }], 'first()') }
   last() { return this._locate([{ nth: -1 }], 'last()') }
@@ -162,10 +191,10 @@ export class Locator extends LocatorOwner {
   }
   /** One question to the page about this locator. Follows it into frames that get replaced.
    * @internal */
-  async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline): Promise<{ value: T; frame: Frame }> {
+  async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline, now = false): Promise<{ value: T; frame: Frame }> {
     for (;;) {
       const frame = await this._enter(limit)
-      try { return { value: await frame._ask<T>(method, this._steps, rest, { handles: this._handles, limit }), frame } } catch (error) {
+      try { return { value: await frame._ask<T>(method, this._steps, rest, { handles: this._handles, limit, now }), frame } } catch (error) {
         if (this._path.length && isGone(error) && !this.page().isClosed() && !limit.over()) { await sleep(5); continue }
         throw error
       }
@@ -216,7 +245,7 @@ export class Locator extends LocatorOwner {
   isEditable(options: { timeout?: number } = {}) { return this.read<boolean>('isEditable', 'editable', undefined, options.timeout) }
   isChecked(options: { timeout?: number } = {}) { return this.read<boolean>('isChecked', 'checked', undefined, options.timeout) }
   /** The element as an outline of roles and names. */
-  ariaSnapshot(options: { timeout?: number; mode?: string } = {}) { return this.read<string>('ariaSnapshot', 'aria', { refs: options.mode === 'ai' }, options.timeout) }
+  ariaSnapshot(options: { timeout?: number; mode?: string; depth?: number; boxes?: boolean } = {}) { return this.read<string>('ariaSnapshot', 'aria', { refs: options.mode === 'ai', depth: options.depth, boxes: options.boxes }, options.timeout) }
   async isVisible(_options?: { timeout?: number }): Promise<boolean> {
     const { value } = await this._ask<boolean>('visible', () => [], deadline(0, 0)).catch((error) => { if (/strict mode/.test(error.message)) throw new Error(`locator.isVisible: ${error.message.replace('%LOCATOR%', this._text)}`); throw error })
     return value
@@ -272,6 +301,24 @@ export class Locator extends LocatorOwner {
     const { value: count } = await frame._call('function(l) { return l.length }', [{ objectId: list.objectId }], true, limit)
     return Promise.all(Array.from({ length: count }, async (_, index) => frame._handle(await frame._call('function(l, i) { return l[i] }', [{ objectId: list.objectId }, { value: index }], false, limit)) as ElementHandle))
   }
+  /** Waits until `fn`, run on the element, says something true. An element that is replaced is looked up again. */
+  async waitForFunction<A = any, E extends SVGElement | HTMLElement = SVGElement | HTMLElement>(fn: string | ((element: E, arg: A) => unknown), arg?: A, options: { timeout?: number } = {}): Promise<void> {
+    const limit = this.limit(options.timeout)
+    const ask = typeof fn === 'string' ? `((element) => { const value = (${fn}); return typeof value === 'function' ? value(element) : value })` : functionText(fn)
+    for (;;) {
+      // It looks for up to a second at a time in the page itself, so a page that went away is noticed.
+      const watch = `(async (element, arg) => { const { setTimeout: later, now } = window.__bonkerClock?.real ?? { setTimeout: window.setTimeout.bind(window), now: () => performance.now() }; const end = now() + ${Math.max(1, Math.min(1000, limit.left()))}; do { if (await ${ask}(element, arg)) return true; await new Promise((go) => later(go, 16)) } while (element.isConnected && now() < end); return false })`
+      const met = await this.evaluateSteps({ toString: () => watch }, arg, false, limit).catch((error) => { if (isGone(error) && !this.page().isClosed()) return sleep(1); throw error })
+      if (met) return
+      if (limit.over()) throw await this.fail('locator.waitForFunction', limit)
+    }
+  }
+  /** The same element by what a person would call it: its role and name, its test id, its text. */
+  async normalize(): Promise<Locator> {
+    await this.waitFor({ state: 'attached' })
+    const { value, frame } = await this._ask<[string, Step[]]>('named', () => [], deadline(0, 0))
+    return new Locator(frame, [], value[1], value[0])
+  }
   async waitFor({ state = 'visible', timeout }: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number } = {}) {
     const limit = this.limit(timeout)
     const absent = state === 'hidden' || state === 'detached'
@@ -286,7 +333,7 @@ export class Locator extends LocatorOwner {
     const limit = deadline(timeout, timeout)
     // Zero means "look once" to an assertion, where it means "no limit" to an action.
     const once = timeout <= 0
-    const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit)
+    const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit, true)
     return value as { done?: { pass: boolean; received: any; missing?: boolean }; failed?: string; log?: string; last?: { pass: boolean; received: any; missing?: boolean } }
   }
 
@@ -301,18 +348,30 @@ export class Locator extends LocatorOwner {
     try {
       for (;;) {
         const { done, frame } = await this.must<{ x: number; y: number }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, ...target }], limit)
+        // A frame inside the page is only known now. If it had yet to be drawn, look for the spot again.
+        if (frame._parent && (await frame._shown())) continue
         if (options.trial) { await frame._ask('landed', [], () => []).catch(() => {}); return }
-        const offset = frame._parent ? await frame._offset() : { x: 0, y: 0 }
+        const offset = frame._parent ? await this.offset(frame, done, limit) : { x: 0, y: 0 }
         if (page._slowMo) await sleep(page._slowMo)
         await act(done.x + offset.x, done.y + offset.y)
         if (options.force) break
-        const landed = await frame._call('function() { return this.landed() }', [], true, deadline(5000, 5000)).then(({ value }) => value, (error) => { if (isGone(error) || frame._detached || error instanceof TimeoutError) return true; throw error })
+        const landed = await frame[target.guard === 'hover' ? '_call' : '_send']('function() { return this.landed() }', [], true, deadline(5000, 5000)).then(({ value }) => value, (error) => { if (isGone(error) || frame._detached || error instanceof TimeoutError) return true; throw error })
         if (landed === true) break
         if (limit.over()) throw await this.fail(`locator.${action}`, limit, landed)
         await sleep(20)
       }
     } finally { if (before) await page.keyboard.hold(before) }
-    await page._afterAction(limit)
+    if (!options.noWaitAfter) await page._afterAction(limit)
+  }
+  /** Where the frame is once the point can be seen. A frame in another process has to ask its parent to scroll, and that takes a moment. */
+  private async offset(frame: Frame, { x, y }: { x: number; y: number }, limit: Deadline) {
+    const page = this.page()
+    const { width, height } = page.viewportSize() ?? await page.mainFrame().evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    for (let look = 0; ; look++) {
+      const at = await frame._offset()
+      if ((x + at.x >= 0 && y + at.y >= 0 && x + at.x <= width && y + at.y <= height) || look === 50 || limit.over()) return at
+      await sleep(20)
+    }
   }
   async click(options: PointOptions = {}) { await this.point('click', options, { enabled: true, guard: 'mouse' }, (x, y) => this.page().mouse.click(x, y, options)) }
   async dblclick(options: PointOptions = {}) { await this.point('dblclick', options, { enabled: true, guard: 'mouse' }, (x, y) => this.page().mouse.click(x, y, { ...options, clickCount: 2 })) }
@@ -332,15 +391,15 @@ export class Locator extends LocatorOwner {
   /** The page settles first: one that is still building may replace the element, and the focus is lost with it. */
   async focus(options: ActionOptions = {}) { await this.page()._beforeAction(); await this.must('locator.focus', 'focus', (left) => [left], this.limit(options.timeout)) }
   async blur(options: ActionOptions = {}) { await this.must('locator.blur', 'blur', (left) => [left], this.limit(options.timeout)) }
-  async press(key: string, options: ActionOptions & { delay?: number } = {}) {
+  async press(key: string, options: KeyOptions = {}) {
     const limit = this.limit(options.timeout)
     await this.page()._beforeAction()
     await this.must('locator.press', 'focus', (left) => [left], limit)
     await this.page().keyboard.press(key, options)
-    await this.page()._afterAction(limit)
+    if (!options.noWaitAfter) await this.page()._afterAction(limit)
   }
-  async pressSequentially(text: string, options: ActionOptions & { delay?: number } = {}) { await this.focus(options); await this.page().keyboard.type(text, options) }
-  async type(text: string, options: ActionOptions & { delay?: number } = {}) { await this.pressSequentially(text, options) }
+  async pressSequentially(text: string, options: KeyOptions = {}) { await this.focus(options); await this.page().keyboard.type(text, options) }
+  async type(text: string, options: KeyOptions = {}) { await this.pressSequentially(text, options) }
   async setChecked(checked: boolean, options: PointOptions = {}) {
     const name = checked ? 'check' : 'uncheck'
     if ((await this.isChecked(options)) === checked) return
@@ -349,8 +408,9 @@ export class Locator extends LocatorOwner {
   }
   async check(options: PointOptions = {}) { await this.setChecked(true, options) }
   async uncheck(options: PointOptions = {}) { await this.setChecked(false, options) }
-  async selectOption(values: string | string[] | { value?: string; label?: string; index?: number } | { value?: string; label?: string; index?: number }[] | null, options: ActionOptions = {}): Promise<string[]> {
-    const wanted = (values === null ? [] : Array.isArray(values) ? values : [values]).map((value) => (typeof value === 'string' ? { valueOrLabel: value } : value))
+  async selectOption(values: OptionValues, options: ActionOptions = {}): Promise<string[]> {
+    const given = (values === null ? [] : Array.isArray(values) ? values : [values]) as (string | OptionValue | ElementHandle)[]
+    const wanted = await Promise.all(given.map(async (value) => (typeof value === 'string' ? { valueOrLabel: value } : '_objectId' in value ? { index: await value.evaluate((option: HTMLOptionElement) => option.index) } : value)))
     await this.page()._beforeAction()
     return (await this.must<string[]>('locator.selectOption', 'selectOption', (left) => [wanted, { strict: true, timeout: left, force: options.force }], this.limit(options.timeout))).done
   }
@@ -364,13 +424,13 @@ export class Locator extends LocatorOwner {
     }
     await this.must('locator.dispatchEvent', 'dispatch', (left) => [type, init, left], this.limit(options.timeout))
   }
-  async setInputFiles(files: string | string[] | FilePayload | FilePayload[], options: ActionOptions = {}) {
+  async setInputFiles(files: InputFiles, options: ActionOptions = {}) {
     await this.page()._beforeAction()
     const handle = await this.elementHandle(options)
     const target = (await handle.evaluateHandle((node: any) => (node.nodeName === 'LABEL' ? node.control : node))) as ElementHandle
     await setFiles(target, files)
   }
-  async dragTo(target: Locator, options: PointOptions & { sourcePosition?: { x: number; y: number }; targetPosition?: { x: number; y: number } } = {}) {
+  async dragTo(target: Locator, options: DragOptions = {}) {
     const { mouse } = this.page()
     const limit = this.limit(options.timeout)
     await this.point('dragTo', { ...options, timeout: limit.limit, position: options.sourcePosition }, { hitTest: true, guard: 'hover' }, async (x, y) => { await mouse.move(x, y) })
@@ -379,15 +439,16 @@ export class Locator extends LocatorOwner {
       async (x, y) => { await mouse.move(x, y, { steps: options.steps ?? 2 }); await mouse.move(x, y) })
     await mouse.up()
   }
-  async drop(payload: { files?: FilePayload[]; data?: Record<string, string> }) {
-    const files = payload.files?.map((file) => ({ name: file.name, type: file.mimeType, text: file.buffer.toString('base64') })) ?? []
-    await this.evaluate((element, { files, data }) => {
+  async drop(payload: { files?: string | string[] | FilePayload | FilePayload[]; data?: Record<string, string> }, options: { position?: { x: number; y: number }; timeout?: number } = {}) {
+    const given = await Promise.all([payload.files ?? []].flat().map((file) => (typeof file === 'string' ? payloadOf(file) : file)))
+    const files = given.map((file) => ({ name: file.name, type: file.mimeType, text: file.buffer.toString('base64') }))
+    await this.evaluate((element, { files, data, position }) => {
       const transfer = new DataTransfer()
       for (const file of files) transfer.items.add(new File([Uint8Array.from(atob(file.text), (char) => char.charCodeAt(0))], file.name, { type: file.type }))
       for (const [type, value] of Object.entries(data)) transfer.setData(type, value)
       const { x, y, width, height } = element.getBoundingClientRect()
-      for (const name of ['dragenter', 'dragover', 'drop']) element.dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, composed: true, dataTransfer: transfer, clientX: x + width / 2, clientY: y + height / 2 }))
-    }, { files, data: payload.data ?? {} })
+      for (const name of ['dragenter', 'dragover', 'drop']) element.dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, composed: true, dataTransfer: transfer, clientX: x + (position?.x ?? width / 2), clientY: y + (position?.y ?? height / 2) }))
+    }, { files, data: payload.data ?? {}, position: options.position }, { timeout: options.timeout })
   }
   async screenshot(options: Omit<ScreenshotOptions, 'clip' | 'fullPage'> & { timeout?: number } = {}): Promise<Buffer> {
     await this.must('locator.screenshot', 'target', (left) => [{ strict: true, timeout: left, stable: true, hitTest: false }], this.limit(options.timeout))
@@ -398,7 +459,23 @@ export class Locator extends LocatorOwner {
     const top = Math.floor(box.y + scroll.y + 1e-3)
     return this.page()._shoot({ ...options, clip: { x: left, y: top, width: Math.ceil(box.x + scroll.x + box.width - 1e-3) - left, height: Math.ceil(box.y + scroll.y + box.height - 1e-3) - top } }, true)
   }
-  async highlight() {}
+  /** Draws a box round every element that fits now, until `hideHighlight` or the next page. */
+  async highlight({ style }: { style?: string | Record<string, string | number> } = {}) {
+    const css = typeof style === 'string' ? style : Object.entries(style ?? {}).map(([name, value]) => `${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}:${value}`).join(';')
+    const name = this.toString()
+    await this.hideHighlight()
+    await this.evaluateAll((elements, { css, name }) => {
+      for (const element of elements) {
+        const { x, y, width, height } = element.getBoundingClientRect()
+        const box = document.createElement('bonker-highlight')
+        box.dataset.locator = name
+        box.style.cssText = `position:fixed;z-index:2147483647;pointer-events:none;left:${x}px;top:${y}px;width:${width}px;height:${height}px;background:rgb(111 168 220 / 50%);${css}`
+        document.documentElement.append(box)
+      }
+    }, { css, name })
+    return { dispose: () => this.hideHighlight(), [Symbol.asyncDispose]: () => this.hideHighlight() }
+  }
+  async hideHighlight() { await this._frame.evaluate((name) => { for (const box of document.querySelectorAll<HTMLElement>('bonker-highlight')) if (name === '' || box.dataset.locator === name) box.remove() }, this.toString()) }
   /** Where this element is at exact times, in milliseconds from now. See `page.track`.
    * @internal */
   async _track(options: TrackRequest) { return (await this._ask<{ samples: MotionSample[]; declared: Declared[] }>('track', () => [options], deadline(0, 0))).value }
@@ -407,8 +484,8 @@ export class Locator extends LocatorOwner {
 }
 
 /** Gives a file input its files. In-memory payloads are written to a scratch folder first. */
-export async function setFiles(target: ElementHandle, files: string | string[] | FilePayload | FilePayload[]) {
-  const list = Array.isArray(files) ? files : [files]
+export async function setFiles(target: ElementHandle, files: InputFiles) {
+  const list = (Array.isArray(files) ? files : [files]) as (string | FilePayload)[]
   const paths: string[] = []
   let folder: string | undefined
   for (const [index, file] of list.entries()) {
