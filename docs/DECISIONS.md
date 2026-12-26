@@ -88,6 +88,14 @@ error names what comes closest. A timer longer than 5 seconds that shows nothing
 this gets wrong, so a timeout in the test or the config is always kept in full, and `--patient` turns
 the early stop off.
 
+- An open WebSocket or event stream means that the server can still push something, so the wait gets its full
+  time. The one a development server keeps for reloading doesn't count (`reloads` in `src/api/page.ts`). Without
+  that, no page on Vite or Next would ever be still.
+- Changes inside web components count. The page's own observer doesn't hear them, and nothing announces a new
+  component, so `Changes.widen` looks for them before a wait ends.
+- A style written to the root element doesn't count. Our design system shifts a theme colour there twice a second,
+  and because of it no wait on that site ever ended early.
+
 ## Warm servers go away by themselves
 
 Starting the dev server was the longest part of a run with one test in it. `--warm` leaves it up, in a

@@ -23,7 +23,8 @@ const long = `<body style="margin:0"><div style="height:100vh;overflow:auto;scro
 // A script moves the box for 600 ms, so the browser knows of no animation. The page has been still for a while before.
 const slide = `<body style="margin:0"><button style="margin-top:200px">Slide</button><div id="box" style="position:absolute;left:0;top:0;width:100px;height:100px;background:#0a0"></div><script>
   document.querySelector('button').onclick = () => { const from = performance.now(); const step = (now) => { const t = Math.min(1, (now - from) / 600); box.style.left = 300 * t + 'px'; if (t < 1) requestAnimationFrame(step) }; requestAnimationFrame(step) }</script>`
-const late = `<button onclick="fetch('/slow').then((answer) => answer.text()).then((text) => { document.querySelector('#more').innerHTML = '<button>' + text + '</button>' })">Load</button><button disabled>Pay</button><div id="more"></div>`
+// Its theme shifts a colour on the root for as long as the page is open, which brings nothing.
+const late = `<script>setInterval(() => { document.documentElement.style.setProperty('--mix', Math.random()) }, 300)</script><button onclick="fetch('/slow').then((answer) => answer.text()).then((text) => { document.querySelector('#more').innerHTML = '<button>' + text + '</button>' })">Load</button><button disabled>Pay</button><div id="more"></div>`
 // An app inside a web component, which arrives a moment after the page: it counts down, and then there is a button.
 const component = `<h1>Files</h1><script>setTimeout(() => customElements.define('file-list', class extends HTMLElement {
   connectedCallback() {

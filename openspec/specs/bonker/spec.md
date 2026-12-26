@@ -191,6 +191,16 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** no name on the page is like the one a test looks for
 - **THEN** the error lists the elements with that role, the ones a person can click now before the ones that are inert or behind a dialog
 
+#### Scenario: A server that can still push
+
+- **WHEN** nothing on the page changes for longer than 5 seconds and the app holds a WebSocket or an event stream open
+- **THEN** the wait gets its full time, and the connection a development server uses for reloading doesn't count
+
+#### Scenario: An app inside a web component
+
+- **WHEN** only the inside of a web component changes
+- **THEN** the page doesn't count as still
+
 #### Scenario: A click that goes through the element
 
 - **WHEN** the element is inside something `inert`, or has `pointer-events: none`

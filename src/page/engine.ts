@@ -56,7 +56,7 @@ class Changes {
   private readonly heard = new WeakSet<ShadowRoot>()
   private readonly observer: MutationObserver
   private readonly every = { subtree: true, childList: true, attributes: true, characterData: true }
-  constructor(note: () => void) { this.observer = new MutationObserver(note); this.observer.observe(document, this.every) }
+  constructor(note: (records: MutationRecord[]) => void) { this.observer = new MutationObserver(note); this.observer.observe(document, this.every) }
   /** Starts on the web components that have come since the last time. True when there were any: nothing
    *  announces them, so nobody knows yet whether they are still. */
   widen(): boolean {
@@ -66,17 +66,21 @@ class Changes {
   }
   end() { this.observer.disconnect() }
 }
-/** When the page last changed, once `Engine.watch` keeps note of it. */
+/** Whether a change can be a sign that something is on its way. Pages that shift a theme's colours write to the
+ *  style of the root for as long as they are open, and that never brings an element. */
+const stirs = (records: MutationRecord[]) => records.some(({ type, attributeName, target }) => type !== 'attributes' || attributeName !== 'style' || (target !== document.documentElement && target !== document.body))
+/** When the page last changed, once `Engine.watch` keeps note of it, and when it last did so in a way that counts for `stirs`. */
 let changed: number | undefined
+let stirred: number | undefined
 let changes: Changes | undefined
 class Stillness {
-  private moved = changed ?? real().now()
+  private moved = stirred ?? real().now()
   private readonly changes?: Changes
   private wide = false
   readonly ms: number
   constructor(limit: Limit) {
     this.ms = typeof limit === 'number' ? 0 : limit.still
-    if (this.ms) this.changes = new Changes(() => { this.moved = real().now() })
+    if (this.ms) this.changes = new Changes((records) => { if (stirs(records)) this.moved = real().now() })
   }
   /** A spinner, a moving element or a half-loaded page all mean that something is still coming. */
   over(): boolean {
@@ -774,20 +778,23 @@ class Engine extends Values {
   /** Keeps note of when the page last changed or scrolled, so that a picture asked for a while later doesn't
    *  have to watch a page that has been still all along. For a session that stays open between commands. */
   watch() {
-    if (changes) { if (changes.widen()) changed = real().now(); return }
+    if (changes) { if (changes.widen()) changed = stirred = real().now(); return }
     const clock = real()
-    const note = () => { changed = clock.now() }
+    const note = () => { changed = stirred = clock.now() }
     note()
-    changes = new Changes(note)
+    changes = new Changes((records) => { if (stirs(records)) note(); else changed = clock.now() })
     changes.widen()
     for (const event of ['load', 'scroll', 'transitionend', 'animationend']) document.addEventListener(event, note, { capture: true, passive: true })
     addEventListener('resize', note)
     document.fonts?.addEventListener('loadingdone', note)
   }
   /** Nothing has changed for `ms` milliseconds and nothing is about to, as far as `watch` can tell. */
-  atRest(ms = 100) {
-    if (changed === undefined || real().now() - changed < ms) return false
-    if (changes!.widen()) { changed = real().now(); return false }
+  atRest(ms = 100) { return this.restingSince(changed, ms) }
+  /** The same for something that isn't there: nothing is on its way. */
+  idle(ms: number) { return this.restingSince(stirred, ms) }
+  private restingSince(last: number | undefined, ms: number) {
+    if (last === undefined || real().now() - last < ms) return false
+    if (changes!.widen()) { changed = stirred = real().now(); return false }
     return !arriving()
   }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */

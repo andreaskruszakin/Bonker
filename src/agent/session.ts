@@ -176,7 +176,7 @@ export class Session {
    *  never sure, because only the top one is watched. */
   private async atRest() {
     if (!patience.ms || this.page.frames().length > 1 || this.page._loading(patience.ms)) return false
-    return this.page.mainFrame()._call('function(ms) { return this.atRest(ms) }', [{ value: patience.ms }], true, deadline(1000, 1000)).then(({ value }) => Boolean(value), () => false)
+    return this.page.mainFrame()._call('function(ms) { return this.idle(ms) }', [{ value: patience.ms }], true, deadline(1000, 1000)).then(({ value }) => Boolean(value), () => false)
   }
   /** An app that builds itself in the browser is still blank when the browser calls the page loaded.
    *  An outline or a picture of that moment says nothing, so wait until there is something to see. */

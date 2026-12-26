@@ -104,7 +104,13 @@ export class Page extends LocatorOwner implements PageHost {
    * @internal */
   /** When something last came in or went out, for telling a page that is loading from one that is done. */
   private traffic = 0
-  /** @internal */ _loading(ms: number) { return performance.now() - this.traffic < ms || this.frames().some((frame) => frame._inflight.size > 0) }
+  /** Whether something may still be on its way. A server can push over an open connection at any time, and a page
+   *  that waits for that looks finished.
+   *  @internal */
+  _loading(ms: number) { return performance.now() - this.traffic < ms || this.live.size > 0 || this.frames().some((frame) => frame._inflight.size > 0) }
+  /** Open WebSockets and event streams of the app. A development server keeps one to every page for reloading it,
+   *  and nothing a test waits for comes over that. */
+  private readonly live = new Set<string>()
   readonly _trouble: { kind: 'console' | 'error' | 'request'; text: string; at: number }[] = []
 
   /** @internal */ constructor(readonly driver: PageDriver, private readonly _context: BrowserContext) {
@@ -143,6 +149,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (initial && frame._loaderId === loaderId && frame._url === url) return
     for (const child of [...frame._children]) this.frameDetached(child._id)
     if (!initial) this.desk.left(frame)
+    if (!parentId && !initial) this.live.clear()
     frame._committed(url, name, loaderId)
     frame._moves++
     if (!this._backstage) this._context._went(url)
@@ -271,6 +278,7 @@ export class Page extends LocatorOwner implements PageHost {
     for (const side of ['request', 'response'] as const) { const early = hop[side][place]; if (early) request._setRaw(side, early) }
     if (info.documentId) this._documents.set(info.documentId, { request })
     if (frame && info.resourceType !== 'websocket' && info.resourceType !== 'eventsource') { frame._inflight.add(info.id); if (codeTypes.has(info.resourceType)) frame._code.add(info.id); frame._idle() }
+    if (info.resourceType === 'eventsource' && !reloads.test(info.url)) this.live.add(info.id)
     const paused = this.pausedFirst.get(info.id)
     if (paused) { this.pausedFirst.delete(info.id); this.offer(request, paused) }
     else if (!this.stops(info.url)) this.tell(request)
@@ -323,6 +331,7 @@ export class Page extends LocatorOwner implements PageHost {
   }
   private done(request: Request, id: string) {
     this.traffic = performance.now()
+    this.live.delete(id)
     request._settle()
     const frame = this.frameMap.get(request._info.frameId ?? '')
     if (frame?._inflight.delete(id)) frame._idle()
@@ -347,9 +356,9 @@ export class Page extends LocatorOwner implements PageHost {
       if (!this.isClosed()) this._context._reportError(error)
     })
   }
-  socketOpened(id: string, url: string) { const socket = new WebSocket(url, this); this.sockets.set(id, socket); this.emit('websocket', socket) }
-  socketFrame(id: string, direction: 'sent' | 'received', payload: string | Buffer) { this.traffic = performance.now(); this.sockets.get(id)?.emit(direction === 'sent' ? 'framesent' : 'framereceived', { payload }) }
-  socketClosed(id: string) { this.sockets.get(id)?._close(); this.sockets.delete(id) }
+  socketOpened(id: string, url: string) { const socket = new WebSocket(url, this); this.sockets.set(id, socket); if (!reloads.test(url)) this.live.add(id); this.emit('websocket', socket) }
+  socketFrame(id: string, direction: 'sent' | 'received', payload: string | Buffer) { if (direction === 'received' && viteHello.test(String(payload))) this.live.delete(id); this.sockets.get(id)?.emit(direction === 'sent' ? 'framesent' : 'framereceived', { payload }) }
+  socketClosed(id: string) { this.live.delete(id); this.sockets.get(id)?._close(); this.sockets.delete(id) }
   /** @internal */ _onFrameShot?: (data: Buffer, timestamp: number) => void
   screencastFrame(data: Buffer, timestamp: number) { this._onFrameShot?.(data, timestamp) }
   crashed() { this._gone.end(new Error('Page crashed')); this.emit('crash', this) }
@@ -407,7 +416,9 @@ export class Page extends LocatorOwner implements PageHost {
   /** Whether someone set how long an action may take. @internal */ _chosen() { return Boolean(this.timeout ?? this._context._chosen()) }
   /** @internal */ _navigationTimeout() { return this.navigationTimeout ?? this.timeout ?? this._context._navigationTimeout() }
   /** @internal */ _baseURL() { return this._context._options.baseURL }
-  /** @internal */ _resolve(url: string) { return resolveUrl(this._baseURL(), url) }
+  /** Playwright takes `localhost:3000` too, so tests are written that way.
+   *  @internal */
+  _resolve(url: string) { const full = resolveUrl(this._baseURL(), url); return /^(localhost|127\.0\.0\.1)/.test(full) ? `http://${full}` : full }
   /** @internal */ _frameById(id: string) { return this.frameMap.get(id) }
   /** @internal */ _locate(steps: Step[], text: string) { return new Locator(this.main, [], steps, text) }
   /** The element an outline calls `e12`, or `f1e3` for one inside the page's first iframe. */
@@ -779,6 +790,9 @@ export async function initScript(script: string | Function | { path?: string; co
   throw new Error('Either path or content property must be present')
 }
 /** What a page may still be fetching after `load` that changes what is on it. */
+/** How the reload connections of Next, webpack and Vite can be told from an app's own. */
+const reloads = /[/_-](?:hmr|webpack-dev-server|livereload|sockjs-node)\b|\/__webpack_hmr/
+const viteHello = /^\{"type":"connected"\}$/
 const codeTypes = new Set(['script', 'stylesheet', 'fetch', 'xhr'])
 const bindingScript = (name: string) => `(() => { if (!window[${JSON.stringify(name)}]) { window.__bonkerCalls ??= new Map(); window[${JSON.stringify(name)}] = (...args) => new Promise((resolve, reject) => { const id = Math.random().toString(36).slice(2) + window.__bonkerCalls.size; window.__bonkerCalls.set(id, [resolve, reject]); window.__bonkerCall(JSON.stringify({ name: ${JSON.stringify(name)}, id, args: args.map((arg) => arg === undefined ? { $b: 'u' } : arg) })) }) } })()`
 
