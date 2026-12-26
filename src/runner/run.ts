@@ -40,9 +40,11 @@ export type Options = Overrides & { config?: string; files: string[]; projects: 
 export type Run = { config: FullConfig; jobs: Job[]; errors: TestError[]; startTime: number; duration: number; folder: string; /** A failed test whose page was left open. */ held?: { title: string; session?: string } }
 
 type Match = FullProject['testMatch']
+/** A path the way globs and patterns are written, on Windows too. */
+const slashes = (path: string) => (sep === '/' ? path : path.replaceAll(sep, '/'))
 const matcher = (match: Match, fallback: string) => {
   const tests = (match === undefined ? [fallback] : Array.isArray(match) ? match : [match]).map((entry) => (typeof entry === 'string' ? globToRegExp(entry.startsWith('/') || entry.startsWith('**') ? entry : `**/${entry.replace(/^\.\//, '')}`) : new RegExp(entry.source, entry.flags.replace('g', ''))))
-  return (path: string) => tests.some((test) => test.test(path))
+  return (path: string) => { const plain = slashes(path); return tests.some((test) => test.test(path) || test.test(plain)) }
 }
 const standard = /\.(test|spec)\.[cm]?[jt]sx?$/
 function filesOf(project: FullProject, cache: Map<string, string[]>): string[] {
@@ -82,7 +84,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const direct = new Set(chosen)
   if (!options.noDeps) for (const project of chosen) for (const name of [...project.dependencies, ...(project.teardown ? [project.teardown] : [])]) { const other = config.projects.find((entry) => entry.name === name); if (other) chosen.add(other) }
   const filters = options.files.map((text) => { const match = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(text)!; return { path: match[1]!, line: match[2] ? Number(match[2]) : undefined } })
-  const filterFor = (file: string) => filters.filter(({ path }) => { const full = resolve(folder, path); if (file === full || file.startsWith(full + sep)) return true; try { return new RegExp(path).test(file) } catch { return file.includes(path) } })
+  const filterFor = (file: string) => filters.filter(({ path }) => { const full = resolve(folder, path); if (file === full || file.startsWith(full + sep)) return true; const plain = slashes(file); return [path, slashes(path)].some((wanted) => { try { return new RegExp(wanted).test(plain) } catch { return plain.includes(wanted) } }) })
   const lastRun = resolve(folder, options.lastFailedFile ?? process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE ?? join(config.projects[0]?.outputDir ?? 'test-results', '.last-run.json'))
   const last = options.lastFailed ? readLast(lastRun) : undefined
   const listed = options.testList ? readTestList(resolve(folder, options.testList), config.rootDir) : undefined
@@ -220,15 +222,16 @@ export async function runTests(options: Options, entry: string): Promise<number>
     worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: group.jobs.some(needsBrowser) })
     return worker
   }
-  // The longest work goes first, or one big file ends up running alone at the end. Times come from
-  // the last run, and a test nobody has timed counts as an average one.
+  // The longest work goes first, or one big file ends up running alone at the end. With --repeat-each
+  // that holds within each repeat, or every copy of the longest test would run beside itself only.
+  // Times come from the last run, and a test nobody has timed counts as an average one.
   const times = readTimes(lastRun)
   const known = Object.values(times)
   const usual = known.length ? known.reduce((sum, ms) => sum + ms, 0) / known.length : 1000
   const weigh = (group: Group) => group.jobs.reduce((sum, job) => sum + (times[`${job.project.name}:${job.test.id}`] ?? usual), 0)
   async function runSome(some: Group[]) {
     const weights = new Map(some.map((group) => [group, weigh(group)]))
-    const queue = slots.length > 1 ? [...some].sort((a, b) => weights.get(b)! - weights.get(a)!) : [...some]
+    const queue = slots.length > 1 ? [...some].sort((a, b) => a.jobs[0]!.repeat - b.jobs[0]!.repeat || weights.get(b)! - weights.get(a)!) : [...some]
     const perProject = new Map<number, number>()
     const running = new Set<Group>()
     /** Whether nothing that runs now holds a lock this group needs. */
@@ -426,7 +429,7 @@ class Worker {
   private readonly exited: Promise<void>
   constructor(readonly index: number, readonly parallelIndex: number, readonly project: number, detached = false) {
     this.child = fork(fileURLToPath(new URL('./worker.js', import.meta.url)), [], {
-      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), ...(!detached && { BONKER_SCRATCH: runFolder() }), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, detached, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
+      env: { ...process.env, PLAYWRIGHT_TEST: '1', TEST_WORKER_INDEX: String(index), TEST_PARALLEL_INDEX: String(parallelIndex), ...(!detached && { BONKER_SCRATCH: runFolder() }), FORCE_COLOR: process.env.FORCE_COLOR ?? '0' }, detached, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], execArgv: ['--enable-source-maps', ...process.execArgv.filter((arg) => !arg.startsWith('--inspect'))],
     })
     this.child.stdout!.on('data', (data) => this.onOutput('stdout', String(data)))
     this.child.stderr!.on('data', (data) => this.onOutput('stderr', String(data)))

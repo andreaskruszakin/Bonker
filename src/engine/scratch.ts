@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { windows } from './tree.ts'
 
 const day = 24 * 60 * 60_000
 // Read once and taken away, so a program a test starts never puts its own folder in the run's.
@@ -23,7 +24,8 @@ export function scratch(kind: string) {
   }
   return mkdtempSync(join(mine, `${kind}-`))
 }
-export function discard(folder: string) { try { rmSync(folder, { recursive: true, force: true, maxRetries: 3 }) } catch { /* the sweep of another day takes it */ } }
+/** Windows holds on to a file until the browser that had it open is really gone, so it gets longer. */
+export function discard(folder: string) { try { rmSync(folder, { recursive: true, force: true, maxRetries: windows ? 5 : 3 }) } catch { /* the sweep of another day takes it */ } }
 
 /** What a process left that was ended with `kill -9`, once it is a day old. */
 function sweep(shared: string) {

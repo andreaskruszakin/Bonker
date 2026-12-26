@@ -21,7 +21,7 @@ export class Video {
     const view = this._page.viewportSize() ?? { width: 1280, height: 720 }
     const fit = Math.min(1, 800 / Math.max(view.width, view.height))
     const size = this.options.size ?? { width: Math.round((view.width * fit) / 2) * 2, height: Math.round((view.height * fit) / 2) * 2 }
-    this.encoder = spawn(ffmpegPath(), ['-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '25', '-i', 'pipe:0', '-y', '-an', '-r', '25', '-c:v', 'vp8', '-qmin', '0', '-qmax', '50', '-crf', '8', '-deadline', 'realtime', '-speed', '8', '-b:v', '1M', '-threads', '1', '-vf', `scale=${size.width}:${size.height}:force_original_aspect_ratio=decrease,pad=${size.width}:${size.height}:0:0:gray`, this.file], { stdio: ['pipe', 'ignore', 'ignore'] })
+    this.encoder = spawn(ffmpegPath(), ['-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '25', '-i', 'pipe:0', '-y', '-an', '-r', '25', '-c:v', 'vp8', '-qmin', '0', '-qmax', '50', '-crf', '8', '-deadline', 'realtime', '-speed', '8', '-b:v', '1M', '-threads', '1', '-vf', `scale=${size.width}:${size.height}:force_original_aspect_ratio=decrease,pad=${size.width}:${size.height}:0:0:gray`, this.file], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true })
     this.encoder.stdin!.on('error', () => {})
     let start = 0
     this._page._onFrameShot = (data, at) => { start ||= at; this.fill(at - start); this.last = { data, at: at - start }; }

@@ -341,6 +341,54 @@ A command that acts SHALL answer with what changed on the page, console errors a
 - **WHEN** the encoder fails during a film
 - **THEN** the command fails with FFmpeg's message, and an older film at that path stays as it was
 
+### Requirement: The same on Linux, macOS and Windows
+
+Bonker SHALL drive Chromium, WebKit and Firefox on Linux, macOS and Windows, with the same commands and the same test files.
+
+#### Scenario: A machine that has Playwright's browsers
+
+- **WHEN** `npx playwright install chromium webkit firefox` has run and someone types `bonker doctor`
+- **THEN** all three engines open a page, from the folder Playwright uses on that system
+
+#### Scenario: Test files named with forward slashes
+
+- **WHEN** a config on Windows says `testMatch: '**/checkout/*.spec.ts'`, or someone runs `bonker test tests/checkout`
+- **THEN** Bonker finds the same files as on Linux
+
+#### Scenario: A shortcut on a Mac
+
+- **WHEN** a test presses `ControlOrMeta+A` in a field on macOS and types
+- **THEN** the text in the field is replaced
+
+### Requirement: Nothing is left running
+
+Every browser, background session and web server that Bonker starts SHALL end with the command or the session that started it, however that ends. Two things stay because someone asked for them: the server of `--warm` and the page of `--hold`.
+
+#### Scenario: Ctrl+C in the middle of a run
+
+- **WHEN** someone presses Ctrl+C while a test has a page open and a web server is up
+- **THEN** the run exits with 130, and its browsers and web servers are gone
+
+#### Scenario: A run that is killed
+
+- **WHEN** the run's process is killed in a way it can't answer, such as `kill -9`
+- **THEN** its browsers and web servers end by themselves
+
+#### Scenario: A browser that hangs while it starts
+
+- **WHEN** a browser has not answered yet and the program that started it ends or is killed
+- **THEN** the browser ends too
+
+#### Scenario: A closed session
+
+- **WHEN** someone runs `bonker close`
+- **THEN** no process that the session started is left
+
+#### Scenario: A server kept by `--warm`
+
+- **WHEN** someone runs `bonker servers stop`, or the process that keeps the server is killed
+- **THEN** the server and everything it started are gone
+
 ### Requirement: Traces open in Playwright's viewer
 
 `bonker test` SHALL record a `trace.zip` in version 8 of Playwright's trace format when the `trace` option or `--trace` asks for one, SHALL attach it to the test under the name `trace`, and SHALL run no trace code when neither does.

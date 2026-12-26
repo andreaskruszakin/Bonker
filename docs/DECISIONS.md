@@ -99,12 +99,28 @@ people run Bonker without it.
 Bonker uses the Chromium, WebKit and Firefox builds that `npx playwright install` puts on the machine. They are
 patched, tested builds, and most people who try Bonker already have them.
 
+## Nothing outlives the command that started it
+
+Agents get killed halfway, and a browser or a dev server left behind holds memory and a port until
+someone finds it. A program can clean up after Ctrl+C, but not after `kill -9`, so something else has to
+notice that it is gone.
+
+- On Linux and macOS a small shell reads from a pipe that only Bonker holds. When Bonker goes, the pipe
+  closes and the shell ends the web server's process group. A browser gets one only when it has said
+  nothing for a second: a running browser sees its own pipe close and leaves by itself.
+- Windows ends a direct child with its parent, but not that child's children, and `npm run dev` is always
+  a child of a shell. So there a second Node sits between Bonker and the web server.
+- `tests/api/stop.spec.ts` reads the system's own process list to check it, on all three systems.
+
 ## Firefox speaks Juggler, 26 December 2026
 
 Playwright's Firefox build has Juggler compiled in, and Playwright itself drives Firefox that way. It uses
 the same two descriptors and the same zero-terminated JSON as our other engines, so `src/engine/firefox.ts`
 meets `driver.ts` without a second transport. The cost is that Bonker can't drive the Firefox a person
 installed themselves, because that one has no Juggler inside.
+
+On a Mac this Firefox does nothing with End in a text field, and loses letters typed right after Shift+Home.
+Playwright gets the same from it. Command with an arrow and Command+A work, so a test there uses those.
 
 ## The cache stays on while a test routes
 

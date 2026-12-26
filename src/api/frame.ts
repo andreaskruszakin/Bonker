@@ -272,18 +272,19 @@ export class Frame extends LocatorOwner implements Realm {
   }
   private _touched?: World
   /** Before the first input in a new document, and before the first read of an element, the page has to
-   * have finished building itself, a second at most. A person never clicks or reads sooner, and an app
-   * is allowed to rely on that.
+   * have finished building itself, a second at most. Time in which it was frozen doesn't count, up to
+   * 2.5 s in all. A person never clicks or reads sooner, and an app is allowed to rely on that.
    * @internal */
   async _ready() {
     const world = this.world
     if (!world || world === this._touched) return
     this._touched = world
-    const limit = deadline(1000, 1000)
+    const code = deadline(1000, 1000)
+    const limit = deadline(2500, 2500)
     try {
-      while (!limit.over()) {
-        await this._until(() => !this._code.size, limit, () => '')
-        await this._call('function(t) { return this.calm(t) }', [{ value: limit.left() }], true, limit)
+      while (!code.over()) {
+        await this._until(() => !this._code.size, code, () => '')
+        await this._call('function(t, l) { return this.calm(t, l) }', [{ value: Math.max(1, code.left()) }, { value: limit.left() }], true, limit)
         if (!this._code.size) return
       }
     } catch { /* as above */ }

@@ -98,7 +98,7 @@ export async function film(page: Page, { path, duration, fps = 60, crf = 14, act
   const total = Math.round((duration * fps) / 1000)
   await mkdir(dirname(path), { recursive: true })
   const partial = `${path}.part.mp4`
-  const encoder = spawn(ffmpegPath(), ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', lossless ? 'png' : 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', String(crf), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', partial], { stdio: ['pipe', 'ignore', 'pipe'] })
+  const encoder = spawn(ffmpegPath(), ['-loglevel', 'error', '-y', '-f', 'image2pipe', '-c:v', lossless ? 'png' : 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0', '-an', '-c:v', 'libx264', '-profile:v', 'high', '-preset', 'medium', '-crf', String(crf), '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2:out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-movflags', '+faststart', partial], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
   let problem = ''
   encoder.stderr!.on('data', (data) => { problem += data })
   encoder.stdin!.on('error', () => {})
