@@ -291,12 +291,13 @@ test('pictures: window, whole page, element, clip and format', async ({ page }) 
   expect((await page.screenshot({ type: 'jpeg', quality: 60 })).subarray(0, 2).toString('hex')).toBe('ffd8')
 })
 test('web assertions wait, and can be turned round', async ({ page }) => {
-  // The first look has to beat the change, and a busy machine needs up to half a second for it.
-  await page.setContent('<p class="a b" data-x="1" style="color: rgb(1, 2, 3)">Hello <b>there</b></p><input aria-label="Email" disabled><script>setTimeout(() => { document.querySelector("p").textContent = "Later"; document.querySelector("p").classList.add("done") }, 1000)</script>')
+  await page.setContent('<p class="a b" data-x="1" style="color: rgb(1, 2, 3)">Hello <b>there</b></p><input aria-label="Email" disabled>')
   const line = page.locator('p')
   await expect(line).toHaveText('Hello there')
   await expect(line).toHaveAttribute('data-x', '1')
   await expect(line).toHaveCSS('color', 'rgb(1, 2, 3)')
+  // The change starts after the first looks, so a slow machine can't miss them.
+  await page.evaluate(() => { setTimeout(() => { const line = document.querySelector('p')!; line.textContent = 'Later'; line.classList.add('done') }, 200) })
   await expect(line).toHaveText('Later')
   await expect(line).toHaveClass(/done/)
   await expect(line).not.toContainText('Hello')

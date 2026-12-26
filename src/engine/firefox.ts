@@ -56,7 +56,7 @@ export class FirefoxBrowser implements BrowserDriver {
     const page = this.pages.get(pageTargetId)
     if (!page) return
     this.downloads.set(uuid, page.context)
-    page.host.navigationFailed(frameId, page.leaving.get(frameId)?.pop(), 'Download is starting')
+    page.becameDownload(frameId)
     // A window that opens only to download never becomes a page. Its opener asked for the file.
     const owner = page.started ? page : this.pages.get(page.openerId ?? '') ?? page
     page.context.host.downloadStarted({ pageDriver: owner, id: uuid, url, name: suggestedFileName })
@@ -180,7 +180,10 @@ class FirefoxPage implements PageDriver {
   private settle!: { resolve: () => void; reject: (error: Error) => void }
   private mainFrameId = ''
   /** Navigations on their way in each frame, oldest first. */
-  readonly leaving = new Map<string, string[]>()
+  private readonly leaving = new Map<string, string[]>()
+  /** The navigation behind each frame's last document request. */
+  private readonly asked = new Map<string, string>()
+  private readonly downloaded = new Set<string>()
   private readonly errorPages = new Map<string, () => void>()
   private readonly realms = new Map<string, Realm>()
   private readonly bySerial = new Map<string, Realm>()
@@ -208,8 +211,9 @@ class FirefoxPage implements PageDriver {
       this.host.frameAttached(frameId, parentFrameId)
       if (first) this.host.frameNavigated({ id: frameId, url: 'about:blank' }, true)
     })
-    on('Page.frameDetached', ({ frameId }) => { this.leaving.delete(frameId); this.errorPages.get(frameId)?.(); this.host.frameDetached(frameId) })
+    on('Page.frameDetached', ({ frameId }) => { this.leaving.delete(frameId); this.asked.delete(frameId); this.errorPages.get(frameId)?.(); this.host.frameDetached(frameId) })
     on('Page.navigationStarted', ({ frameId, navigationId }) => {
+      if (this.downloaded.delete(navigationId)) return
       this.leaving.set(frameId, [...this.leaving.get(frameId) ?? [], navigationId])
       // An error page replaces nothing: the goto it belongs to has already failed.
       if (!this.errorPages.has(frameId)) this.host.navigationStarted(frameId, navigationId)
@@ -300,7 +304,17 @@ class FirefoxPage implements PageDriver {
     }
     this.urls.set(requestId, url)
     this.host.requestSent({ id: requestId, documentId: navigationId, redirectedFrom, time: Date.now(), ...info })
+    if (navigationId) this.asked.set(frameId, navigationId)
     if (isIntercepted) this.host.requestPaused({ id: requestId, requestId, ...info })
+  }
+  /** The browser process reports a download and the request before it. The page's process reports the
+   *  navigation, so on a busy machine that news can come last. */
+  becameDownload(frameId: string) {
+    const id = this.asked.get(frameId)
+    const left = this.leaving.get(frameId) ?? []
+    if (id && !left.includes(id)) this.downloaded.add(id)
+    this.leaving.set(frameId, left.filter((other) => other !== id))
+    this.host.navigationFailed(frameId, id, 'Download is starting')
   }
   destroyed() {
     for (const report of [...this.errorPages.values()]) report()
