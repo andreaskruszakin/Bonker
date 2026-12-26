@@ -1,4 +1,4 @@
-// Code that runs beside the page: web workers in both engines, service workers in Chromium.
+// Code that runs beside the page: web workers in every engine, service workers in Chromium.
 import { createServer, type Server } from 'node:http'
 import { expect, test } from '@playwright/test'
 
@@ -8,7 +8,7 @@ test.beforeAll(async () => {
   server = createServer((request, response) => {
     const { pathname } = new URL(request.url!, 'http://x')
     const send = (type: string, body: string) => { response.writeHead(200, { 'content-type': type }); response.end(body) }
-    if (pathname === '/counter.js') return send('text/javascript', 'self.count = 3; self.add = (n) => (self.count += n); console.log("counter up", { by: 1 }); onmessage = async ({ data }) => { if (data === "throw") throw new Error("worker broke"); if (data === "load") postMessage(await (await fetch("/data.json")).text()) }')
+    if (pathname === '/counter.js') return send('text/javascript', 'self.count = 3; self.add = (n) => (self.count += n); console.log("counter up", { by: 1 }); onmessage = async ({ data }) => { if (data === "throw") setTimeout(() => { throw new Error("worker broke") }); if (data === "load") postMessage(await (await fetch("/data.json")).text()) }')
     if (pathname === '/sw.js') return send('text/javascript', 'self.kept = "in the worker"; oninstall = () => skipWaiting(); onactivate = (e) => e.waitUntil(clients.claim()); onfetch = (e) => { if (e.request.url.endsWith("/made-up")) e.respondWith(new Response("from the service worker")) }')
     if (pathname === '/data.json') return send('application/json', '{"from":"server"}')
     send('text/html', '<title>Workers</title>')
@@ -23,7 +23,8 @@ test('a worker is announced, listed and read', async ({ page }) => {
   await page.goto(base)
   expect(page.workers()).toEqual([])
   const [worker] = await Promise.all([page.waitForEvent('worker'), page.evaluate(start)])
-  expect(worker.url()).toBe(`${base}/counter.js`)
+  // Firefox gives the address the way the page wrote it.
+  expect(new URL(worker.url(), base).href).toBe(`${base}/counter.js`)
   expect(page.workers()).toEqual([worker])
   await expect.poll(() => worker.evaluate(() => (self as any).count)).toBe(3)
   expect(await worker.evaluate((n) => (self as any).add(n), 4)).toBe(7)
@@ -68,7 +69,7 @@ test('what a worker logs and throws reaches the page', async ({ page, browserNam
   await page.goto(base)
   const [message] = await Promise.all([page.waitForEvent('console'), page.evaluate(start)])
   expect(message.text()).toContain('counter up')
-  expect(message.worker()?.url()).toBe(`${base}/counter.js`)
+  expect(message.worker()?.url()).toContain('/counter.js')
   expect(await message.args()[1]!.jsonValue()).toEqual({ by: 1 })
   const [worker] = page.workers()
   const [own] = await Promise.all([worker!.waitForEvent('console', (entry) => entry.text() === 'second'), worker!.evaluate(() => { console.warn('first'); console.warn('second') })])

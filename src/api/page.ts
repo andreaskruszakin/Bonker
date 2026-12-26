@@ -211,8 +211,8 @@ export class Page extends LocatorOwner implements PageHost {
     worker?._closed()
   }
   pageError({ name, message, stack }: { name: string; message: string; stack: string }) {
-    // WebKit throws these in the old page when a test moves on while it still loads. The page did nothing wrong.
-    if (this._goingTo && /^(TypeError: )?(Importing a module script failed|Load failed)\.?$/.test(message)) return
+    // WebKit and Firefox throw these in the old page when a test moves on while it still loads. The page did nothing wrong.
+    if (this._goingTo && /^(TypeError: )?(Importing a module script failed|Load failed|NetworkError when attempting to fetch resource|error loading dynamically imported module: .*)\.?$/.test(message)) return
     this.note('error', `${name}: ${message}`)
     const error = new Error(message)
     error.name = name
@@ -260,10 +260,8 @@ export class Page extends LocatorOwner implements PageHost {
     if (from) {
       request._from = from
       from._to = request
-      from._finished = true
-      from._settle()
-      frame?._inflight.delete(info.id)
-      this.emit('requestfinished', from)
+      // Firefox has already said so by itself.
+      if (!from._finished) { from._finished = true; from._settle(); frame?._inflight.delete(info.id); this.emit('requestfinished', from) }
     }
     this.network.set(info.id, request)
     const hop = this.hop(info.id)
@@ -316,7 +314,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!request) return
     this.announce(request)
     request._failure = error
-    if (!/ERR_ABORTED|cancel/i.test(error)) this.note('request', `${request.method()} ${request.url()} failed: ${error}`)
+    if (!/ERR_ABORTED|BINDING_ABORTED|cancel/i.test(error)) this.note('request', `${request.method()} ${request.url()} failed: ${error}`)
     this.done(request, id)
     if (request.isNavigationRequest()) { const frame = this.frameMap.get(request._info.frameId ?? ''); if (frame?._leaving && frame._loaderId !== request._info.documentId) { frame._leaving = undefined; frame._changed() } }
     this.emit('requestfailed', request)

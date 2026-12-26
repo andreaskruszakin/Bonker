@@ -36,7 +36,8 @@ test('a route sees a file the page already has, on every visit', async ({ page }
   for (const round of [1, 2, 3]) {
     seen.length = 0
     if (round === 3) await page.reload(); else await visit(page, `/visit-${round}`)
-    await expect.poll(() => [...seen].sort(), { message: `visit ${round}` }).toEqual(files)
+    // Firefox asks for the stylesheet twice while routes are on, under Playwright as well.
+    await expect.poll(() => [...new Set(seen)].sort(), { message: `visit ${round}` }).toEqual(files)
   }
 })
 

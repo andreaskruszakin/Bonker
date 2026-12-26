@@ -184,6 +184,22 @@ function clickablePoint(element: Element, position?: { x: number; y: number }): 
   }
   return 'element is outside of the viewport'
 }
+/** Firefox has no `scrollIntoViewIfNeeded`. `nearest` leaves a box alone when the element already shows
+ *  in it, so only the boxes that moved are the ones to centre. */
+function centreIfNeeded(element: Element) {
+  const boxes: { box: Element; top: number; left: number }[] = []
+  for (let box = parentOf(element); box; box = parentOf(box)) boxes.push({ box, top: box.scrollTop, left: box.scrollLeft })
+  element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  for (const { box, top, left } of boxes) {
+    if (box.scrollTop === top && box.scrollLeft === left) continue
+    const { x, y, width, height } = element.getBoundingClientRect()
+    const page = box === document.scrollingElement
+    const frame = box.getBoundingClientRect()
+    const middleX = page ? innerWidth / 2 : frame.x + box.clientLeft + box.clientWidth / 2
+    const middleY = page ? innerHeight / 2 : frame.y + box.clientTop + box.clientHeight / 2
+    box.scrollBy({ left: box.scrollLeft === left ? 0 : x + width / 2 - middleX, top: box.scrollTop === top ? 0 : y + height / 2 - middleY, behavior: 'instant' })
+  }
+}
 function scrollTo(element: Element, attempt: number) {
   const scrollers: HTMLElement[] = []
   for (let node: Element | undefined = element; node; node = parentOf(node)) if (getComputedStyle(node).scrollBehavior === 'smooth') scrollers.push(node as HTMLElement)
@@ -191,7 +207,7 @@ function scrollTo(element: Element, attempt: number) {
   for (const node of scrollers) node.style.scrollBehavior = 'auto'
   const blocks = ['end', 'center', 'start'] as const
   const lined = element as Element & { scrollIntoViewIfNeeded?: (center: boolean) => void }
-  if (attempt % 4 === 0 && lined.scrollIntoViewIfNeeded) lined.scrollIntoViewIfNeeded(true)
+  if (attempt % 4 === 0) { if (lined.scrollIntoViewIfNeeded) lined.scrollIntoViewIfNeeded(true); else centreIfNeeded(element) }
   else element.scrollIntoView({ block: blocks[(attempt + 2) % 3 as 0 | 1 | 2], inline: blocks[(attempt + 2) % 3 as 0 | 1 | 2], behavior: 'instant' })
   scrollers.forEach((node, index) => { node.style.scrollBehavior = before[index]! })
 }
@@ -751,7 +767,7 @@ const isRendered = (element: Element) => element.isConnected && element.getClien
 function errorOf(element: Element) {
   const invalid = (element.getAttribute('aria-invalid') ?? '').toLowerCase()
   const native = (element as HTMLInputElement).validationMessage
-  if (invalid && invalid !== 'false') { const root = element.getRootNode() as Document; return (element.getAttribute('aria-errormessage') ?? '').split(/\s+/).map((id) => root.getElementById(id)?.textContent ?? '').join(' ').trim() }
+  if (invalid && invalid !== 'false') { const root = element.getRootNode() as Document; return (element.getAttribute('aria-errormessage') ?? '').split(/\s+/).filter(Boolean).map((id) => root.getElementById(id)?.textContent ?? '').join(' ').trim() }
   return native ?? ''
 }
 export function deepActive() {

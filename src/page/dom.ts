@@ -137,7 +137,8 @@ const native: Record<string, Rule> = {
   IMG: (e) => (e.getAttribute('alt') === '' && !e.getAttribute('title') && !globalAria(e) && !hasTabIndex(e) ? 'presentation' : 'img'),
   INPUT: (e: HTMLInputElement) => {
     const type = e.type.toLowerCase()
-    const list = (e.getRootNode() as Document).getElementById?.(e.getAttribute('list') ?? '')
+    const id = e.getAttribute('list')
+    const list = id ? (e.getRootNode() as Document).getElementById?.(id) : null
     const combo = list?.nodeName === 'DATALIST'
     if (type === 'search') return combo ? 'combobox' : 'searchbox'
     if (['email', 'tel', 'text', 'url', ''].includes(type)) return combo ? 'combobox' : 'textbox'

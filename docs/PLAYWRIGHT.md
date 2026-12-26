@@ -2,7 +2,7 @@
 
 Written by `node scripts/compare-playwright.mjs`, which reads the type files of Playwright 1.66.1. Don't edit it by hand: a test fails when it stops being true.
 
-Bonker has 799 of 850 methods and properties, and 1114 of the 1336 options those methods take. Everything below is missing. Using it throws an error that names it.
+Bonker has 799 of 850 methods and properties, and 1117 of the 1336 options those methods take. Everything below is missing. Using it throws an error that names it.
 
 ## Page
 
@@ -179,9 +179,9 @@ Missing: `bind`, `unbind`.
 
 - `connectOverCDP` without `artifactsDir`
 - `connect` without `exposeNetwork`, `launchOptions`
-- `launch` without `artifactsDir`, `firefoxUserPrefs`, `logger`
-- `launchPersistentContext` without `artifactsDir`, `clientCertificates`, `firefoxUserPrefs`, `logger`
-- `launchServer` without `allowedHosts`, `artifactsDir`, `firefoxUserPrefs`, `host`, `logger`, `wsPath`
+- `launch` without `artifactsDir`, `logger`
+- `launchPersistentContext` without `artifactsDir`, `clientCertificates`, `logger`
+- `launchServer` without `allowedHosts`, `artifactsDir`, `host`, `logger`, `wsPath`
 
 ## Route
 

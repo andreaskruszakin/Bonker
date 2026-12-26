@@ -5,5 +5,5 @@ export default defineConfig({
   testDir: 'api',
   testMatch: /parity\.spec\.ts/,
   outputDir: '../test-results/playwright',
-  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }, { name: 'webkit', use: { browserName: 'webkit' } }],
+  projects: [{ name: 'chromium', use: { browserName: 'chromium' } }, { name: 'webkit', use: { browserName: 'webkit' } }, { name: 'firefox', use: { browserName: 'firefox' } }],
 })

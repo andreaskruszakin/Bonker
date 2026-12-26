@@ -10,7 +10,7 @@ import type {
 const gone = 'Target page, context or browser has been closed'
 
 /** A line to something inside the browser, whose messages travel in the envelopes of another line. */
-class Line extends Hub {
+export class Line extends Hub {
   private readonly pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; method: string; now?: (value: any) => void }>()
   private nextId = 0
   dead = false
@@ -108,7 +108,7 @@ export class WebKitBrowser implements BrowserDriver {
         const page = this.pages.get(params.pageProxyId)
         if (!page) return
         this.downloads.set(params.uuid, page.context)
-        page.host.navigationFailed(params.frameId, undefined, 'Download is starting')
+        page.becameDownload()
         page.context.host.downloadStarted({ pageDriver: page, id: params.uuid, url: params.url })
       } else if (method === 'Playwright.downloadFilenameSuggested') this.downloads.get(params.uuid)?.host.downloadNamed(params.uuid, params.suggestedFilename)
       else if (method === 'Playwright.downloadFinished') this.downloads.get(params.uuid)?.host.downloadFinished(params.uuid, params.error || undefined)
@@ -424,7 +424,22 @@ class WebKitPage implements PageDriver {
     if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replaceAll('playwright-set-cookie-separator', '\n')
     this.host.responseReceived({ id, url: response.url, status: response.status, statusText: response.statusText, headers, fromCache: response.source === 'memory-cache' || response.source === 'disk-cache', timing: response.timing && timingOf(response.timing) })
   }
-  loadFailed(loaderId: string, error: string) { this.host.navigationFailed(undefined, loaderId, error) }
+  private interrupted?: { loaderId: string; timer: NodeJS.Timeout }
+  private downloadAt = -Infinity
+  /** A download is a load that breaks off. WebKit sends the two as separate news in either order, and the
+   *  download names a frame of a process that is already gone, so only the load says which `goto` it was. */
+  loadFailed(loaderId: string, error: string) {
+    const report = (reason: string) => { this.interrupted = undefined; this.host.navigationFailed(undefined, loaderId, reason) }
+    if (error !== 'Frame load interrupted') return report(error)
+    if (performance.now() - this.downloadAt < 1000) return report('Download is starting')
+    this.interrupted = { loaderId, timer: setTimeout(report, 250, error) }
+  }
+  becameDownload() {
+    this.downloadAt = performance.now()
+    if (!this.interrupted) return
+    clearTimeout(this.interrupted.timer)
+    this.loadFailed(this.interrupted.loaderId, 'Frame load interrupted')
+  }
   destroyed() {
     this.context.own.delete(this)
     for (const target of this.targets.values()) target.end()

@@ -1,4 +1,4 @@
-// One job in one fresh process: node bench/once.mjs <bonker|playwright> <chromium|webkit> <flow> <folder>
+// One job in one fresh process: node bench/once.mjs <bonker|playwright> <chromium|webkit|firefox> <flow> <folder>
 // Prints the CPU and peak memory of its own cgroup, so run it through bench/jobs.mjs.
 import { readFileSync } from 'node:fs'
 import { flows } from './flows.mjs'

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Bonker opens a page in Chromium or WebKit, acts on it the way a person does, and proves what happened,
+Bonker opens a page in Chromium, WebKit or Firefox, acts on it the way a person does, and proves what happened,
 for an agent typing commands and for a suite of test files.
 
 ## Requirements
@@ -123,6 +123,25 @@ A page's web workers and, in Chromium, a context's service workers SHALL be reac
 
 - **WHEN** a test signs in, saves with `indexedDB: true` and a new context starts from that file
 - **THEN** the new context is signed in
+
+### Requirement: Three engines behind the same names
+
+Bonker SHALL drive the Chromium, WebKit and Firefox builds that Playwright installs, picked by `browserName`, a device or `--browser`, and SHALL refuse what an engine cannot do with a sentence that names it.
+
+#### Scenario: A project with a Firefox project
+
+- **WHEN** a config has a project with `devices['Desktop Firefox']` and someone runs `bonker test`
+- **THEN** its tests run in Firefox, with the same waiting rules and the same page clock as in the other two
+
+#### Scenario: Firefox is not installed
+
+- **WHEN** someone runs `bonker doctor` or opens Firefox on a machine without that build
+- **THEN** the answer names Firefox and says `npx playwright install firefox`
+
+#### Scenario: A picture without a background in Firefox
+
+- **WHEN** a test asks for a screenshot with `omitBackground` in Firefox
+- **THEN** it fails and says that Firefox draws a page on white, and which engines can do it
 
 ### Requirement: Actions wait until a person could do them
 

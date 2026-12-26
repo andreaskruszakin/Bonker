@@ -787,7 +787,6 @@
    "launch": {
     "0": [
      "artifactsDir",
-     "firefoxUserPrefs",
      "logger"
     ]
    },
@@ -795,7 +794,6 @@
     "1": [
      "artifactsDir",
      "clientCertificates",
-     "firefoxUserPrefs",
      "logger"
     ]
    },
@@ -803,7 +801,6 @@
     "0": [
      "allowedHosts",
      "artifactsDir",
-     "firefoxUserPrefs",
      "host",
      "logger",
      "wsPath"

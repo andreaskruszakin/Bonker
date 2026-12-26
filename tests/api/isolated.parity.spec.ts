@@ -1,9 +1,9 @@
 // A frame from another site runs in its own process when the browser isolates sites, as the one a
-// person uses does. Such a frame has to work like any other.
+// person uses does. Such a frame has to work like any other. Firefox keeps it in the page's process here.
 import { createServer, type Server } from 'node:http'
-import { chromium, expect, test, type Browser, type Page } from '@playwright/test'
+import { chromium, expect, firefox, test, type Browser, type Page } from '@playwright/test'
 
-test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium isolates sites here')
+test.skip(({ browserName }) => browserName === 'webkit', 'WebKit has no switch for it')
 
 let site: Server | undefined
 let port = 0
@@ -11,20 +11,20 @@ let browser: Browser
 let page: Page
 const near = (path: string) => `http://127.0.0.1:${port}${path}`
 const far = (path: string) => `http://localhost:${port}${path}`
-test.beforeAll(async () => {
+test.beforeAll(async ({ browserName }) => {
   site = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url!, 'http://x')
     if (pathname === '/data.json') { response.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); return response.end('{"from":"server"}') }
     response.writeHead(200, { 'content-type': 'text/html' })
     const inner = searchParams.get('holds')
-    response.end(`<title>${pathname}</title><style>body { margin: 20px } iframe { border: 0; width: 500px; height: 300px } @media (prefers-color-scheme: dark) { h1 { color: rgb(1, 2, 3) } }</style>
+    response.end(`<!doctype html><title>${pathname}</title><style>body { margin: 20px } iframe { border: 0; width: 500px; height: 300px } @media (prefers-color-scheme: dark) { h1 { color: rgb(1, 2, 3) } }</style>
 <h1>${pathname}</h1><script>window.early = window.fromTest ?? 'nothing'</script>
 <button id="press" onclick="this.textContent = 'Pressed'">Press</button><input aria-label="Name"><input type="file" aria-label="File"><a href="${near('/home')}">Home</a>
 ${inner ? `<iframe src="${inner}"></iframe>` : ''}`)
   })
   await new Promise<void>((resolve) => site!.listen(0, resolve))
   port = (site!.address() as { port: number }).port
-  browser = await chromium.launch({ args: ['--site-per-process'] })
+  browser = await (browserName === 'firefox' ? firefox.launch() : chromium.launch({ args: ['--site-per-process'] }))
 })
 test.beforeEach(async () => { page = await browser.newPage() })
 test.afterEach(async () => { await page?.close() })

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { basename, dirname, extname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromium, webkit, type Browser } from '../api/browser.ts'
+import { chromium, firefox, webkit, type Browser } from '../api/browser.ts'
 import type { BrowserContext, ContextOptions } from '../api/context.ts'
 import type { Page } from '../api/page.ts'
 import type { Locator } from '../api/locator.ts'
@@ -51,8 +51,8 @@ export function settings(flags: Flags, cwd: string) {
   if (flags['reduced-motion']) { use.reducedMotion = 'reduce'; code.push("contextOptions: { reducedMotion: 'reduce' }") }
   if (typeof flags.login === 'string') { use.storageState = resolve(cwd, flags.login); code.push(`storageState: ${js(flags.login)}`) }
   if (typeof flags.locale === 'string') { use.locale = flags.locale; code.push(`locale: ${js(flags.locale)}`) }
-  const engine = flags.browser === 'webkit' || flags.browser === 'safari' ? webkit : chromium
-  if (typeof flags.browser === 'string' && !['webkit', 'safari', 'chromium', 'chrome'].includes(flags.browser)) throw new Error(`Bonker drives chromium and webkit, not ${flags.browser}`)
+  const engine = flags.browser === 'webkit' || flags.browser === 'safari' ? webkit : flags.browser === 'firefox' ? firefox : chromium
+  if (typeof flags.browser === 'string' && !['webkit', 'safari', 'firefox', 'chromium', 'chrome'].includes(flags.browser)) throw new Error(`Bonker drives chromium, webkit and firefox, not ${flags.browser}`)
   return { use, code, engine }
 }
 

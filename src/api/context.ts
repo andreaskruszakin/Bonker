@@ -132,8 +132,10 @@ export class BrowserContext implements ContextHost {
       if (state.cookies?.length) await driver.setCookies(state.cookies)
       await context.give(state.origins ?? [])
     }
+    await context.prepare()
     return context
   }
+  private async prepare() { await this._driver.preparePages?.({ scripts: this.userScripts, binding: this._bindings.size || this._socketRoutes.length ? '__bonkerCall' : undefined, routing: this._routes.length > 0, headers: this._emulation.headers }) }
 
   /** @internal */ _record(options: RecordHar, page?: Page) {
     if (!options.path) throw new Error('recordHar needs a path to write to')
@@ -196,6 +198,7 @@ export class BrowserContext implements ContextHost {
     const known = this.userScripts.findIndex((entry) => entry.includes('__bonkerClock.install('))
     if (known >= 0) this.userScripts[known] = script
     else this.userScripts.push(script)
+    await this.prepare()
     await Promise.all(this.pages().map((page) => page._syncScripts()))
   }
   /** @internal */ _timeout() { return this.timeout ?? 30_000 }
@@ -229,6 +232,7 @@ export class BrowserContext implements ContextHost {
     if (at >= 0) this.userScripts[at] = this.seedScript ?? ''
     else if (this.seedScript) this.userScripts.unshift(this.seedScript)
     if (at >= 0 && !this.seedScript) this.seedScript = ''
+    await this.prepare()
     await Promise.all(this.pages().map((page) => page._syncScripts()))
   }
   private async give(origins: StorageState['origins']) {
@@ -331,15 +335,16 @@ export class BrowserContext implements ContextHost {
   }
   setDefaultTimeout(timeout: number) { this.timeout = timeout }
   setDefaultNavigationTimeout(timeout: number) { this.navigationTimeout = timeout }
-  async addInitScript(script: string | Function | { path?: string; content?: string }, arg?: unknown) { this.userScripts.push(await initScript(script, arg)); await Promise.all(this.pages().map((page) => page._syncScripts())) }
-  async exposeBinding(name: string, handler: (source: any, ...args: any[]) => unknown) { this._bindings.set(name, handler); const before = this.userScripts; await Promise.all(this.pages().map((page) => page._bind(name, before))); if (!this.pages().length) await Page.prototype._bind.call({ _listenIn: async () => {}, _syncScripts: async () => {}, frames: () => [] } as any, name, before) }
+  async addInitScript(script: string | Function | { path?: string; content?: string }, arg?: unknown) { this.userScripts.push(await initScript(script, arg)); await this.prepare(); await Promise.all(this.pages().map((page) => page._syncScripts())) }
+  async exposeBinding(name: string, handler: (source: any, ...args: any[]) => unknown) { this._bindings.set(name, handler); const before = this.userScripts; await Promise.all(this.pages().map((page) => page._bind(name, before))); if (!this.pages().length) await Page.prototype._bind.call({ _listenIn: async () => {}, _syncScripts: async () => {}, frames: () => [] } as any, name, before); await this.prepare() }
   async exposeFunction(name: string, handler: (...args: any[]) => unknown) { await this.exposeBinding(name, (_source, ...args) => handler(...args)) }
-  private async syncRoutes() { await Promise.all(this.pages().map((page) => page._syncRouting())) }
+  private async syncRoutes() { await this.prepare(); await Promise.all(this.pages().map((page) => page._syncRouting())) }
   async route(match: UrlMatch, handler: RouteHandler, { times }: { times?: number } = {}) { this._routes.push(routeEntry(match, handler, times)); await this.syncRoutes() }
   /** Puts the test between every page and its sockets. Counts for documents that load after this. */
   async routeWebSocket(match: UrlMatch, handler: SocketEntry['handler']) {
     this._socketRoutes.push({ match, handler })
     if (!this.userScripts.includes(socketScript)) this.userScripts.push(socketScript)
+    await this.prepare()
     await Promise.all(this.pages().map(async (page) => { await page._listenIn(); await page._syncScripts() }))
   }
   async unroute(match: UrlMatch, handler?: RouteHandler) { for (const entry of [...this._routes]) if (String(entry.match) === String(match) && (!handler || entry.handler === handler)) this._routes.splice(this._routes.indexOf(entry), 1); await this.syncRoutes() }
@@ -372,7 +377,7 @@ export class BrowserContext implements ContextHost {
     if (this._browser.browserType().name() === 'chromium') { this.geolocation = position; await Promise.all(this.pages().map((page) => (page.driver as any).client.send('Emulation.setGeolocationOverride', position ? { accuracy: 0, ...position } : {}))) }
   }
   /** @internal */ geolocation?: { latitude: number; longitude: number; accuracy?: number } | null
-  async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers }; await Promise.all(this.pages().map((page) => page.setExtraHTTPHeaders({}))) }
+  async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers }; await this.prepare(); await Promise.all(this.pages().map((page) => page.setExtraHTTPHeaders({}))) }
   async setHTTPCredentials(given: Login | Login[] | null) { const credentials = given ? logins(given) : undefined; this._emulation = { ...this._emulation, credentials }; await Promise.all(this.pages().map((page) => { page._emulation = { ...page._emulation, credentials }; return page.driver.emulate(page._emulation, ['credentials']) })) }
   async setOffline(offline: boolean) { this._emulation = { ...this._emulation, offline }; await Promise.all(this.pages().map((page) => page._setOffline(offline))) }
   async newCDPSession(target: Page | Frame): Promise<CDPSession> { return new CDPSession(await (target instanceof Page ? target : target._page).driver.session()) }
