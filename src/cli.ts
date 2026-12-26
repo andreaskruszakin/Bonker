@@ -1,38 +1,45 @@
 #!/usr/bin/env node
 // Every command an agent types starts this file, and most of them only send one line to the browser that is
 // already open. So it imports the few things that takes, and each command loads the rest for itself.
+import { enableCompileCache } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { parse, words, type Call } from './agent/parse.ts'
+import { engineOf, parse, words, type Call } from './agent/parse.ts'
 import { send, sessionName, sessions } from './agent/remote.ts'
 import type { Session } from './agent/session.ts'
 
 async function version() { const { readFile } = await import('node:fs/promises'); return JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version as string }
 
+/** Becomes the process that keeps the browser. `typed` is the command that made it necessary, so the browser
+ *  it needs can come up while everything else is still loading. */
+async function serve(name: string, typed: string[]) {
+  try { enableCompileCache?.() } catch { /* only a speed-up */ }
+  const { flags } = parse(typed)
+  if (typed.length && !flags.attach) (await import('./engine/launch.ts')).startAhead(engineOf(flags), { headless: !flags.headed })
+  await (await import('./agent/serve.ts')).serve(name)
+  process.stdout.write('ready\n')
+  return -1
+}
+
 async function agent(argv: string[]): Promise<number> {
-  if (argv[0] === '__serve') { const { serve } = await import('./agent/serve.ts'); await serve(argv[1]!); process.stdout.write('ready\n'); return -1 }
+  if (argv[0] === '__serve') return serve(argv[1]!, argv.slice(2))
   const first = parse(argv)
   const name = typeof first.flags.session === 'string' ? first.flags.session : undefined
   const on = typeof first.flags.on === 'string' ? first.flags.on : undefined
-  delete first.flags.session
   if (first.name === 'sessions') { const all = sessions(); process.stdout.write(all.length ? all.map((one) => `${one.name}  ${one.last} at ${one.at}  ${one.cwd}\n`).join('') : 'no session is open\n'); return 0 }
-  const calls: Call[] = []
+  let lines = [argv]
   if (first.name === 'do') {
-    const lines = first.args.length ? first.args : await (async () => { const { createInterface } = await import('node:readline'); const all: string[] = []; for await (const line of createInterface({ input: process.stdin })) all.push(line); return all })()
-    for (const line of lines) if (line.trim() && !line.trim().startsWith('#')) calls.push({ ...parse(words(line)), cwd: process.cwd() })
-  } else calls.push({ ...first, cwd: process.cwd() })
+    const typed = first.args.length ? first.args : await (async () => { const { createInterface } = await import('node:readline'); const all: string[] = []; for await (const line of createInterface({ input: process.stdin })) all.push(line); return all })()
+    lines = typed.filter((line) => line.trim() && !line.trim().startsWith('#')).map(words)
+  }
+  const call = (line: string[]): Call => { const { flags, ...rest } = parse(line); delete flags.on; delete flags.session; return { ...rest, flags, cwd: process.cwd() } }
   let single: Session | undefined
   try {
-    if (on || calls.every((call) => call.name === 'proof')) single = new (await import('./agent/session.ts')).Session()
-    if (on) {
-      const { args: _args, name: _name, flags } = first
-      await single!.run({ name: 'open', args: [on], flags: { ...flags, quiet: true }, cwd: process.cwd() })
-    }
-    for (const [index, call] of calls.entries()) {
-      delete call.flags.on
-      const answer = single ? await single.run(call).catch((error: Error) => ({ failed: true, text: error.message })) : await send(sessionName(name), call, fileURLToPath(import.meta.url))
-      const failed = 'failed' in answer && answer.failed
-      ;(failed ? process.stderr : process.stdout).write(`${calls.length > 1 ? `${index ? '\n' : ''}> ${[call.name, ...call.args].join(' ')}\n` : ''}${answer.text}\n`)
-      if (failed) return 1
+    if (on || lines.every(([word]) => word === 'proof')) single = new (await import('./agent/session.ts')).Session()
+    if (on) await single!.run({ name: 'open', args: [on], flags: { ...call(argv).flags, quiet: true }, cwd: process.cwd() })
+    for (const [index, line] of lines.entries()) {
+      const answer = single ? await single.run(call(line)).then(({ text }) => ({ failed: false, text }), (error: Error) => ({ failed: true, text: error.message })) : await send(sessionName(name), line, fileURLToPath(import.meta.url))
+      ;(answer.failed ? process.stderr : process.stdout).write(`${lines.length > 1 ? `${index ? '\n' : ''}> ${line.join(' ')}\n` : ''}${answer.text}\n`)
+      if (answer.failed) return 1
     }
     return 0
   } finally { await single?.close() }

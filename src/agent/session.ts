@@ -15,7 +15,7 @@ import { devices } from '../runner/devices.ts'
 import { expect } from '../runner/expect.ts'
 import { describeMotion } from './words.ts'
 import { proof } from './proof.ts'
-import { parse, words, type Call, type Flags, type Reply } from './parse.ts'
+import { engineOf, parse, words, type Call, type Flags, type Reply } from './parse.ts'
 
 
 const list = (text: string, limit: number) => { const lines = text.split('\n'); return lines.length <= limit ? text : `${lines.slice(0, limit).join('\n')}\n… ${lines.length - limit} more lines: look <target> for one part, or look --all` }
@@ -50,7 +50,7 @@ export function settings(flags: Flags, cwd: string) {
   if (flags['reduced-motion']) { use.reducedMotion = 'reduce'; code.push("contextOptions: { reducedMotion: 'reduce' }") }
   if (typeof flags.login === 'string') { use.storageState = resolve(cwd, flags.login); code.push(`storageState: ${js(flags.login)}`) }
   if (typeof flags.locale === 'string') { use.locale = flags.locale; code.push(`locale: ${js(flags.locale)}`) }
-  const engine = flags.browser === 'webkit' || flags.browser === 'safari' ? webkit : flags.browser === 'firefox' ? firefox : chromium
+  const engine = { chromium, webkit, firefox }[engineOf(flags)]
   if (typeof flags.browser === 'string' && !['webkit', 'safari', 'firefox', 'chromium', 'chrome'].includes(flags.browser)) throw new Error(`Bonker drives chromium, webkit and firefox, not ${flags.browser}`)
   return { use, code, engine }
 }

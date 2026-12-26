@@ -17,8 +17,12 @@ the page in it, so that file is counted too. Playwright's check is `find "Paid b
 
 Set `AGENT_BROWSER` to the program that [agent-browser](https://github.com/vercel-labs/agent-browser) installs and it takes
 its turn too, in the same browser. We ran version 0.45.1. It needs a seventh command, because its `open` doesn't
-show the page. Its own client is compiled, where Bonker and Playwright start Node for each command. Its `click` answers
-"Done", so the agent learns what happened from the check.
+show the page. Its client is compiled, and so is Bonker's since 0.4, where Playwright starts Node for each command. Its
+`click` answers "Done", so the agent learns what happened from the check.
+
+`node bench/steps.mjs 10 1000` leaves a second between two commands, and only the commands themselves are timed. That is
+closer to an agent, which reads and thinks in between. Bonker gains the most from it, because its session does the
+waiting for the next command in that second.
 
 ## Whole jobs
 

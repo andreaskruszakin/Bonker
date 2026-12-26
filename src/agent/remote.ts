@@ -1,45 +1,56 @@
 // The browser stays open between commands: `open` starts a small background process, and every later
-// command is one line over a socket only this user can reach.
+// command is a few words over a socket only this user can reach. On Linux and macOS a small program in C
+// says them (`starter/bonker.c`), because Node takes 40 ms to start. This is the same thing for the rest.
 import { createConnection } from 'node:net'
 import { readdirSync, readFileSync } from 'node:fs'
-import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { runtimeFolder } from './folder.ts'
-import type { Call, Reply } from './parse.ts'
 
 const windows = process.platform === 'win32'
-export type Answer = Reply & { failed?: boolean }
+export type Answer = { failed: boolean; text: string }
 export const home = () => runtimeFolder()
+/** FNV-1a, which is a few lines in both languages. It keeps names apart and guards nothing. */
+const hash = (text: string) => { let value = 0xcbf29ce484222325n; for (const byte of Buffer.from(text)) value = BigInt.asUintN(64, (value ^ BigInt(byte)) * 0x100000001b3n); return value.toString(16).padStart(16, '0') }
 /** Each agent conversation gets a browser of its own. Without one to go by, each folder does. */
-export const sessionName = (given?: string) => given ?? process.env.BONKER_SESSION ?? createHash('sha256').update(process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CODEX_SESSION_ID ?? process.env.T3CODE_THREAD_ID ?? process.cwd()).digest('hex').slice(0, 10)
-export const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return windows ? `\\\\.\\pipe\\bonker-${createHash('sha256').update(home()).digest('hex').slice(0, 10)}-${name}` : join(home(), `${name}.sock`) }
+export const sessionName = (given?: string) => given ?? process.env.BONKER_SESSION ?? hash(process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CODEX_SESSION_ID ?? process.env.T3CODE_THREAD_ID ?? process.cwd())
+/** Not `.sock`: that was 0.3.0's, which waits for JSON and would never answer. */
+export const socketOf = (name: string) => { if (!/^[\w.-]{1,60}$/.test(name)) throw new Error(`A session name is letters, digits, dots and dashes: ${name}`); return windows ? `\\\\.\\pipe\\bonker-2-${hash(home())}-${name}` : join(home(), `${name}.socket`) }
 
-export function ask(name: string, call: Call): Promise<Answer> {
+// What goes over the socket: how many words, the folder they were typed in and the words, each ending with
+// a zero byte. Back comes a 0 when it worked or a 1 when it didn't, and then the text to print.
+/** The words and their folder, once all of them have arrived. */
+export function heard(text: string): { words: string[]; cwd: string } | undefined {
+  const parts = text.split('\0')
+  const count = Number(parts[0])
+  return parts.length < count + 3 ? undefined : { cwd: parts[1]!, words: parts.slice(2, count + 2) }
+}
+export const said = ({ failed, text }: Answer) => `${failed ? 1 : 0}${text}\n`
+
+export function ask(name: string, words: string[]): Promise<Answer> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(socketOf(name))
     let text = ''
-    socket.on('connect', () => socket.write(`${JSON.stringify(call)}\n`))
+    socket.on('connect', () => socket.write([words.length, process.cwd(), ...words, ''].join('\0')))
     socket.on('data', (data) => { text += data })
     socket.on('error', reject)
-    socket.on('close', () => { if (text) resolve(JSON.parse(text)); else reject(Object.assign(new Error('The session ended before it answered'), { code: 'EMPTY' })) })
+    socket.on('close', () => { if (text) resolve({ failed: text[0] !== '0', text: text.slice(1, -1) }); else reject(new Error('The session ended before it answered')) })
     socket.setEncoding('utf8')
   })
 }
 const absent = (error: any) => error?.code === 'ENOENT' || error?.code === 'ECONNREFUSED'
 /** Sends a command, starting the session first when the command is one that opens a page. */
-export async function send(name: string, call: Call, entry: string): Promise<Answer> {
-  try { return await ask(name, call) } catch (error) {
+export async function send(name: string, words: string[], entry: string): Promise<Answer> {
+  try { return await ask(name, words) } catch (error) {
     if (!absent(error)) throw error
-    if (call.name !== 'open') return { failed: true, text: 'No page is open. Start with: bonker open <url>' }
+    if (words[0] !== 'open') return { failed: true, text: 'No page is open. Start with: bonker open <url>' }
   }
-  const log = join(home(), `${name}.log`)
   const { spawn } = await import('node:child_process')
-  const child = spawn(process.execPath, [entry, '__serve', name], { detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], cwd: homedir() || '/' })
-  await new Promise<void>((resolve, reject) => { child.stdout!.once('data', () => resolve()); child.once('exit', (code) => reject(new Error(`The session could not start (exit ${code}). See ${log}`))) })
+  const child = spawn(process.execPath, [entry, '__serve', name, ...words], { detached: true, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], cwd: homedir() || '/' })
+  await new Promise<void>((resolve, reject) => { child.stdout!.once('data', () => resolve()); child.once('exit', (code) => reject(new Error(`The session could not start (exit ${code})`))) })
   child.stdout!.destroy()
   child.unref()
-  return ask(name, call)
+  return ask(name, words)
 }
 /** A name nobody is using, close to the one the agent's commands go to anyway. */
 export async function freeName(): Promise<string> {

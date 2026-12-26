@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.3.0">
+  <img src="https://img.shields.io/badge/version-0.4.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.0">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -35,12 +35,12 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.3.0/bonker-browser-0.3.0.tgz
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.4.0/bonker-browser-0.4.0.tgz
 npx playwright install
 npx bonker doctor
 ```
 
-It runs on Linux, macOS and Windows. The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg.
+It runs on Linux, macOS and Windows. The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg. pnpm asks before a package may run its install step: say yes to `bonker-browser` with `pnpm approve-builds` and each command starts 40 ms sooner.
 
 ## Run the Playwright tests you have
 
@@ -106,6 +106,7 @@ $ bonker save tests/checkout.spec.ts
 - **`bonker proof before` and `bonker proof after`** take the same pictures around a change, at each width, and put them side by side with the share of pixels that moved.
 - **`bonker shot` waits** until motion has ended and images are in. `bonker open` waits for a server that is still starting.
 - **`bonker open --attach http://127.0.0.1:9222`** opens a tab in a Chromium you already have open, with its logins. Closing takes only that tab.
+- **A command starts in about a millisecond** on Linux and macOS, because a small C program passes it to the open browser. On Windows Node does that, in 40.
 - **Agents that work side by side** each get their own browser. It closes itself after 20 quiet minutes.
 
 `bonker help` lists the rest: tabs, dialogs, uploads, dragging, dark mode, phones, saved logins. For an agent without a shell, add the MCP server:
@@ -142,7 +143,7 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 Both tools ran in the same browser build and took turns, 10 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **Six commands an agent types: 0.5 s against 3.3 s, 85% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) takes 0.4 s for the same job in seven commands, with 211 characters. It has no test runner.
+- **Six commands an agent types: 0.4 s against 3.5 s, 89% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and 0.44 s, where Bonker takes 0.40 s, and prints 211 characters. With a second between commands, the way an agent works, it's 0.26 s for Bonker and 0.43 s for agent-browser. agent-browser has no test runner.
 - **As a script, the checkout takes 36% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take 12% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses 46% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 9% more CPU than Playwright's.

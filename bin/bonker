@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// On Linux and macOS `scripts/install.mjs` puts a small compiled program in this file's place.
+import '../dist/cli.js'

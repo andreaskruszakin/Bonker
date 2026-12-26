@@ -1,8 +1,18 @@
 // `bonker doctor`: starts every browser once and says what is missing.
 import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { chromium, firefox, webkit } from './api/browser.ts'
 import { ffmpegPath } from './api/video.ts'
 import { findBrowser } from './engine/launch.ts'
+
+/** Package managers that ask before a package may run its install step leave Node to start every command. */
+function starter() {
+  const at = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url))
+  if (!existsSync(at(`dist/bonker-${process.platform}-${process.arch}`)) || existsSync(at('src/cli.ts'))) return 'commands: started by Node'
+  return readFileSync(at('bin/bonker')).subarray(0, 2).toString() === '#!'
+    ? 'commands: started by Node, 40 ms slower each, because the install step did not run\n  allow it with: pnpm approve-builds, or npm rebuild bonker-browser' : 'commands: started by the compiled program'
+}
 
 export async function doctor() {
   let bad = 0
@@ -23,5 +33,6 @@ export async function doctor() {
     }
   }
   process.stdout.write(spawnSync(ffmpegPath(), ['-version']).status === 0 ? `ffmpeg: ${ffmpegPath()}\n` : 'ffmpeg: missing, only films need it\n')
+  process.stdout.write(`${starter()}\n`)
   return bad === 3 ? 1 : 0
 }

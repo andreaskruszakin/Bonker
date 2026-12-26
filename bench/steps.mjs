@@ -1,5 +1,5 @@
 // One command after another, the way an agent works in a shell: open a page, act, check, take a picture.
-//   node bench/steps.mjs [rounds]
+//   node bench/steps.mjs [rounds] [think]     `think` is how many milliseconds pass between two commands
 //   AGENT_BROWSER=<its binary> node bench/steps.mjs [rounds]     adds Vercel's agent-browser
 // The command lines take turns. Every command is a new process, as it is for an agent, and npx is left
 // out everywhere. The size is what a command prints, since that is what the agent has to read.
@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const rounds = Number(process.argv[2] ?? 8)
+const think = Number(process.argv[3] ?? 0)
 const page = readFileSync(new URL('../examples/checkout.html', import.meta.url))
 const server = createServer((_, response) => { response.setHeader('content-type', 'text/html'); response.end(page) })
 await new Promise((ready) => server.listen(0, '127.0.0.1', ready))
@@ -19,7 +20,7 @@ const url = `http://127.0.0.1:${server.address().port}/`
 
 const tools = {
   bonker: {
-    command: [process.execPath, fileURLToPath(new URL('../dist/cli.js', import.meta.url))],
+    command: [fileURLToPath(new URL(`../dist/bonker-${process.platform}-${process.arch}`, import.meta.url))],
     steps: { open: ['open', url], fill: ['fill', 'Name', 'Alex'], click: ['click', 'Place order'], check: ['expect', 'Paid by Alex'], picture: ['shot', 'paid.png', '--scale', '1'], close: ['close'] },
   },
   // `open` and `click` print the name of a file with the page in it, so what is in that file counts as read.
@@ -46,9 +47,10 @@ for (let round = 0; round < rounds; round++) for (let turn = 0; turn < names.len
   const { command, steps } = tools[name]
   const cwd = mkdtempSync(join(tmpdir(), 'steps-'))
   const env = { ...process.env, XDG_RUNTIME_DIR: cwd, BONKER_SESSION: 'bench', AGENT_BROWSER_EXECUTABLE_PATH: browser }
-  const row = { tool: name, load: Number(loadavg()[0].toFixed(1)), ms: {}, read: 0 }
+  const row = { tool: name, load: Number(loadavg()[0].toFixed(1)), think, ms: {}, read: 0 }
   let seen = ''
   for (const [step, args] of Object.entries(steps)) {
+    if (think) await new Promise((next) => setTimeout(next, think))
     const { ms, text } = await run([...command, ...(typeof args === 'function' ? args(seen) : args)], cwd, env)
     if (step === 'look') seen = text
     row.ms[step] = Math.round(ms)

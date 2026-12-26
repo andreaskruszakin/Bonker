@@ -92,8 +92,19 @@ const chromiumArgs = (options: LaunchOptions) => [
   ...(options.devtools ? ['--auto-open-devtools-for-tabs'] : []),
 ]
 
+/** A browser that comes up before anybody asks for it, while the rest of Bonker is still loading. The first
+ *  launch takes it when it wants the same one, and ends it otherwise. */
+export function startAhead(engine: EngineName, options: LaunchOptions) {
+  try { ahead = { wanted: JSON.stringify([engine, options]), browser: start(engine, options) } } catch { /* the launch says what is wrong */ }
+}
+let ahead: { wanted: string; browser: ReturnType<typeof start> } | undefined
+
 /** Starts a browser and hands back the pipe to it, plus the cleanup for its scratch profile. */
-export function start(engine: EngineName, options: StartOptions = {}) {
+export function start(engine: EngineName, options: StartOptions = {}): { pipe: Pipe; cleanup: () => void } {
+  const early = ahead
+  ahead = undefined
+  if (early?.wanted === JSON.stringify([engine, options])) return early.browser
+  if (early) void early.browser.pipe.kill()
   const command = findBrowser(engine, options)
   const env = { ...process.env, ...options.env } as NodeJS.ProcessEnv
   const folder = scratch('browser')

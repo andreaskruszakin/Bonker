@@ -80,6 +80,27 @@ command. Bonker's took 170, and half of that was waste, which we only saw once w
   now isn't coming. `bonker expect` and `bonker wait` still look for their full time, because a wrong "no" from
   them would read as a fault in the app.
 
+## A small C program sends the commands, 26 December 2026
+
+After that, half of every command was Node starting: 40 ms of the 80. `agent-browser` is written in Rust and has no
+such cost, so we asked whether Bonker should be too. It shouldn't. The browser and all the work sit in a process
+that is already running, and a command only passes on what was typed and prints the answer. That small part is now
+`starter/bonker.c`, and it needs 1 ms. Everything else stays TypeScript, where it can share its code with the
+test runner and with your tests.
+
+- It knows no commands. It sends the words, the folder and a count, each ending in a zero byte, and the session
+  reads them. So a new command never touches the C file. `src/agent/remote.ts` says the same thing in TypeScript,
+  and a test in `tests/api/shell.spec.ts` checks that both reach the same page and answer alike.
+- What isn't for an open page, such as `bonker test`, it hands to Node with the same words.
+- The four programs, for Linux and macOS on both kinds of processor, are in the package and take 150 KB together. The
+  install step in `scripts/install.mjs` puts the right one in place and downloads nothing. pnpm and
+  `npm --ignore-scripts` skip that step. Then Node starts the commands as before, and `bonker doctor` says so.
+- Windows starts every command through a `.cmd` file and Node. The program would need Windows' own pipes and a
+  second way to start a process, for a system where few agents work today.
+- `open` starts the browser before it has loaded the rest of Bonker (`startAhead` in `src/engine/launch.ts`),
+  because Chromium needs about as long to come up as our code does to load. Node's `http`, `https` and `tls` load when
+  something uses them (`src/api/builtin.ts`). They took 20 ms of every start, in test workers too.
+
 ## Stop when nothing can change any more
 
 Most failed runs we looked at were a wrong name for something that was on the page all along, and each

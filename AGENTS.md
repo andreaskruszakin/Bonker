@@ -11,6 +11,8 @@ and Firefox over a private pipe, runs Playwright test files unchanged, and has c
   What those files expect has to be true there first, so a new Playwright feature starts as a test in one.
 - `node scripts/compare-playwright.mjs` after a change to the API. It rewrites [the list of what is
   missing](docs/PLAYWRIGHT.md), which a test checks against the code. Build again after it.
+- A release holds the starter for four systems, which needs [Zig](https://ziglang.org) as `zig`, or in `ZIG`. `npm pack`
+  fails without it. Any C compiler will do while you work.
 - `node scripts/try-package.mjs` packs Bonker, installs it in an empty folder and follows the README.
 - The [spec](openspec/specs/bonker/spec.md) passes
   `npx --yes @fission-ai/openspec@1.14.3 validate --specs --strict`.
@@ -25,6 +27,7 @@ and Firefox over a private pipe, runs Playwright test files unchanged, and has c
 | `src/runner/` | `bonker test`: config, fixtures, workers, `expect`, reporters |
 | `src/trace/` | `trace.zip` in Playwright's format, `bonker trace` and the HTML report. Loads when a trace or a report is asked for |
 | `src/agent/` | The shell commands, the background session, before and after pictures, MCP |
+| `starter/` | The C program that sends a command to that session on Linux and macOS. `src/agent/remote.ts` says the same in TypeScript, so change both |
 | `src/media/` | PNG decoding and naming a curve from samples |
 | `bench/` | The same script on both tools, the raw rows, and the charts drawn from them |
 
