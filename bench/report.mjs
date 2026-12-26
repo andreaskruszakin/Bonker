@@ -22,6 +22,8 @@ const motion = rows('motion.jsonl')
 const miss = (way, engine) => { const mine = motion.filter((row) => row.way === way && row.engine === engine); return { px: median(mine.map((row) => row.px)), worst: Math.max(...mine.map((row) => row.px)), positions: median(mine.map((row) => row.positions)) } }
 const broken = rows('mistakes.jsonl')
 const mistakes = Object.fromEntries(['bonker', 'playwright'].map((tool) => [tool, median(broken.filter((row) => row.tool === tool).map(({ ms }) => ms)) / 1000]))
+const single = rows('steps.jsonl')
+const steps = Object.fromEntries(['bonker', 'playwright'].map((tool) => { const mine = single.filter((row) => row.tool === tool); return [tool, { ms: Math.round(median(mine.map(({ total }) => total))), read: median(mine.map(({ read }) => read)) }] }))
 const suites = existsSync(here('suites.json')) ? JSON.parse(readFileSync(here('suites.json'), 'utf8')) : []
 
 /** Pairs of bars, ours in blue. GitHub shows the file on a light and on a dark page. */
@@ -46,10 +48,10 @@ const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`
 const save = (name, svg) => writeFileSync(here(`../assets/${name}.svg`), svg)
 
 const flows = { checkout: 'Checkout test', counter: 'Ten clicks and pictures' }
-save('jobs', chart('Time for a whole job, from start to exit', Object.keys(flows).flatMap((flow) => Object.keys(engines).map((engine) => {
+save('jobs', chart('Time for a whole job, from start to exit', [{ name: 'Six shell commands, one by one', bars: [{ label: 'Bonker', value: steps.bonker.ms, ours: true }, { label: 'Playwright', value: steps.playwright.ms }] }, ...Object.keys(flows).flatMap((flow) => Object.keys(engines).map((engine) => {
   const { bonker, playwright } = job(flow, engine)
   return { name: `${flows[flow]}, ${engines[engine]}`, bars: [{ label: 'Bonker', value: bonker.ms, ours: true }, { label: 'Playwright', value: playwright.ms }] }
-})), seconds))
+}))], seconds))
 save('motion', chart('How far off each recording is, at worst, on a movement with a known answer', Object.keys(engines).map((engine) => ({
   name: engines[engine],
   bars: [['bonker film', 'Bonker film', true], ['playwright video 60 fps', 'Playwright video, 60 fps'], ['playwright video', 'Playwright video, default'], ['bonker track', 'Bonker track', true], ['playwright boundingBox', 'Playwright boundingBox()']].map(([way, label, ours]) => ({ label, value: miss(way, engine).px, ours })),
@@ -61,6 +63,7 @@ const summary = {
     return [engine, { ...pair, less: { ms: less(pair.bonker.ms, pair.playwright.ms), cpu: less(pair.bonker.cpu, pair.playwright.cpu), memory: less(pair.bonker.memory, pair.playwright.memory) }, ...ahead(flow, engine) }]
   }))])),
   motion: Object.fromEntries([...new Set(motion.map(({ way }) => way))].map((way) => [way, Object.fromEntries(Object.keys(engines).map((engine) => [engine, miss(way, engine)]))])),
+  steps: { seconds: { bonker: steps.bonker.ms / 1000, playwright: steps.playwright.ms / 1000 }, read: { bonker: steps.bonker.read, playwright: steps.playwright.read }, less: less(steps.bonker.ms, steps.playwright.ms) },
   mistakes: { tests: broken[0].failed, seconds: { bonker: Math.round(mistakes.bonker), playwright: Math.round(mistakes.playwright) }, less: less(mistakes.bonker, mistakes.playwright) },
   suites: suites.map(({ name, tests, bonker, playwright }) => ({ name, tests, seconds: { bonker: Math.round(median(bonker)), playwright: Math.round(median(playwright)) }, less: less(median(bonker), median(playwright)) })),
 }
@@ -78,9 +81,10 @@ const suiteLines = suites.map(({ name, tests, note, bonker, playwright }) => {
 const section = `
 ![Time for a whole job on both tools](assets/jobs.svg)
 
-Both tools run [the same script](bench/flows.mjs) in the same browser build, and took turns for ${checkout.chromium.of} rounds. A job starts Node, opens the browser, does its work, saves the pictures and quits.
+Both tools ran in the same browser build and took turns, ${checkout.chromium.of} rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **The checkout takes ${change(checkout.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(checkout.webkit.less.ms, 'more', 'less')} in WebKit.** Fill, click, check, one picture.
+- **Six commands an agent types: ${say(steps.bonker.ms / 1000)} against ${say(steps.playwright.ms / 1000)}, ${summary.steps.less}% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to \`playwright cli\`. The agent has ${steps.bonker.read} characters to read, where Playwright gives it ${steps.playwright.read.toLocaleString('en')}.
+- **As a script, the checkout takes ${change(checkout.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(checkout.webkit.less.ms, 'more', 'less')} in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take ${change(counter.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(counter.webkit.less.ms, 'more', 'less')} in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses ${change(checkout.chromium.less.cpu, 'more CPU', 'less CPU')} and ${change(checkout.chromium.less.memory, 'more memory', 'less memory')}.** WebKit needs ${change(checkout.webkit.less.memory, 'more', 'less')} memory. Its ten-click job costs ${change(counter.webkit.less.cpu, 'more CPU', 'less CPU')} than Playwright's.
 - **${summary.mistakes.tests} broken tests: ${say(mistakes.bonker)} against ${say(mistakes.playwright)}, ${summary.mistakes.less}% less.** The [usual mistakes](bench/mistakes/mistakes.spec.ts), such as a button that got another label, with the timeouts a new project starts with. Bonker stops once the page has nothing left that could help.

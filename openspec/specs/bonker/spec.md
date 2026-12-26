@@ -181,6 +181,21 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** a test looks for a button named "Save changes" and the page has one named "Save"
 - **THEN** the error gives the locator of that button
 
+#### Scenario: A button that was renamed
+
+- **WHEN** no name on the page is like the one a test looks for
+- **THEN** the error lists the elements with that role, the ones a person can click now before the ones that are inert or behind a dialog
+
+#### Scenario: A click that goes through the element
+
+- **WHEN** the element is inside something `inert`, or has `pointer-events: none`
+- **THEN** the error names the element that carries it
+
+#### Scenario: The same failure in another browser
+
+- **WHEN** a test fails in WebKit with the same message as in Chromium
+- **THEN** the second one takes one line that points to the first
+
 #### Scenario: A page where nothing happens
 
 - **WHEN** a locator finds nothing, no timeout was chosen, and the page has been still for 5 seconds without a request, an animation or a busy region
@@ -209,6 +224,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 - **WHEN** a run without `--warm` reuses the server, or a page is open on it
 - **THEN** it stays up until 10 minutes after they are done
+
+#### Scenario: A test that fails by itself
+
+- **WHEN** `bonker flaky` sees the test fail with nothing around it
+- **THEN** it stops there, names a line of the test that waits for a length of time if there is one, and leaves the list for `--last-failed` as it was
 
 #### Scenario: Looking at a failure
 

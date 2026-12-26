@@ -3,18 +3,18 @@
   "checkout": {
    "chromium": {
     "bonker": {
-     "ms": 356,
-     "cpu": 393,
+     "ms": 380,
+     "cpu": 408,
      "memory": 144
     },
     "playwright": {
-     "ms": 574,
-     "cpu": 754,
+     "ms": 573,
+     "cpu": 737,
      "memory": 209
     },
     "less": {
-     "ms": 38,
-     "cpu": 48,
+     "ms": 34,
+     "cpu": 45,
      "memory": 31
     },
     "won": 8,
@@ -22,18 +22,18 @@
    },
    "webkit": {
     "bonker": {
-     "ms": 646,
-     "cpu": 1038,
-     "memory": 277
+     "ms": 568,
+     "cpu": 999,
+     "memory": 278
     },
     "playwright": {
-     "ms": 888,
-     "cpu": 1379,
-     "memory": 343
+     "ms": 774,
+     "cpu": 1309,
+     "memory": 344
     },
     "less": {
      "ms": 27,
-     "cpu": 25,
+     "cpu": 24,
      "memory": 19
     },
     "won": 8,
@@ -43,38 +43,38 @@
   "counter": {
    "chromium": {
     "bonker": {
-     "ms": 1386,
-     "cpu": 1020,
-     "memory": 143
+     "ms": 1721,
+     "cpu": 1318,
+     "memory": 144
     },
     "playwright": {
-     "ms": 1696,
-     "cpu": 1697,
+     "ms": 1818,
+     "cpu": 1899,
      "memory": 213
     },
     "less": {
-     "ms": 18,
-     "cpu": 40,
-     "memory": 33
+     "ms": 5,
+     "cpu": 31,
+     "memory": 32
     },
-    "won": 8,
+    "won": 7,
     "of": 8
    },
    "webkit": {
     "bonker": {
-     "ms": 2029,
-     "cpu": 2518,
-     "memory": 265
+     "ms": 1870,
+     "cpu": 2383,
+     "memory": 266
     },
     "playwright": {
-     "ms": 2238,
-     "cpu": 2447,
+     "ms": 2066,
+     "cpu": 2182,
      "memory": 338
     },
     "less": {
      "ms": 9,
-     "cpu": -3,
-     "memory": 22
+     "cpu": -9,
+     "memory": 21
     },
     "won": 8,
     "of": 8
@@ -154,6 +154,17 @@
     "positions": 19
    }
   }
+ },
+ "steps": {
+  "seconds": {
+   "bonker": 1.092,
+   "playwright": 3.261
+  },
+  "read": {
+   "bonker": 613,
+   "playwright": 1733
+  },
+  "less": 67
  },
  "mistakes": {
   "tests": 12,

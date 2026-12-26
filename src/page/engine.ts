@@ -475,11 +475,8 @@ class Engine extends Values {
    *  because a browser reports sizes last, once every animation callback of the frame has run. */
   async inFrame<T>(work: () => T, most: number): Promise<T> {
     const clock = real()
-    // What the input set off in slices comes first: a list that React filters a little at a time, say. An idle
-    // page takes these turns in well under a millisecond.
-    const late = clock.now() + 100
-    await this.turns(20, () => clock.now() > late)
-    await new Promise<void>((resolve) => {
+    // Asked for before the turns below, or the look would just miss this frame and wait for the one after.
+    const frame = new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
       clock.requestAnimationFrame(() => {
         const last = new ResizeObserver(() => { last.disconnect(); clock.clearTimeout(late); resolve() })
@@ -487,6 +484,11 @@ class Engine extends Values {
         clock.setTimeout(resolve, 0)
       })
     })
+    // What the input set off in slices comes first: a list that React filters a little at a time, say. An idle
+    // page takes these turns in well under a millisecond.
+    const late = clock.now() + 100
+    await this.turns(20, () => clock.now() > late)
+    await frame
     return work()
   }
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames

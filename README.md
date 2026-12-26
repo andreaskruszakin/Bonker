@@ -140,11 +140,12 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 ![Time for a whole job on both tools](assets/jobs.svg)
 
-Both tools run [the same script](bench/flows.mjs) in the same browser build, and took turns for 8 rounds. A job starts Node, opens the browser, does its work, saves the pictures and quits.
+Both tools ran in the same browser build and took turns, 8 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **The checkout takes 38% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
-- **Ten clicks with ten pictures take 18% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
-- **In Chromium the checkout uses 48% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 3% more CPU than Playwright's.
+- **Six commands an agent types: 1.1 s against 3.3 s, 67% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733.
+- **As a script, the checkout takes 34% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
+- **Ten clicks with ten pictures take 5% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
+- **In Chromium the checkout uses 45% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 9% more CPU than Playwright's.
 - **12 broken tests: 16.2 s against 91.8 s, 82% less.** The [usual mistakes](bench/mistakes/mistakes.spec.ts), such as a button that got another label, with the timeouts a new project starts with. Bonker stops once the page has nothing left that could help.
 - **A design system's own suite, 700 tests: 8 min 10 s against 8 min 46 s, 7% less.** Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times.
 - **Our own parity file, 58 tests: 4.8 s against 8.0 s, 40% less.** Chromium and WebKit, two workers each. You can [run this one yourself](bench/README.md#real-test-suites).

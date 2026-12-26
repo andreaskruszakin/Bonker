@@ -4,6 +4,17 @@ Everything ran on one Linux machine, 12 cores and 62 GB, on 26 December 2026, ag
 Other work was running on it, so each row records the load at that moment, and the tools took turns.
 The charts, the README and the film read these files. To draw them again, run `node bench/report.mjs`.
 
+## Single commands
+
+`node bench/steps.mjs 8` writes `steps.jsonl`. An agent in a shell types one command, reads the answer and
+types the next. The six steps are open, fill, click, check, picture and close, on
+[checkout.html](../examples/checkout.html), with `bonker` and with `playwright cli`. Each command is a process of
+its own, and `npx` is left out on both sides because it costs both the same.
+
+`read` counts the characters an agent has to read. Playwright's `open` and `click` print the name of a file with
+the page in it, so that file is counted too. Playwright's check is `find "Paid by Alex"`, the shortest way it has.
+`bonker click` has already said "Paid by Alex" at that point, so an agent could leave the check out.
+
 ## Whole jobs
 
 `node bench/jobs.mjs 8` writes `jobs.jsonl`. [flows.mjs](flows.mjs) has the two jobs, and both tools run
@@ -64,8 +75,8 @@ files aren't here. It has 700 tests in Chromium and WebKit, and both tools ran i
 no edits.
 
 Each round runs both tools at the same moment, with four workers, five processor cores each and the same
-browser files. An earlier version of this page said 26% less time. Those runs took turns on a machine whose load kept changing, and the
-two tools had different browser builds, so that number is gone.
+browser files. An earlier version of this page said 26% less time. Those runs took turns on a
+machine whose load kept changing, and the two tools had different browser builds, so that number is gone.
 
 The second is [tests/api/parity.spec.ts](../tests/api/parity.spec.ts), which you can run yourself:
 
