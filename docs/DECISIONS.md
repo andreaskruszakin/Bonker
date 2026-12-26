@@ -52,6 +52,11 @@ Waiting less than Playwright broke real tests, so these rules hold:
   sent the next Tab a millisecond later, and the focus walked out of the dialog in 42 of 90 runs on a busy
   machine. Playwright takes a few milliseconds per key, so it fell into the same gap in 11 of 280. We tried a
   frame after every key first. A test with 230 arrow presses ran out of its 30 seconds.
+- Enter and Space wait until the page has answered the keys before them (`Page.answered`). A long menu draws only
+  the rows in view, so 25 arrows leave it highlighting a row that isn't on the page yet, and an Enter in the same
+  frame runs nothing. With a busy processor that test failed 18 times in 24 here and 11 times in 24 in Playwright.
+  It now fails in none. The arrows themselves still go out back to back, because a frame after every key made a
+  test with 230 of them time out.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.

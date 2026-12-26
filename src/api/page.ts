@@ -472,6 +472,13 @@ export class Page extends LocatorOwner implements PageHost {
     if (!this._stale || this._dialogs || this.isGone || this.main._leaving) return
     await this.main._send('function(t) { return this.focusLanded(t) }', [{ value: 500 }], true, deadline(1000, 1000)).catch(() => {})
   }
+  /** The page has answered the last input. A menu can draw the row that an arrow key highlighted one frame
+   *  later, and Enter inside that frame runs nothing. No person is that quick.
+   *  @internal */
+  async answered() {
+    if (!this._stale || this._dialogs || this.isGone || this.main._leaving) return
+    await this.main._send('function(t) { return this.answered(t) }', [{ value: 500 }], true, deadline(1000, 1000)).catch(() => {})
+  }
   /** How long the next look may wait for a frame, in milliseconds. @internal */ _stale = 0
   private answering = 0
   /** The test has asked for another page, and this is still the old one. @internal */ _goingTo = false

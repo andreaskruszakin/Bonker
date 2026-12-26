@@ -471,6 +471,13 @@ class Engine extends Values {
     if (!at || at === document.body || at === document.documentElement || at.getAttribute('aria-hidden') === 'true' || !isVisible(at)) await this.drawn(most)
     return true
   }
+  /** Resolves once the page has drawn a frame after the last input and done the work that frame set off,
+   *  such as a list that draws more rows when it scrolls. */
+  async answered(most: number) {
+    await this.inFrame(() => {}, most)
+    await this.turns(20)
+    return true
+  }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
   /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does

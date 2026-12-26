@@ -63,6 +63,8 @@ export class Keyboard {
     await this.page.beforeInput()
     const tab = /(^|\+)Tab$/.test(combo)
     if (tab || this.tabbed) await this.page.focusLanded()
+    // Enter and Space act on what the keys before them showed, such as the row an arrow has just highlighted.
+    if (/(^|\+)(Enter|NumpadEnter|Space| )$/.test(combo)) await this.page.answered()
     this.tabbed = tab
     await this.strike(combo, options)
     await this.page.afterInput()
