@@ -3,13 +3,13 @@
   "name": "A design system's own suite",
   "tests": 700,
   "bonker": [
-   525,
-   490,
+   501,
+   538,
    489
   ],
   "playwright": [
-   568,
-   526,
+   540,
+   575,
    525
   ],
   "note": "Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times."

@@ -180,8 +180,8 @@ const results = {
    "name": "A design system's own suite",
    "tests": 700,
    "seconds": {
-    "bonker": 490,
-    "playwright": 526
+    "bonker": 501,
+    "playwright": 540
    },
    "less": 7
   },
