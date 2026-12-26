@@ -1,3 +1,3 @@
 import { spawnSync } from 'node:child_process'
 const one = (tool, n) => { const { status, stdout, stderr } = spawnSync(process.execPath, ['scripts/ff.mjs', String(n), tool], { encoding: 'utf8', maxBuffer: 1e8 }); console.log(stdout.slice(0, 40000), stderr.slice(0, 2000), status) }
-for (let i = 0; i < 7; i++) for (const tool of ['bonker', 'playwright']) one(tool, 12)
+for (let i = 0; i < 6; i++) for (const tool of ['bonker', 'env', 'pause']) one(tool, 12)

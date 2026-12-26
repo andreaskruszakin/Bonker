@@ -10717,6 +10717,7 @@ var FirefoxBrowser = class _FirefoxBrowser {
   sessions = /* @__PURE__ */ new Map();
   downloads = /* @__PURE__ */ new Map();
   static async open(pipe, { proxy, firefoxUserPrefs = {} } = {}) {
+    if (globalThis.__pause) await new Promise((r) => setTimeout(r, globalThis.__pause));
     const browser = new _FirefoxBrowser(pipe);
     const [, info] = await Promise.all([
       pipe.send("Browser.enable", { attachToDefaultContext: false, userPrefs: Object.entries(firefoxUserPrefs).map(([name, value]) => ({ name, value })) }),
