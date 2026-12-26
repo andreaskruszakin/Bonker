@@ -145,6 +145,21 @@ test('never', async () => { expect(1).toBe(2) })` })
     expect(text).toContain('It fails every time, so it is broken')
   })
 
+  test('a repeated test runs beside its neighbours, however long it takes', async ({}, info) => {
+    const folder = info.outputPath('repeats')
+    const log = join(folder, 'order.txt')
+    await project(folder, { 'bonker.config.ts': 'export default {}', 'three.spec.ts': `import { appendFileSync } from 'node:fs'
+import { test } from 'bonker-browser/test'
+for (const [name, ms] of [['long', 300], ['short', 0], ['tiny', 0]]) test(name, async () => { appendFileSync(${JSON.stringify(log)}, name + ' '); await new Promise((done) => setTimeout(done, ms)) })` })
+    // The first run is where Bonker learns which test takes longest.
+    await bonker(folder, 'test')
+    await writeFile(log, '')
+    await bonker(folder, 'test', '--repeat-each', '3', '--workers', '3', '--fully-parallel')
+    const order = (await readFile(log, 'utf8')).trim().split(' ')
+    expect(order).toHaveLength(9)
+    expect(order.indexOf('short')).toBeLessThan(order.lastIndexOf('long'))
+  })
+
   test('open waits for a server that is still starting', async ({}, info) => {
     const folder = info.outputPath('late')
     const port = await project(folder, {})

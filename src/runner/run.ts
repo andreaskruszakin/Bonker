@@ -190,15 +190,16 @@ export async function runTests(options: Options, entry: string): Promise<number>
     worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: group.jobs.some(needsBrowser) })
     return worker
   }
-  // The longest work goes first, or one big file ends up running alone at the end. Times come from
-  // the last run, and a test nobody has timed counts as an average one.
+  // The longest work goes first, or one big file ends up running alone at the end. With --repeat-each
+  // that holds within each repeat, or every copy of the longest test would run beside itself only.
+  // Times come from the last run, and a test nobody has timed counts as an average one.
   const times = readTimes(config)
   const known = Object.values(times)
   const usual = known.length ? known.reduce((sum, ms) => sum + ms, 0) / known.length : 1000
   const weigh = (group: Group) => group.jobs.reduce((sum, job) => sum + (times[`${job.project.name}:${job.test.id}`] ?? usual), 0)
   async function runSome(some: Group[]) {
     const weights = new Map(some.map((group) => [group, weigh(group)]))
-    const queue = slots.length > 1 ? [...some].sort((a, b) => weights.get(b)! - weights.get(a)!) : [...some]
+    const queue = slots.length > 1 ? [...some].sort((a, b) => a.jobs[0]!.repeat - b.jobs[0]!.repeat || weights.get(b)! - weights.get(a)!) : [...some]
     const perProject = new Map<number, number>()
     await Promise.all(slots.map(async (slot) => {
       let worker: Worker | undefined
