@@ -20,9 +20,7 @@ export class FirefoxBrowser implements BrowserDriver {
   constructor(readonly pipe: Pipe) {
     pipe.onclose = () => this.onclose()
     pipe.onmessage = ({ sessionId, method, params }) => {
-      const page = sessionId && this.sessions.get(sessionId)
-      if (page) page.events.emit(method, params)
-      else if (sessionId) this.trial?.(method)
+      if (sessionId) this.sessions.get(sessionId)?.events.emit(method, params)
       else if (method === 'Browser.attachedToTarget') this.attached(params.sessionId, params.targetInfo)
       else if (method === 'Browser.detachedFromTarget') this.detached(params.sessionId, params.targetId)
       else if (method === 'Browser.downloadCreated') this.downloadCreated(params)
@@ -39,18 +37,6 @@ export class FirefoxBrowser implements BrowserDriver {
     browser.version = info.version.slice(info.version.indexOf('/') + 1)
     return browser
   }
-  /** On Windows about one Firefox in 70 comes up broken. The process of every page it opens dies at once, however
-   *  long we wait and however often we ask, and only another Firefox helps. This opens a page to find out. */
-  async opensPages() {
-    const { browserContextId } = await this.pipe.send('Browser.createBrowserContext', { removeOnDetach: true })
-    const answer = new Promise<boolean>((resolve) => { this.trial = (method) => { if (method === 'Page.ready') resolve(true); else if (method === 'Page.crashed') resolve(false) } })
-    await this.pipe.send('Browser.newPage', { browserContextId })
-    const opens = await Promise.race([answer, this.pipe.exited.then(() => false)])
-    this.trial = undefined
-    this.pipe.send('Browser.removeBrowserContext', { browserContextId }).catch(() => {})
-    return opens
-  }
-  private trial?: (method: string) => void
   page(targetId: string) { return this.pages.get(targetId) }
 
   private attached(sessionId: string, { targetId, browserContextId, openerId }: Json) {
