@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  ROUNDS: ${{ inputs.rounds || '3' }}
+  ROUNDS: ${{ inputs.rounds || '15' }}
 
 jobs:
   # Within a job the tools take turns on one machine. Two jobs can get two different machines.
