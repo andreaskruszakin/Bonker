@@ -186,11 +186,10 @@ test('a promise in a worker is answered as soon as it settles', async ({ page })
 })
 test('the window is as large as the viewport', async ({ page, browserName }) => {
   const size = () => page.evaluate(() => [innerWidth, innerHeight, outerWidth, outerHeight])
-  // WebKit draws a window frame on Windows, headless too, and adds it to the outer size.
-  const framed = browserName === 'webkit' && process.platform === 'win32'
-  // Firefox counts a toolbar nobody sees, under Playwright as well.
-  const bar = browserName === 'firefox' ? 86 : 0
-  const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height + bar])]
+  // WebKit draws a window frame on Windows, headless too. Firefox counts a toolbar nobody sees, under
+  // Playwright as well, and each system draws it at its own height. Both add that to the outer size.
+  const framed = browserName === 'firefox' || (browserName === 'webkit' && process.platform === 'win32')
+  const expected = (width: number, height: number) => [width, height, ...(framed ? [expect.any(Number), expect.any(Number)] : [width, height])]
   expect(await size()).toEqual(expected(1280, 720))
   await page.setViewportSize({ width: 700, height: 500 })
   expect(await size()).toEqual(expected(700, 500))
