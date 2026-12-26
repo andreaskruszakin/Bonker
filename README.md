@@ -36,12 +36,14 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.4.1/bonker-browser-0.4.1.tgz
+npm install -D bonker-browser
 npx playwright install
 npx bonker doctor
 ```
 
 It runs on Linux, macOS and Windows. The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg.
+
+pnpm asks before a package may run its install script, so there the first line is `pnpm add -D bonker-browser --allow-build=bonker-browser --allow-build=esbuild`.
 
 ## Run the Playwright tests you have
 
