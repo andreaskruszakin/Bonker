@@ -41,12 +41,17 @@ Waiting less than Playwright broke real tests, so these rules hold:
   lost 10 to 25% of them without this rule and none of 720 with it.
 - After a click or a key, the next read happens inside the page's next frame, once the page's own frame
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
-  Text typed in one go waits once. Waiting for a finished frame was too late: two of our tests read
+  Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
   a short animation right after the click, and WebKit missed it in 27% of the runs.
-- Tab, an arrow or a shortcut waits until the page has drawn a frame since the last input. A dialog's focus
-  trap puts the focus back one frame after Tab has left it. Bonker sent the next Tab a millisecond later, and
-  the focus walked out of the dialog in 42 of 90 runs on a busy machine. Playwright takes a few milliseconds
-  per key, so it fell into the same gap in 7 of 90. With this rule it is 0 of 90.
+- That look, and the next action on an element, first let the page take 20 turns, 100 ms at most. React applies a
+  slow change in slices, and our one message fell between two of them: a test that filtered a list and pressed
+  the arrow got the old list in 13 of 24 runs on a development server. Playwright passed because it sends more
+  messages and arrives later. An idle page takes 20 turns in well under a millisecond.
+- Tab, and the key after a Tab, wait a frame when the focus is on nothing or on something hidden. A dialog's
+  focus trap has a hidden guard past its last field, and puts the focus back a frame after Tab got there. Bonker
+  sent the next Tab a millisecond later, and the focus walked out of the dialog in 42 of 90 runs on a busy
+  machine. Playwright takes a few milliseconds per key, so it fell into the same gap in 11 of 280. We tried a
+  frame after every key first. A test with 230 arrow presses ran out of its 30 seconds.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.

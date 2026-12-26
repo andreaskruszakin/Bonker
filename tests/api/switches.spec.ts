@@ -106,7 +106,7 @@ test('reads again', async () => { await expect(page.locator('h1')).toHaveText('h
 
   const cart = await run('bonker', folder, '--only-changed')
   expect(cart.ran).toEqual(['opens cart'])
-  expect(cart.out).toContain('src/cart.js is loaded by 1 test\n')
+  expect(cart.out).toContain(`${join('src', 'cart.js')} is loaded by 1 test\n`)
   // It still knows the others after a run of one test.
   write('src/help.js', `${shows('help')}// a change\n`)
   expect((await run('bonker', folder, '--only-changed')).ran).toEqual(['opens cart', 'reads again', 'reads help'])
@@ -120,7 +120,7 @@ test('reads again', async () => { await expect(page.locator('h1')).toHaveText('h
   git('commit', '-qm', 'a test nobody has run')
   const unused = await run('bonker', folder, '--only-changed')
   expect(unused.ran).toEqual([])
-  expect(unused.out).toContain("1 changed file is neither imported by a test nor loaded by one the last time it ran, so --only-changed can't tell which tests use it: src/unused.js")
+  expect(unused.out).toContain(`1 changed file is neither imported by a test nor loaded by one the last time it ran, so --only-changed can't tell which tests use it: ${join('src', 'unused.js')}`)
   expect(unused.out).toContain("1 test never ran here, so Bonker doesn't know what it loads and left it out")
 })
 test('a list picks the tests, and the inverted one leaves them out', async () => {

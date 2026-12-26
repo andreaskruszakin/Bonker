@@ -92,6 +92,22 @@ test('Tab waits until the page has dealt with the last one', async ({ page }) =>
     expect(await page.evaluate(() => document.activeElement!.id)).toBe('first')
   }
 })
+test('the next key comes after what the last input set off, also when the page does that in slices', async ({ page }) => {
+  // React renders a slow list this way: a few milliseconds at a time, one message to itself per slice.
+  await page.setContent(`<!doctype html><input id="search"><p id="list">all</p><p id="chosen"></p><script>
+    const { port1, port2 } = new MessageChannel()
+    let left = 0
+    port1.onmessage = () => { for (const end = performance.now() + 4; performance.now() < end;); if (--left) port2.postMessage(0); else list.textContent = search.value }
+    search.oninput = () => { left = 10; port2.postMessage(0) }
+    search.onkeydown = () => { chosen.textContent = list.textContent }
+  </script>`)
+  const search = page.locator('#search')
+  for (const word of ['one', 'two', 'three', 'four', 'five']) {
+    await search.fill(word)
+    await search.press('ArrowDown')
+    expect(await page.locator('#chosen').textContent()).toBe(word)
+  }
+})
 test('the next look after a resize or a wheel sees what the page did about it', async ({ page }) => {
   await page.setContent(`<body style="height:4000px"><p>wide</p><script>
     addEventListener('resize', () => requestAnimationFrame(() => { document.querySelector('p').textContent = innerWidth < 500 ? 'narrow' : 'wide' }))
