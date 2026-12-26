@@ -30,6 +30,13 @@ export async function armMotion(page: Page) {
   await Promise.all(page.frames().map((frame) => frame.evaluate(`${source};0`).catch(() => {})))
 }
 const control = (page: Page, call: 'begin' | 'end' | 'seek', t = 0) => Promise.all(page.frames().map((frame) => frame._film(call, t).catch((error) => { if (frame === page.mainFrame()) throw error })))
+/** Takes over the clock of a page that has drawn at least once. An animation that starts before that has
+ *  no start time yet in WebKit, and jumps to its end. */
+async function begin(page: Page) {
+  await armMotion(page)
+  await page.mainFrame()._drawn(2000)
+  await control(page, 'begin')
+}
 
 const properties = ['x', 'y', 'width', 'height', 'opacity', 'scaleX', 'scaleY', 'rotate'] as const
 /** Turns samples into sentences: which property went where, when, and on what curve. */
@@ -58,8 +65,7 @@ export function readMoves(samples: MotionSample[]): Move[] {
 }
 
 export async function track(page: Page, targets: Locator[], { during, duration = 1000, fps = 60, styles }: TrackOptions = {}): Promise<Motion[]> {
-  await armMotion(page)
-  await control(page, 'begin')
+  await begin(page)
   try {
     await during?.()
     const times = Array.from({ length: Math.round((duration * fps) / 1000) + 1 }, (_, i) => (i * 1000) / fps)
@@ -105,8 +111,7 @@ export async function film(page: Page, { path, duration, fps = 60, crf = 14, act
   const sorted = [...actions].sort((a, b) => a.at - b.at)
   try {
     await Promise.all(pages.map(async (lane, index) => {
-      await armMotion(lane)
-      await control(lane, 'begin')
+      await begin(lane)
       let next = 0
       for (let frame = 0; frame < total; frame++) {
         const t = (frame * 1000) / fps

@@ -3,6 +3,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { ambient } from '../api/ambient.ts'
+import { freeName, serve, sessionName } from '../agent/remote.ts'
+import { Session } from '../agent/session.ts'
 import type { BrowserContext } from '../api/context.ts'
 import { loadConfig, type FullConfig, type FullProject } from './config.ts'
 import { FixtureSet, poolFor, wants } from './fixtures.ts'
@@ -80,7 +82,9 @@ async function leaveSuites(keep: Suite[], info: TestInfoImpl): Promise<TestError
 
 /** What the page looked like when the test failed: words first, since an agent reads this. */
 async function failureNotes(info: TestInfoImpl, opened: BrowserContext[]) {
-  const pages = opened.flatMap((context) => context.pages()).filter((page) => page.url() !== 'about:blank')
+  const all = opened.flatMap((context) => context.pages())
+  // A page that never went anywhere says nothing, unless it is all there is.
+  const pages = all.some((page) => page.url() !== 'about:blank') ? all.filter((page) => page.url() !== 'about:blank') : all.slice(0, 1)
   const parts = [`# ${info.titlePath.join(' > ')}`, '', `${relative(process.cwd(), info.file)}:${info.line}${info.project.name ? ` in ${info.project.name}` : ''}, ${info.status}`, '', '## Error', '', '```', info.errors.map((error) => [error.message, error.snippet].filter(Boolean).join('\n\n')).join('\n\n'), '```']
   for (const [index, page] of pages.entries()) {
     parts.push('', `## Page${pages.length > 1 ? ` ${index + 1}` : ''}: ${page.url()}`)
@@ -93,7 +97,21 @@ async function failureNotes(info: TestInfoImpl, opened: BrowserContext[]) {
   await info._saveText('error-context.md', parts.join('\n'))
 }
 
-async function runTest(test: TestCase, retry: number, repeat: number, next: TestCase | undefined): Promise<boolean> {
+/** Set once this process stays behind to keep a failed test open. */
+let held = false
+async function hold(opened: BrowserContext[]) {
+  const pages = opened.flatMap((context) => context.pages()).filter((page) => !page.isClosed())
+  const page = pages.findLast((one) => one.url() !== 'about:blank') ?? pages[0]
+  if (!page) return
+  const session = new Session()
+  await session.takeOver(page)
+  const name = await freeName()
+  await serve(name, session)
+  held = true
+  await send({ kind: 'held', session: name === sessionName() ? undefined : name })
+}
+
+async function runTest(test: TestCase, retry: number, repeat: number, next: TestCase | undefined, mayHold: boolean): Promise<boolean> {
   const info = new TestInfoImpl(config, project, test, retry, repeat, ids.worker, ids.parallel)
   state.info = info
   state.expect = { timeout: 5000, ...project.expect }
@@ -111,6 +129,7 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
   }
   const soft = () => { if (!info._softErrors.length) return; for (const error of info._softErrors.splice(0)) info.errors.push(serialize(error)); if (info.status === 'passed' || info.status === 'skipped') info.status = 'failed' }
   let set: FixtureSet | undefined
+  let holding: BrowserContext[] | undefined
   if (test.expectedStatus === 'skipped') info.status = 'skipped'
   else {
     try {
@@ -158,11 +177,13 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
     const screenshot = (typeof project.use.screenshot === 'object' && project.use.screenshot ? (project.use.screenshot as { mode: string }).mode : project.use.screenshot) as string | undefined
     if (!good()) await Promise.race([failureNotes(info, opened).catch(() => {}), new Promise((done) => setTimeout(done, 8000))])
     else if (screenshot === 'on') for (const page of opened.flatMap((context) => context.pages())) { const path = info.outputPath(`finished-${info.attachments.length + 1}.png`); await page.screenshot({ path }).then(() => { info.attachments.push({ name: 'screenshot', path, contentType: 'image/png' }) }).catch(() => {}) }
-    if (set) for (const problem of await set.end((work) => new Slot(project.timeout).run(work))) fail(problem instanceof OutOfTime ? new Error(`Tearing down the test's fixtures exceeded ${project.timeout}ms.`) : problem)
+    const keepOpen = mayHold && !good()
+    if (set && !keepOpen) for (const problem of await set.end((work) => new Slot(project.timeout).run(work))) fail(problem instanceof OutOfTime ? new Error(`Tearing down the test's fixtures exceeded ${project.timeout}ms.`) : problem)
     soft()
+    if (keepOpen) holding = opened
   }
   // Leave the groups the next test is not part of, while this test can still carry their errors.
-  const problems = await leaveSuites(next ? next.parent.chain() : [], info)
+  const problems = holding ? [] : await leaveSuites(next ? next.parent.chain() : [], info)
   if (problems.length) { info.errors.push(...problems); if (info.status === 'passed' || info.status === 'skipped') info.status = 'failed' }
   ambient.left = undefined
   ambient.opened = undefined
@@ -172,10 +193,11 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
     kind: 'end', id: test.id, status: info.status, expectedStatus: info.expectedStatus, duration: Math.round(info._elapsed), errors: info.errors, annotations: info.annotations, timeout: info.timeout,
     attachments: info.attachments.map(({ body, ...rest }) => ({ ...rest, ...(body && { body: body.toString('base64') }) })), steps: info._steps,
   })
+  if (holding) await hold(holding).catch(() => {})
   return info.status === info.expectedStatus || info.status === 'skipped'
 }
 
-async function runGroup({ file, tests }: Extract<ToWorker, { kind: 'run' }>) {
+async function runGroup({ file, tests, hold: mayHold }: Extract<ToWorker, { kind: 'run' }>) {
   let root: Suite
   try { root = await load(file) } catch (error) { await send({ kind: 'fatal', error: serialize(error) }); return }
   const byId = new Map(root.tests().map((test) => [test.id, test]))
@@ -183,9 +205,9 @@ async function runGroup({ file, tests }: Extract<ToWorker, { kind: 'run' }>) {
     const test = byId.get(id)
     if (!test) { await send({ kind: 'fatal', error: { message: `A test of ${file} is missing in the worker. The file declares different tests each time it is read.` } }); return }
     const upcoming = tests[index + 1]
-    const good = await runTest(test, retry, repeat, upcoming && byId.get(upcoming.id))
+    const good = await runTest(test, retry, repeat, upcoming && byId.get(upcoming.id), mayHold)
     // After a failure the rest runs in a fresh process, so nothing the test broke leaks onwards.
-    if (!good) { await send({ kind: 'done', broken: true }); return }
+    if (!good) { if (!held) await send({ kind: 'done', broken: true }); return }
   }
   await send({ kind: 'done', broken: false })
 }
@@ -201,7 +223,8 @@ async function end() {
 }
 let stray: ((error: unknown) => void) | undefined
 for (const event of ['uncaughtException', 'unhandledRejection'] as const) process.on(event, (error) => { if (state.info) state.info._softErrors.push(error as Error); else stray?.(error) })
-process.on('disconnect', () => { void end() })
+process.on('disconnect', () => { if (!held) void end() })
+for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {})
 process.on('SIGINT', () => {})
 process.on('message', (message: ToWorker) => {
   if (message.kind === 'init') {

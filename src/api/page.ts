@@ -101,6 +101,9 @@ export class Page extends LocatorOwner implements PageHost {
   private pausedFirst = new Map<string, Paused>()
   /** What went wrong on the page since it opened, for reports.
    * @internal */
+  /** When something last came in or went out, for telling a page that is loading from one that is done. */
+  private traffic = 0
+  /** @internal */ _loading(ms: number) { return performance.now() - this.traffic < ms || this.frames().some((frame) => frame._inflight.size > 0) }
   readonly _trouble: { kind: 'console' | 'error' | 'request'; text: string; at: number }[] = []
 
   /** @internal */ constructor(readonly driver: PageDriver, private readonly _context: BrowserContext) {
@@ -284,6 +287,7 @@ export class Page extends LocatorOwner implements PageHost {
   private announce(request: Request) { if (this.unannounced.delete(request)) this.tell(request) }
   private tell(request: Request) { if (!request._announced) { request._announced = true; this.emit('request', request) } }
   responseReceived(info: ResponseInfo) {
+    this.traffic = performance.now()
     const request = this.network.get(info.id)
     if (!request) return
     this.announce(request)
@@ -316,6 +320,7 @@ export class Page extends LocatorOwner implements PageHost {
     this.emit('requestfailed', request)
   }
   private done(request: Request, id: string) {
+    this.traffic = performance.now()
     request._settle()
     const frame = this.frameMap.get(request._info.frameId ?? '')
     if (frame?._inflight.delete(id)) frame._idle()
@@ -341,7 +346,7 @@ export class Page extends LocatorOwner implements PageHost {
     })
   }
   socketOpened(id: string, url: string) { const socket = new WebSocket(url, this); this.sockets.set(id, socket); this.emit('websocket', socket) }
-  socketFrame(id: string, direction: 'sent' | 'received', payload: string | Buffer) { this.sockets.get(id)?.emit(direction === 'sent' ? 'framesent' : 'framereceived', { payload }) }
+  socketFrame(id: string, direction: 'sent' | 'received', payload: string | Buffer) { this.traffic = performance.now(); this.sockets.get(id)?.emit(direction === 'sent' ? 'framesent' : 'framereceived', { payload }) }
   socketClosed(id: string) { this.sockets.get(id)?._close(); this.sockets.delete(id) }
   /** @internal */ _onFrameShot?: (data: Buffer, timestamp: number) => void
   screencastFrame(data: Buffer, timestamp: number) { this._onFrameShot?.(data, timestamp) }
@@ -397,6 +402,7 @@ export class Page extends LocatorOwner implements PageHost {
   private choosing = false
   private async chooser(on: boolean) { if (this.choosing === on) return; this.choosing = on; await this.driver.setFileChooser(on).catch(() => {}) }
   /** @internal */ _timeout() { return this.timeout ?? this._context._timeout() }
+  /** Whether someone set how long an action may take. @internal */ _chosen() { return Boolean(this.timeout ?? this._context._chosen()) }
   /** @internal */ _navigationTimeout() { return this.navigationTimeout ?? this.timeout ?? this._context._navigationTimeout() }
   /** @internal */ _baseURL() { return this._context._options.baseURL }
   /** @internal */ _resolve(url: string) { return resolveUrl(this._baseURL(), url) }
@@ -426,7 +432,11 @@ export class Page extends LocatorOwner implements PageHost {
     const patience = deadline(limit.end === Infinity ? 30_000 : limit.left(), 30_000)
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
-  /** @internal */ async beforeInput() { await this.driver.use?.(); await this.main._ready() }
+  /** @internal */ async beforeInput() { await this.driver.use?.(); await this.main._shown() }
+  /** One element read once, such as its box or its text, has no second chance. Bonker hears of an
+   *  element the moment it appears, often before the page has drawn what belongs beside it.
+   *  @internal */
+  async beforeRead() { await this.main._ready() }
   /** A page answers input on its next drawn frame, and reading it sooner reads the state before the
    *  answer. So input marks the page as stale, and the next look at it waits for that frame. Thirty
    *  key presses in a row wait once, at the end.

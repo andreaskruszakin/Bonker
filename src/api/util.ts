@@ -6,12 +6,18 @@ export class TimeoutError extends Error { constructor(message: string) { super(m
 /** Text a locator, an assertion or a URL filter can be given. */
 export type Pattern = string | RegExp
 
-export const deadline = (timeout: number | undefined, fallback: number) => {
+/** How long the page may stay still before a wait that nobody chose a limit for gives up. */
+export const patience = { ms: process.env.BONKER_PATIENT ? 0 : 5000 }
+/** `chosen` is false when the limit is only the default. Such a wait ends early on a page where nothing is happening. */
+export const deadline = (timeout: number | undefined, fallback: number, chosen = true) => {
   let limit = timeout ?? fallback
   // Inside a test, a wait without a limit ends just before the test does, with its own explanation.
   if (!limit && ambient.left) { const left = ambient.left(); if (left !== Infinity) limit = Math.max(1, Math.round(left - 50)) }
   const end = limit > 0 ? performance.now() + limit : Infinity
-  return { limit, end, left: () => (end === Infinity ? 0 : Math.max(1, end - performance.now())), over: () => performance.now() >= end }
+  const left = () => (end === Infinity ? 0 : Math.max(1, end - performance.now()))
+  const still = timeout === undefined && !chosen ? patience.ms : 0
+  const start = performance.now()
+  return { limit, end, left, over: () => performance.now() >= end, spent: () => performance.now() - start, /** The limit as the page understands it. */ page: () => (still ? { most: left(), still } : left()) }
 }
 export type Deadline = ReturnType<typeof deadline>
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
