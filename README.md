@@ -8,12 +8,12 @@
 </h1>
 
 <p align="center">
-  <strong>A browser driver for AI agents and tests. It clicks through your app in Chromium and WebKit, runs your Playwright tests as they are, and films motion frame by frame.</strong>
+  <strong>A browser driver for AI agents and tests. It clicks through your app in Chromium, WebKit and Firefox, runs your Playwright tests as they are, and films motion frame by frame.</strong>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.3-18191b?style=flat-square&labelColor=26282d" alt="Version 0.2.3">
-  <img src="https://img.shields.io/badge/engines-Chromium%20and%20WebKit-18191b?style=flat-square&labelColor=26282d" alt="Chromium and WebKit">
+  <img src="https://img.shields.io/badge/version-0.3.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.3.0">
+  <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-18191b?style=flat-square&labelColor=26282d" alt="MIT license"></a>
@@ -35,12 +35,12 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.2.3/bonker-browser-0.2.3.tgz
-npx playwright install chromium webkit
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.3.0/bonker-browser-0.3.0.tgz
+npx playwright install
 npx bonker doctor
 ```
 
-The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg.
+It runs on Linux, macOS and Windows. The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg.
 
 ## Run the Playwright tests you have
 
@@ -64,12 +64,14 @@ Closest:
 
 That test had 30 seconds. Bonker stopped after 5, because the page had no request, spinner or animation left that could bring the button. A timeout you type yourself always gets its full time, and `--patient` turns the early stop off.
 
-Four switches for the loop of running, reading and fixing:
+We read a month of our own agents' logs before writing this part. They had waited 79 hours for tests, half of that on runs that failed, and half of the runs repeated the file that had just run. Four commands came out of it:
 
+- **`bonker test --only-changed`** runs the tests your change can touch. Edit the cart and it runs the tests that opened the cart, because Bonker remembers which source files each test's page loaded. That needs a server that sends every file on its own, as Vite does in development. Playwright's switch of the same name looks at the imports of the test files alone.
 - **`bonker test --warm`** keeps your dev server up between runs. It goes away after 10 quiet minutes, or when the config or a dependency changes.
 - **`bonker test --hold`** leaves the page of the first failed test open. `bonker look`, `click` and `shot` then work on it, right where the test stopped.
 - **`bonker flaky tests/cart.spec.ts:41`** runs one test alone, on a slowed machine and next to the rest of its file, and says which of the three breaks it.
-- **`bonker open localhost:3000`** waits for a server that is still starting.
+
+A trace opens in Playwright's own viewer, and `bonker trace test-results/cart/trace.zip` prints it as text: what the test did, what the page showed and where it stopped. `--reporter html` writes a report you can open or upload as one folder.
 
 ## Give it to an agent
 
@@ -102,7 +104,8 @@ $ bonker save tests/checkout.spec.ts
 - **Every action reports back.** The answer holds what changed on the page, console errors and failed requests, so the agent doesn't have to ask.
 - **`bonker save` turns the session into a test.** The next run needs no agent.
 - **`bonker proof before` and `bonker proof after`** take the same pictures around a change, at each width, and put them side by side with the share of pixels that moved.
-- **`bonker shot` waits** until motion has ended and images are in.
+- **`bonker shot` waits** until motion has ended and images are in. `bonker open` waits for a server that is still starting.
+- **`bonker open --attach http://127.0.0.1:9222`** opens a tab in a Chromium you already have open, with its logins. Closing takes only that tab.
 - **Agents that work side by side** each get their own browser. It closes itself after 20 quiet minutes.
 
 `bonker help` lists the rest: tabs, dialogs, uploads, dragging, dark mode, phones, saved logins. For an agent without a shell, add the MCP server:
@@ -127,7 +130,7 @@ $ bonker film sheet.mp4 --for 3s --at "500 click Open"
 
 ![Worst error of each recording, in pixels](assets/motion.svg)
 
-The box in this test travels 600px in 400 ms, and its exact position is known at every moment. Playwright's video runs at 25 frames a second, so it holds about ten positions of that move. You can match `track` with a script of your own inside the page. Here it is one command, and it names the curve.
+The box in this test travels 600px in 400 ms, and its exact position is known at every moment. Playwright's video runs at 25 frames a second unless you ask for more, so it holds about ten positions of that move. At 60 it comes within 2px in Chromium, and WebKit still drops frames. You can match `track` with a script of your own inside the page. Here it is one command, and it names the curve.
 
 One thing it can't tell you is whether your visitor's laptop drops frames. It shows the design, drawn perfectly.
 
@@ -142,8 +145,9 @@ Both tools run [the same script](bench/flows.mjs) in the same browser build, and
 - **The checkout takes 38% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take 18% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses 48% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 3% more CPU than Playwright's.
-- **A design system's own suite, 700 tests: 6 min 27 s against 8 min 40 s, 26% less.** Its files import `@playwright/test`, and not one line changed. Three runs each, all of them listed in `bench/suites.json`.
-- **Our parity file, 54 tests: 7.2 s against 15.6 s, 54% less.** Two workers each. You can [run this one yourself](bench/README.md#real-test-suites).
+- **12 broken tests: 16.2 s against 91.8 s, 82% less.** The [usual mistakes](bench/mistakes/mistakes.spec.ts), such as a button that got another label, with the timeouts a new project starts with. Bonker stops once the page has nothing left that could help.
+- **A design system's own suite, 700 tests: 8 min 10 s against 8 min 46 s, 7% less.** Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times.
+- **Our own parity file, 58 tests: 4.8 s against 8.0 s, 40% less.** Chromium and WebKit, two workers each. You can [run this one yourself](bench/README.md#real-test-suites).
 
 [How it was measured](bench/README.md), with every raw row beside it.
 
@@ -153,13 +157,13 @@ Both tools run [the same script](bench/flows.mjs) in the same browser build, and
 
 Keep Playwright for these:
 
-- Firefox.
-- The trace viewer, the HTML report and UI mode. Bonker prints to the terminal and writes JSON, JUnit and GitHub annotations.
-- HAR files, faked WebSockets, and connecting to a browser that is already open.
-- Custom selector engines and layout selectors such as `:near()`.
-- Windows.
-- Catching an animation right after a click in WebKit, when the machine is overloaded. One of our 700 tests does that. Bonker came too late 10 times in 150 and Playwright once in 90.
-- WebKit on a Mac, for now. Linux runs all our tests in both engines, and CI repeats that on Ubuntu 24.04. On macOS the Chromium half passes, and nobody has run the WebKit half yet.
+- UI mode, picking a locator by pointing at the page, and `page.screencast`.
+- The `signal` option, which stops a single call from outside.
+- `connect()` to a Playwright server. Profile folders and `launchServer` work in Chromium only.
+- A Firefox you installed yourself. Bonker needs the build Playwright downloads.
+- WebKit on a Mac where nobody is signed in to the screen. It also can't write WebP pictures there.
+
+Bonker has 799 of Playwright 1.66's 850 methods. [The whole list of what is missing](docs/PLAYWRIGHT.md) comes from Playwright's own type files, and a test fails when it stops being true. Using something on it throws an error that names it.
 
 Only point it at pages you trust. A page can run scripts and reach whatever the machine can reach.
 
@@ -184,13 +188,14 @@ flowchart LR
   subgraph Browser["A real browser"]
     CR["Chromium"]
     WK["WebKit, Safari's engine"]
+    FF["Firefox"]
     IN["Bonker's in-page code<br/>finds, waits, checks"]
   end
 
   CLI & MCP & TEST --> API
   CLI & MCP & TEST --> MOTION
-  ENGINE --> CR & WK
-  CR & WK --- IN
+  ENGINE --> CR & WK & FF
+  CR & WK & FF --- IN
 ```
 
 The waiting happens inside the page. A click or an assertion is one message: the page looks on every frame and answers when the element is there, still and uncovered. That is most of the speed. [Decisions](docs/DECISIONS.md) has the rules and why each exists.
@@ -203,7 +208,7 @@ pnpm build
 pnpm test
 ```
 
-One [file of 27 tests](tests/api/parity.spec.ts) runs on both Bonker and Playwright in CI, so "the same behaviour" stays true.
+CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, 108 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
 
 [Behaviour spec](openspec/specs/bonker/spec.md) | [Changelog](docs/CHANGELOG.md) | [MIT license](LICENSE)
 

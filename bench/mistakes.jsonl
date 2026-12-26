@@ -1,0 +1,6 @@
+{"tool":"bonker","round":0,"ms":16224,"failed":12,"passed":0,"load":6.2}
+{"tool":"playwright","round":0,"ms":91799,"failed":12,"passed":0,"load":1.4}
+{"tool":"playwright","round":1,"ms":91813,"failed":12,"passed":0,"load":0.3}
+{"tool":"bonker","round":1,"ms":16157,"failed":12,"passed":0,"load":0.3}
+{"tool":"bonker","round":2,"ms":16148,"failed":12,"passed":0,"load":1.1}
+{"tool":"playwright","round":2,"ms":91790,"failed":12,"passed":0,"load":1.6}

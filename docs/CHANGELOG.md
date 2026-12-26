@@ -1,5 +1,21 @@
 # Changelog
 
+## 26-12-2026
+
+- Version 0.3.0. The README, the film and `bench/` describe what is merged since 0.2.3, and every number is measured again against Playwright 1.66.1. The claim of 26% less time on our 700-test suite is gone. Those runs took turns on a machine whose load kept changing, with two different browser builds. `bench/README.md` says how the new rows were made, and `bench/mistakes.mjs` is new: twelve tests that are wrong the way tests usually are.
+- Bonker runs on Windows and macOS (`src/engine/tree.ts`, `src/engine/mac.ts`), and CI runs the whole suite there in all three engines. A run that is killed takes its browsers and web servers with it on every system.
+- Two places where Bonker outran the page. Six fast Tabs walked out of a modal, because its focus trap needs one frame to put the focus back (`Engine.focusLanded` in `src/page/engine.ts`). And a list that React filters in slices was read between two of them (`Engine.inFrame`). Both only showed up on our design system, one with too little processor and one on its development server.
+- Bonker drives Firefox (`src/engine/firefox.ts`), so a suite with a Firefox project can move. It speaks Juggler to the build Playwright downloads.
+- `goto` returns at `load`, and the wait for a page that builds itself runs in the background (`Page.beforeRead` in `src/api/page.ts`). Only a call that reads once waits for it. The second page of a test took 150 ms in Chromium and now takes 51, against 77 in Playwright. An assertion that had to wait counts as that wait (`Frame._landed` in `src/api/frame.ts`).
+- What Playwright 1.64 to 1.66 added: `locator.within()`, `page.getByRef()`, `scroll: 'none'`, `locateOnlyVisible`, test locks, `retryStrategy`, projects with `default: false` and `preserveOutput`.
+- HAR files, routed WebSockets, a browser that is already open (`connectOverCDP`, `bonker open --attach`), custom and layout selectors, workers, coverage and saved databases. `scripts/compare-playwright.mjs` writes the list of what is still missing into `docs/PLAYWRIGHT.md`, and a test fails when it stops being true.
+- Traces that Playwright's viewer opens, `bonker trace` to read one as text, and an HTML report in one folder (`src/trace/`).
+- `--only-changed` picks tests by the app's own files too (`src/runner/loads.ts`). Each test's pages say which source files they asked a local server for, and `test-results/.loaded.json` keeps that for the next run. Half of our own runs repeated the file that had just run, because nobody could tell which other tests a change touched.
+- `--test-list`, `--ignore-snapshots`, `--fail-on-flaky-tests`, `--global-timeout` and `--add-reporter` (`src/runner/pick.ts`). A run that is cancelled while a browser starts no longer leaves it behind.
+- Everything temporary sits in one folder per process (`src/engine/scratch.ts`) and goes when the process does. One of our machines had collected 13,324 empty download folders in twelve hours.
+- A page with JavaScript turned off can be clicked and read. It used to hang, because Bonker waited on timers the browser had stopped.
+- `bonker test` prints how many tests really run at once, where it used to count files. A placeholder taken for a label, or the reverse, now gets a hint (`src/page/nearest.ts`).
+
 ## 25-12-2026
 
 - The first read of an element on a new page waits until the page has built itself (`Frame._ready` in `src/api/frame.ts`, `Page.beforeRead` in `src/api/page.ts`), the way the first click already did. A test that read a value on the line after an element appeared could get the one from before the app had filled it in. The wait counts the page's own turns and no longer its frames or the clock (`Engine.calm` and `Engine.turns` in `src/page/engine.ts`). Painted frames cost WebKit 100 ms a page on a busy machine and proved nothing more. `tests/api/basics.spec.ts` has a page that builds in slices and one that builds on a timer.

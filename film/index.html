@@ -21,7 +21,7 @@
   <img id="bat" src="bat.png" alt="">
   <img id="dog" src="dog.png" alt="">
 </div>
-<svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bonker, a browser driver for AI agents. A checkout, a real test suite and a film of a slide."></svg>
+<svg id="stage" viewBox="0 0 1920 1080" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bonker, a browser driver for AI agents. A checkout, twelve broken tests and a film of a slide."></svg>
 <img id="mark" src="../assets/bonker.png" alt="Bonker">
 <script src="checkout.js"></script>
 <script src="results.js"></script>
@@ -30,7 +30,7 @@
  * 0.00  The dog winds up. The bat lands on Playwright at 0.42.
  * 0.97  The hit becomes the two-position bat in the Bonker mark.
  * 1.60  Ten clicks and the receipt at the original checkout speed.
- * 7.30  The receipt gives way to a real test suite on both tools.
+ * 7.30  The receipt gives way to twelve broken tests on both tools.
  * 10.65 One slide, as Bonker's film and Playwright's video hold it.
  * 13.65 Bonker signs off. The dog returns just before the loop.
  */
@@ -72,11 +72,11 @@ function brand(t) {
 
 const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`
 
-function suite(t) {
-  const [{ tests, seconds, less }] = results.suites
+function broken(t) {
+  const { tests, seconds, less } = results.mistakes
   const enter = move(span(t,0,.28))
-  let html = group(centred(236,145,`${tests} tests, ${less}% less time`,700) +
-    centred(336,57,"Our own Playwright files, not one line changed",500,grey),
+  let html = group(centred(236,145,`Fails ${less}% sooner`,700) +
+    centred(336,57,`${tests} broken tests, the same Playwright file in both`,500,grey),
     {y:22*(1-enter),o:enter})
   for (const [i,[name,word]] of [["bonker","Bonker"],["playwright","Playwright"]].entries()) {
     const y = 540 + 170*i
@@ -85,7 +85,7 @@ function suite(t) {
       rect(560,y-52,940*seconds[name]/seconds.playwright*p,68,12,i ? "#d4d4d4" : C.blue) +
       labelAt(1741,y,62,clock(seconds[name]),550,i ? ink : C.blue,"end"), {o:p})
   }
-  return `<g class="comparison">${html}${centred(950,41,"Minutes, in Chromium and WebKit on the same machine",450,grey)}</g>`
+  return `<g class="comparison">${html}${centred(950,41,"Default timeouts. Bonker stops once nothing on the page loads or moves",450,grey)}</g>`
 }
 
 // The same 0.4 s slide, drawn the way each recording holds it: one square for every frame.
@@ -110,7 +110,7 @@ function motion(t) {
       `<rect x="179" y="${y}" width="1562" height="160" rx="24" fill="#f3f3f3"/>` + squares, {o:p})
   }
   html += row(460,"Bonker, 60 fps",60,"0.1 px off at worst",C.blue,"#c9d8ff")
-  html += row(760,"Playwright video, 25 fps",25,`${Math.round(off)} px off at worst`,"#6b6b6b","#d4d4d4")
+  html += row(760,"Playwright video, default 25 fps",25,`${Math.round(off)} px off at worst`,"#6b6b6b","#d4d4d4")
   return `<g class="comparison">${html}</g>`
 }
 
@@ -128,7 +128,7 @@ function draw(seconds) {
     const time = (frame / 60 + T.end) % T.end
     stage.innerHTML = rect(0,0,1920,1080,0,C.ground) + clicksScene(time) +
       mapsScene(time) + shotScene(time) + pointer(time) + headlines(time)
-  } else if (t < 10.65) stage.innerHTML = suite(t-7.25)
+  } else if (t < 10.65) stage.innerHTML = broken(t-7.25)
   else if (t < 13.65) stage.innerHTML = motion(t-10.65)
   else stage.innerHTML = brand(t-13.62)
 }

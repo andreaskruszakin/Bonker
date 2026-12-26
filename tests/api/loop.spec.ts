@@ -11,6 +11,7 @@ import { expect, test } from 'bonker-browser'
 
 const page = (body: string) => `<title>Settings</title><h1>Settings</h1><a href="#b">Billing</a>
 <form class="card profile-card"><label>Email address <input id="email-input"></label><button data-testid="save-profile">Save changes</button><button disabled>Delete account</button></form>
+<input placeholder="Search invoices">
 <ul><li>One</li><li>Two</li></ul>${body}`
 const failure = (work: Promise<unknown>) => work.then(() => { throw new Error('It should have failed') }, (error: Error) => error.message)
 
@@ -20,6 +21,8 @@ test.describe('an element that is not there', () => {
     ['another role', (page) => page.getByRole('button', { name: 'Billing' }), ["getByRole('link', { name: 'Billing', exact: true })"]],
     ['a misspelt test id', (page) => page.getByTestId('save-profil'), ['data-testid="save-profile"']],
     ['a misspelt label', (page) => page.getByLabel('E-mail adress'), ["getByRole('textbox', { name: 'Email address', exact: true })"]],
+    ['a placeholder taken for a label', (page) => page.getByLabel('Search invoices'), ["getByRole('textbox', { name: 'Search invoices', exact: true }) (that is its placeholder, not a label)"]],
+    ['a label taken for a placeholder', (page) => page.getByPlaceholder('Email address'), ["getByRole('textbox', { name: 'Email address', exact: true }) (that is its label, not a placeholder)"]],
     ['a part of the selector', (page) => page.locator('.card .profile-cards #email'), ['Nothing on the page matches .profile-cards or #email', "locator('.profile-card')", "locator('#email-input')"]],
     ['too few', (page) => page.getByRole('listitem').nth(4), ['Only 2 elements match before the position is counted']],
     ['a filter', (page) => page.getByRole('listitem').filter({ hasText: 'Three' }), ['2 elements match before the filter, none after it']],

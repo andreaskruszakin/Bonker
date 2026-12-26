@@ -55,10 +55,7 @@ export function summary({ jobs, errors, duration, config, folder }: Run, withFai
   if (count.expected) lines.push(green(`  ${count.expected} passed`) + dim(` (${time(duration)})`))
   return lines.join('\n')
 }
-const greeting = ({ jobs, config }: Run) => {
-  const workers = Math.min(config.workers, Math.max(1, new Set(jobs.map((job) => `${job.project.name}\0${job.file}`)).size))
-  return `\nRunning ${jobs.length} test${jobs.length === 1 ? '' : 's'} using ${workers} worker${workers === 1 ? '' : 's'}\n\n`
-}
+const greeting = ({ jobs, workers }: Run) => `\nRunning ${jobs.length} test${jobs.length === 1 ? '' : 's'} using ${workers} worker${workers === 1 ? '' : 's'}\n\n`
 
 function listReporter(): Reporter {
   let run: Run

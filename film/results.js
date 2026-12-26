@@ -156,24 +156,32 @@ const results = {
    }
   }
  },
+ "mistakes": {
+  "tests": 12,
+  "seconds": {
+   "bonker": 16,
+   "playwright": 92
+  },
+  "less": 82
+ },
  "suites": [
   {
    "name": "A design system's own suite",
    "tests": 700,
    "seconds": {
-    "bonker": 387,
-    "playwright": 520
+    "bonker": 490,
+    "playwright": 526
    },
-   "less": 26
+   "less": 7
   },
   {
-   "name": "Our parity file",
-   "tests": 54,
+   "name": "Our own parity file",
+   "tests": 58,
    "seconds": {
-    "bonker": 7,
-    "playwright": 16
+    "bonker": 5,
+    "playwright": 8
    },
-   "less": 54
+   "less": 40
   }
  ]
 };

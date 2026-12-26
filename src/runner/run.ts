@@ -36,7 +36,7 @@ export const outcome = (job: Job): 'expected' | 'unexpected' | 'flaky' | 'skippe
   return real.at(-1)!.status === job.expectedStatus ? 'flaky' : 'unexpected'
 }
 export type Options = Overrides & { config?: string; files: string[]; projects: string[]; grep?: string; grepInvert?: string; list?: boolean; lastFailed?: boolean; passWithNoTests?: boolean; noDeps?: boolean; folder?: string; onlyChanged?: string; testList?: string; testListInvert?: string; lastFailedFile?: string; warm?: boolean; hold?: boolean }
-export type Run = { config: FullConfig; jobs: Job[]; errors: TestError[]; startTime: number; duration: number; folder: string; /** A failed test whose page was left open. */ held?: { title: string; session?: string } }
+export type Run = { config: FullConfig; jobs: Job[]; errors: TestError[]; startTime: number; duration: number; folder: string; /** How many workers there is work for. */ workers: number; /** A failed test whose page was left open. */ held?: { title: string; session?: string } }
 
 type Match = FullProject['testMatch']
 const matcher = (match: Match, fallback: string) => {
@@ -70,7 +70,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const start = Date.now()
   const clock = performance.now()
   const errors: TestError[] = []
-  const run: Run = { config, jobs: [], errors, startTime: start, duration: 0, folder }
+  const run: Run = { config, jobs: [], errors, startTime: start, duration: 0, folder, workers: 1 }
 
   // ---- which tests
 
@@ -190,8 +190,9 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const onSignal = () => { if (stopped === 'signal') process.exit(130); stop('signal') }
   process.on('SIGINT', onSignal)
   process.on('SIGTERM', onSignal)
+  run.workers = Math.max(1, Math.min(config.workers, groups.length))
   await tell('begin', run)
-  const slots = Array.from({ length: Math.max(1, Math.min(config.workers, groups.length)) }, (_, index) => index)
+  const slots = Array.from({ length: run.workers }, (_, index) => index)
   let made = 0
   const live = new Map<string, Job>()
   const callModule = async (path: string) => { const loaded = await import(pathToFileURL(path).href); let fn = loaded.default; if (fn && typeof fn !== 'function' && typeof fn.default === 'function') fn = fn.default; return fn }

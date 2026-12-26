@@ -54,10 +54,13 @@ export function nearest(steps: Step[], handles: Element[], most = 4): { why: str
       const wanted = words('text' in step ? step.text : step.label)
       const saying = (element: Element) => ('text' in step ? textOf(element).immediate.join(' ') : labelsOf(element).map((label) => label.full).join(' '))
       list = everything(roots).map((element) => ({ element, score: likeness(saying(element), wanted), ...(!isVisible(element) && { note: 'hidden' }) }))
+      // A field without a label shows its placeholder, and that is easily taken for one.
+      if ('label' in step) for (const element of query([{ css: '[placeholder]' }], roots[0] as Document)) list.push({ element, score: likeness(element.getAttribute('placeholder')!, wanted), note: 'that is its placeholder, not a label' })
     } else if ('attribute' in step) {
       const wanted = words(step.value)
       list = query([{ css: `[${step.attribute}]` }], roots[0] as Document).map((element) => ({ element, score: likeness(element.getAttribute(step.attribute)!, wanted), note: `${step.attribute}="${element.getAttribute(step.attribute)}"` }))
       why = list.length ? `${list.length} ${list.length === 1 ? 'element has' : 'elements have'} ${step.attribute}${inside}.` : `No element has ${step.attribute}${inside}.`
+      if (step.attribute === 'placeholder') for (const element of query([{ css: 'input,textarea,select' }], roots[0] as Document)) if (!element.hasAttribute('placeholder')) list.push({ element, score: likeness(nameOf(element), wanted), note: 'that is its label, not a placeholder' })
     } else if ('css' in step) {
       // Which part of the selector is the one that isn't there?
       const parts = [...new Set(step.css.match(/#[\w-]+|\.[a-zA-Z_][\w-]*|\[[\w-]+[^\]]*\]/g) ?? [])]

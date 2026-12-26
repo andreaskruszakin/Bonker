@@ -1,6 +1,6 @@
 {
   "name": "bonker-browser",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "A browser driver for AI agents and tests. Drives Chromium, WebKit and Firefox, runs Playwright test files as they are, and measures and films motion frame by frame.",
   "license": "MIT",
   "author": "Andreas Kruszakin",

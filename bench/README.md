@@ -1,15 +1,15 @@
 # How the numbers were measured
 
-Everything ran on one Linux machine, 12 cores and 62 GB, on 25 December 2026, against Playwright 1.63.0.
+Everything ran on one Linux machine, 12 cores and 62 GB, on 26 December 2026, against Playwright 1.66.1.
 Other work was running on it, so each row records the load at that moment, and the tools took turns.
 The charts, the README and the film read these files. To draw them again, run `node bench/report.mjs`.
 
 ## Whole jobs
 
-`node bench/jobs.mjs 15` writes `jobs.jsonl`. [flows.mjs](flows.mjs) has the two jobs, and both tools run
+`node bench/jobs.mjs 8` writes `jobs.jsonl`. [flows.mjs](flows.mjs) has the two jobs, and both tools run
 that same code. [once.mjs](once.mjs) is one job in one fresh process: start Node, launch, work, close.
 
-- Both tools get the same browser file, the build Playwright 1.63.0 installs.
+- Both tools get the same browser file, the build Playwright 1.66.1 installs.
 - The window is 1280 x 720 at two pixels per point, so a picture is 2560 x 1440.
 - Playwright takes its pictures with `animations: 'disabled'`, as Bonker does.
 - CPU and peak memory come from the job's own cgroup, with every browser process in it. New Chromium
@@ -27,15 +27,18 @@ is scored by its worst miss in pixels, frame by frame.
 | `playwright boundingBox` | `locator.boundingBox()` in a loop, timed in Node |
 | `playwright script` | A `requestAnimationFrame` loop written into the page, the most accurate thing you can write by hand |
 | `playwright video` | `recordVideo` at 1280 x 720, with the box's edge read from each frame |
+| `playwright video 60 fps` | The same with `fps: 60`, which Playwright has since 1.64 |
 | `bonker track` | `page.track()` |
 | `bonker film` | `page.film()` at 60 frames a second, with the edge read the same way |
 
 Playwright's ways don't know when the movement began, so each is given the start that makes it look
 best. Bonker's are held to the start they claim.
 
-The script gets within 0.01px in Chromium on most runs. That is why the README says you can match
+The script gets within 0.02px in Chromium on most runs. That is why the README says you can match
 `track` by hand. The two recordings differ for a plainer reason. A video in real time holds what the
 screen showed at 25 moments a second. A film draws each frame first and gives it its time afterwards.
+At 60 frames a second Playwright's video is within 2px in Chromium. In WebKit it is still 77px off,
+because the frames arrive late.
 
 ## Traces
 
@@ -44,13 +47,29 @@ a row per run to `traces.jsonl`. The machine was busy with other work, so each t
 tool and the medians count. `bonker-main-off` is the build before traces existed, and shows that a run without
 one costs the same as before.
 
+## Broken tests
+
+`node bench/mistakes.mjs 3` writes `mistakes.jsonl`. [mistakes.spec.ts](mistakes/mistakes.spec.ts) has twelve
+tests that are wrong the way tests usually are: a button got another label, a test id was renamed, something
+covers the control. All twelve fail in both tools, and the clock runs until the last one has.
+
+Both tools use the timeouts a new project starts with, 30 seconds for a test and 5 for an assertion. You can
+make Playwright stop early too, with `actionTimeout: 5000`. Then a page that needs six seconds fails as well.
+Bonker gives that page its time, because it only stops when nothing is loading, moving or changing.
+
 ## Real test suites
 
 `suites.json` holds the seconds each run took. The first suite belongs to a private design system, so its
 files aren't here. It has 700 tests in Chromium and WebKit, and both tools ran it with the same config and
-no edits. The second is [tests/api/parity.spec.ts](../tests/api/parity.spec.ts), which you can run yourself:
+no edits.
+
+Each round runs both tools at the same moment, with four workers, five processor cores each and the same
+browser files. An earlier version of this page said 26% less time. Those runs took turns on a machine whose load kept changing, and the
+two tools had different browser builds, so that number is gone.
+
+The second is [tests/api/parity.spec.ts](../tests/api/parity.spec.ts), which you can run yourself:
 
 ```sh
 node dist/cli.js test tests/api/parity.spec.ts --workers 2
-pnpm exec playwright test -c tests/playwright.config.ts --workers 2
+pnpm exec playwright test -c tests/playwright.config.ts tests/api/parity.spec.ts --workers 2
 ```
