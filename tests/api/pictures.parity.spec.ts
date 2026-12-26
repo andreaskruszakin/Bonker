@@ -50,3 +50,16 @@ test('a page is compared with its saved picture, and what a failure leaves shows
   await page.locator('h1').evaluate((h1) => { h1.textContent = 'Hello' })
   await expect(page).toHaveScreenshot(`${pages}.png`)
 })
+test('a page can draw with WebGL, with or without a graphics card, and the picture shows it', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Firefox has none in headless mode on a machine without a graphics card, in both tools')
+  await page.setContent('<style>body{margin:0}canvas{display:block}</style><canvas width="40" height="40"></canvas>')
+  const drawn = await page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true })
+    gl?.clearColor(0, 0.6, 0, 1)
+    gl?.clear(gl.COLOR_BUFFER_BIT)
+    return Boolean(gl)
+  })
+  expect(drawn).toBe(true)
+  const saved = Buffer.from(encodePng({ width: 40, height: 40, data: new Uint8Array(6400).map((_, i) => [0, 153, 0, 255][i % 4]!) }))
+  expect(compare(saved, await page.locator('canvas').screenshot({ scale: 'css' }))).toBe(0)
+})
