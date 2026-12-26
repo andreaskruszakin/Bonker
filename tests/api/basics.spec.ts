@@ -85,7 +85,9 @@ test('focusing something off screen is over once the page has scrolled to it', a
 })
 test('a goto that shows no page ends at once, and the next one works', async ({ page }) => {
   const server = createServer((request, response) => {
-    if (request.url === '/file') response.setHeader('content-disposition', 'attachment; filename="report.txt"')
+    if (request.url === '/file') response.setHeader('content-disposition', 'attachment; filename="report.bin"')
+    // WebKit before 26.7 opens an attachment it can read as a page.
+    if (request.url === '/file') response.setHeader('content-type', 'application/octet-stream')
     else response.setHeader('content-type', 'text/html')
     response.end('<title>Next</title>')
   })
@@ -95,7 +97,7 @@ test('a goto that shows no page ends at once, and the next one works', async ({ 
   // A browser refuses port 1 before it asks for anything, and nothing listens on the second one.
   for (const url of [`${base}/file`, 'http://localhost:1/', 'http://127.0.0.1:9999/', 'http://nowhere.invalid/']) {
     const error: Error = await page.goto(url).then(() => new Error('it went through'), (error: Error) => error)
-    expect(error.message).toMatch(/^page\.goto: (?!Timeout)/)
+    expect(error.message).toMatch(url.endsWith('/file') ? /^page\.goto: Download is starting/ : /^page\.goto: (?!Timeout)/)
     await page.goto(`${base}/next`)
     await expect(page).toHaveTitle('Next')
   }

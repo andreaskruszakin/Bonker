@@ -218,7 +218,8 @@ export class Frame extends LocatorOwner implements Realm {
       await this._until(() => {
         const step = moved()
         if (step) return Boolean(step.loaderId && this._loaderId === step.loaderId)
-        const failure = this._failures.find((entry) => entry.loaderId === loaderId)
+        // WebKit calls a download a load that was interrupted, right after saying that a download began.
+        const failure = this._failures.find((entry) => entry.error === 'Download is starting') ?? this._failures.find((entry) => entry.loaderId === loaderId)
         if (failure) throw new Error(`page.goto: ${failure.error} at ${target}`)
         if (this._loaderId === loaderId) return true
         if (page._documents.get(loaderId)?._superseded) throw new Error(`page.goto: Navigation to "${target}" is interrupted by another navigation`)
