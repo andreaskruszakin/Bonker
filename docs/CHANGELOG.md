@@ -2,6 +2,8 @@
 
 ## 26-12-2026
 
+- A click on something in a box that scrolls smoothly waits for the browser to say that the scroll is over (`scrolling` in `src/page/work.ts`). It used to go by 100 ms without a step. In Firefox 11 of 12 clicks came too early because of that, and GitHub's slow Mac did the same in WebKit.
+- In a whole Chrome on Windows a worker always has two contexts (`clearsSlowly` in `src/runner/fixtures.ts`), and a browser that took more than two seconds to pass one on is not asked again (`Browser._slowToPass`). Its first `Network.clearBrowserCache` took 0.6 s in the middle of 576 tries and 2.2 s at worst, and in a small file the next test waited for that.
 - A click on something that slides in no longer waits for it to arrive. It takes the transition to its end and presses there (`Engine.arrive` in `src/page/engine.ts`). `use: { waitForAnimations: true }` turns that off. The README has a table of the three places where Bonker works differently from Playwright.
 - The first click or key on a page with an iframe takes about 10 ms, from 50, unless it goes into the iframe (`shown` in `src/page/engine.ts`, `Locator.own`). A first press into one takes about 105 ms, from 155, because Bonker waits for the page and the frame at the same time.
 - After `setContent`, Bonker notices a scroll again (`listen` in `src/page/work.ts`). Writing a document takes every listener off the window, so a click could come in the middle of a smooth scroll.

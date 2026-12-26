@@ -60,6 +60,9 @@ let renewed: Prepared | undefined
 let turns = true
 /** Tells a worker about how many tests it will run. */
 export function expectTests(share: number) { turns = share >= 12 }
+/** The first time a whole Chrome on Windows empties its cache, it takes up to two seconds. With two contexts that happens
+ *  while a test runs in the other one. */
+const clearsSlowly = () => process.platform === 'win32' && Boolean(ambient.launchOptions?.channel || ambient.launchOptions?.headless === false)
 /** What a page has to be opened with, down to the text of a saved login, which another test may have written since.
  *  Nothing for a page that can't be opened before its test. */
 function keyOf(options: ContextOptions): string | undefined {
@@ -124,7 +127,7 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
       return
     }
     const key = keyOf(_options)
-    const alone = !turns && isolation !== 'strict' && browser.browserType().name() === 'chromium'
+    const alone = !turns && !clearsSlowly() && isolation !== 'strict' && browser.browserType().name() === 'chromium'
     const passed = alone && renewed?.key === key
     if (alone) { drop(spare); spare = renewed; renewed = undefined }
     const ready = await takeSpare(browser, key)

@@ -15,8 +15,7 @@ const movers = {
     document.body.append(box); box.prepend(button); button.style.marginLeft = '400px'; box.scrollLeft = 390; box.scrollTo({ left: 0, behavior: 'smooth' })`,
 }
 for (const [how, script] of Object.entries(movers)) {
-  test(`a click waits for a button that moves by ${how}`, async ({ page, browserName }) => {
-    test.skip(how === 'a smooth scroll' && browserName === 'firefox', 'Firefox starts one two frames late and slows down for its last pixels, so it looks at rest. The press still has to land on the button')
+  test(`a click waits for a button that moves by ${how}`, async ({ page }) => {
     await page.setContent(`<!doctype html><style>button { width: 30px; height: 30px; padding: 0 }</style><button id="button">x</button><p id="hit"></p><script>
       let at = 0
       const move = () => { button.style.marginLeft = (at += 10) + 'px' }

@@ -956,7 +956,7 @@ class Engine extends Values {
     // A page that has asked for its next frame may move in it, and a slow machine can take long to draw one.
     if (last === undefined || real().now() - last < (work?.framed() ? Math.max(ms, 1000) : ms)) return false
     if (changes!.widen()) { changed = stirred = real().now(); return false }
-    return !arriving()
+    return !arriving() && !work?.scrolling()
   }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {
@@ -1056,7 +1056,8 @@ async function still(element: Element, end: number, arrive?: () => Promise<boole
     if (!element.isConnected) return false
     const after = look()
     const now = clock.now()
-    if (after === before) {
+    // A box that scrolls can pause between two steps, and says when it has arrived.
+    if (after === before && !work?.scrolling(element)) {
       // With a timer set for the next moment it may be between two steps. That is worth one more look, and more of
       // them for something that has just moved.
       if (!work?.due(20)) return true

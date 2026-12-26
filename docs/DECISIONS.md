@@ -156,6 +156,11 @@ The second one starts cold too, and that has to be earned back at 5 to 11 ms per
 suites, and it pays from about 12 tests per worker. The runner knows how many each worker will get, so a worker with fewer keeps
 one context and clears it between two tests (`expectTests` in `src/runner/fixtures.ts`).
 
+A whole Chrome on Windows is the exception. We timed 2,304 hand-overs on GitHub's machines there, with four browsers at work on each. The 576 that
+were the first in their browser took 591 ms in the middle and 2,170 at worst, nearly all of it in `Network.clearBrowserCache`. A usual one took 167 ms.
+So two contexts always take turns there, and the slow one happens while a test runs (`clearsSlowly`). A browser that needs more than two seconds is
+not asked again (`Browser._slowToPass`).
+
 The page of the next test is opened before that test starts. It stays out of `context.pages()` until the test asks for a
 page, and only then the `page` event goes out. `tests/api/context.parity.spec.ts` holds that against Playwright.
 
