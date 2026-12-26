@@ -180,10 +180,10 @@ const results = {
    "name": "A design system's own suite",
    "tests": 700,
    "seconds": {
-    "bonker": 501,
-    "playwright": 540
+    "bonker": 491,
+    "playwright": 535
    },
-   "less": 7
+   "less": 8
   },
   {
    "name": "Our own parity file",

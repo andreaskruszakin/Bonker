@@ -3,16 +3,16 @@
   "name": "A design system's own suite",
   "tests": 700,
   "bonker": [
-   501,
-   538,
-   489
+   491,
+   495,
+   484
   ],
   "playwright": [
+   535,
    540,
-   575,
-   525
+   527
   ],
-  "note": "Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times."
+  "note": "Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times. Two tests are out of date and fail in both. On top of those, Bonker failed 1, 0 and 1, and Playwright 1, 4 and 3."
  },
  {
   "name": "Our own parity file",

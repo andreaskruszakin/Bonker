@@ -161,7 +161,7 @@ These ran on our own machine. Both tools had the same browser build and took tur
 - **Ten clicks with ten pictures take 41% less time in Chromium and 29% less in WebKit.** Most of what is left is the browser packing 2560 x 1440 PNGs.
 - **In Chromium the checkout uses 52% less CPU and 33% less memory.** WebKit needs 24% less memory. Its ten-click job costs 7% less CPU than Playwright's.
 - **12 broken tests: 1.1 s against 91.8 s, 99% less.** The [usual mistakes](bench/mistakes/mistakes.spec.ts), such as a button that got another label, with the timeouts a new project starts with. Bonker stops once the page has nothing left that could help.
-- **A design system's own suite, 700 tests: 8 min 21 s against 9 min 0 s, 7% less.** Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times.
+- **A design system's own suite, 700 tests: 8 min 11 s against 8 min 55 s, 8% less.** Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times. Two tests are out of date and fail in both. On top of those, Bonker failed 1, 0 and 1, and Playwright 1, 4 and 3.
 - **Our own parity file, 58 tests: 3.7 s against 7.8 s, 53% less.** Chromium and WebKit, two workers each. You can [run this one yourself](bench/README.md#real-test-suites).
 
 [How it was measured](bench/README.md), with every raw row beside it.
