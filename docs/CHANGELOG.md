@@ -2,6 +2,7 @@
 
 ## 26-12-2026
 
+- `bench/suites/where.mjs` times the steps inside a test in Playwright, Flashwright and Bonker, and `bench/report.mjs` draws it for the README (`assets/where.svg`). Two people asked why Bonker is faster, and the answer is mostly what happens between two tests.
 - `bonker click Save` on a page with two Save buttons lists both with their refs (`Session.refOf` in `src/agent/session.ts`). It answered `limit.page is not a function`, in 0.3.0 too. Refs inside an iframe come as `f1e3`, as `look` writes them.
 - `select` with an option that isn't there says which ones are (`selectOption` in `src/page/engine.ts`).
 - A click on something in a box that scrolls smoothly waits for the browser to say that the scroll is over (`scrolling` in `src/page/work.ts`). It used to go by 100 ms without a step. In Firefox 11 of 12 clicks came too early because of that, and GitHub's slow Mac did the same in WebKit.

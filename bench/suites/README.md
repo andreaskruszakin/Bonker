@@ -1,11 +1,14 @@
 # Whole test suites, against everything else
 
-Two races. Both time the complete command, from the moment it is typed until it has exited, because that is what you wait
+Two races and a stopwatch. The races time the complete command, from the moment it is typed until it has exited, because that is what you wait
 for.
 
 - **[The matrix](matrix.mjs)** runs the same Playwright test files in Playwright, in
   [Flashwright](https://github.com/xcodebeast/flashwright) and in Bonker. 16 suites. The four that have several files run with 1 and with 4 workers.
 - **[Ten tools](frameworks)** run the same 24 TodoMVC tests, each written the way that tool wants them.
+
+- **[Where the time goes](where.mjs)** puts a stopwatch around the steps of those 24 tests in the three tools that run Playwright files.
+  It explains the other two, and draws the picture under "Why is it fast?" in our README.
 
 The suites, the apps and the ports for eight of the ten tools are Flashwright's own benchmark. We kept them on purpose: nobody can
 say that we picked tests we are good at. [What we changed](#what-is-different-from-flashwrights-benchmark) is short.
@@ -20,6 +23,7 @@ sh bench/suites/setup.sh                          # the other nine tools, about 
 node bench/suites/matrix.mjs 15                   # 15 rounds, about 45 minutes
 sh bench/suites/frameworks/run-all.sh 15          # about 80 minutes
 node bench/suites/tables.mjs                      # the results as tables
+node bench/suites/where.mjs 11                    # the steps inside one test, about 5 minutes
 ```
 
 For a first look, `node bench/suites/matrix.mjs 3 1 todomvc,shop` takes a minute. So does

@@ -1,0 +1,26 @@
+{
+ "date": "2026-12-26T15:51:29.760Z",
+ "rounds": 11,
+ "tests": 24,
+ "machine": "AMD Ryzen 5 5600X 6-Core Processor, 12 cores",
+ "ms": {
+  "playwright": {
+   "page": 73.3,
+   "open": 63.8,
+   "act": 81.7,
+   "check": 15.9
+  },
+  "flashwright": {
+   "page": 39.5,
+   "open": 58.4,
+   "act": 33.4,
+   "check": 9.8
+  },
+  "bonker": {
+   "page": 2.9,
+   "open": 35.5,
+   "act": 22.7,
+   "check": 4.6
+  }
+ }
+}

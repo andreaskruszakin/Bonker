@@ -8,8 +8,6 @@ on:
       rounds:
         description: How often each tool runs each suite
         default: '15'
-  push:
-    branches: [feat/benchmarks]
 
 permissions:
   contents: read

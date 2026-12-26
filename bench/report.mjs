@@ -52,6 +52,29 @@ function chart(title, groups, unit, wide = 330) {
 const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`
 const save = (name, svg) => writeFileSync(here(`../assets/${name}.svg`), svg)
 
+/** One bar per tool, cut into the kinds of steps a test is made of. `suites/where.mjs` measures them. */
+const where = JSON.parse(readFileSync(here('suites/where.json'), 'utf8'))
+function whereChart(title) {
+  const kinds = { page: 'Fresh page', open: 'Open the app', act: 'Click and type', check: 'Check the result' }
+  const total = (tool) => Object.values(where.ms[tool]).reduce((sum, ms) => sum + ms, 0)
+  const scale = 640 / total('playwright')
+  let at = 110
+  const key = Object.entries(kinds).map(([kind, name]) => { const x = at; at += name.length * 7.4 + 48; return `<rect x="${x}" y="44" width="12" height="12" rx="3" class="${kind}"/><text x="${x + 19}" y="55">${name}</text>` }).join('')
+  const rows = Object.entries({ playwright: 'Playwright', flashwright: 'Flashwright', bonker: 'Bonker' }).map(([tool, name], row) => {
+    const y = 76 + row * 42
+    let x = 110
+    const parts = Object.keys(kinds).map((kind) => {
+      const long = where.ms[tool][kind] * scale
+      const part = `<rect x="${x.toFixed(1)}" y="${y}" width="${Math.max(1, long - 2).toFixed(1)}" height="30" rx="3" class="${kind}"/>${long > 34 ? `<text x="${(x + long / 2 - 1).toFixed(1)}" y="${y + 20}" text-anchor="middle" class="in-${kind}">${Math.round(where.ms[tool][kind])}</text>` : ''}`
+      x += long
+      return part
+    }).join('')
+    return `<text x="0" y="${y + 20}" class="${tool === 'bonker' ? 'us' : 'name'}">${name}</text>${parts}<text x="${(x + 8).toFixed(1)}" y="${y + 20}" class="sum">${Math.round(total(tool))} ms</text>`
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 200" width="860" height="200" role="img" aria-label="${title}"><style>text{font:400 14px -apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;font-variant-numeric:tabular-nums;fill:#5f6166}.title{font-size:17px;font-weight:600;fill:#18191b}.name{fill:#18191b}.sum{font-weight:600;fill:#18191b}.us{font-weight:600;fill:#1f5eff}.page{fill:#1f5eff}.open{fill:#6f727a}.act{fill:#b4b7bd}.check{fill:#dcdee2}.in-page,.in-open{fill:#fff}.in-act,.in-check{fill:#18191b}@media (prefers-color-scheme:dark){text{fill:#a8a9ad}.title,.name,.sum{fill:#f2f2f2}.us{fill:#7ea2ff}.act{fill:#9a9da3}.check{fill:#4a4b4f}.in-page,.in-open{fill:#fff}.in-act{fill:#18191b}.in-check{fill:#f2f2f2}}</style><text x="0" y="22" class="title">${title}</text>${key}${rows}</svg>\n`
+}
+save('where', whereChart('Where the time goes in one test'))
+
 const flows = { checkout: 'Checkout test', counter: 'Ten clicks and pictures' }
 save('jobs', chart('Time for a whole job, from start to exit', [{ name: 'Six shell commands, one by one', bars: [{ label: 'Bonker', value: steps.bonker.ms, ours: true }, { label: 'Playwright', value: steps.playwright.ms }] }, ...Object.keys(flows).flatMap((flow) => Object.keys(engines).map((engine) => {
   const { bonker, playwright } = job(flow, engine)

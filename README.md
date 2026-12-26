@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.3.0">
+  <img src="https://img.shields.io/badge/version-0.4.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.0">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -36,7 +36,7 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.3.0/bonker-browser-0.3.0.tgz
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.4.0/bonker-browser-0.4.0.tgz
 npx playwright install
 npx bonker doctor
 ```
@@ -142,13 +142,13 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 ![The same 24 tests in 10 tools, with 1 and with 4 workers](assets/tools.svg)
 
-Playwright's TodoMVC example, written for each tool the way that tool wants it, in the same Chromium. Bonker takes 5.67 s with one worker, behind Flashwright with 4.50 s. It takes 6.15 s with four, behind Flashwright with 5.23 s.
+Playwright's TodoMVC example, written for each tool the way that tool wants it, in the same Chromium. Bonker takes 2.01 s with one worker, where the next one, Flashwright, needs 3.81 s. It takes 2.98 s with four, where the next one, Flashwright, needs 4.40 s.
 
 ![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
 
-These are Playwright test files, and all three tools run them without a change. Over all 28 rows Bonker is 2.5× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 26 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker and "A shop with a login and a slow API" with 1 worker.
+These are Playwright test files, and all three tools run them without a change. Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker.
 
-The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), the fastest one we know besides ours, so nobody can say we picked tests we are good at. They ran on GitHub's machines, 3 times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
+The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, 15 times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
 
 ### What an agent does
 
@@ -170,10 +170,14 @@ These ran on our own machine. Both tools had the same browser build and took tur
 
 ## Why is it fast?
 
+![Where the time goes in one test, in Playwright, Flashwright and Bonker](assets/where.svg)
+
+An average of 24 TodoMVC tests in the whole Chrome, one after the other. `node bench/suites/where.mjs` [measures it](bench/suites/where.mjs).
+
 - **The page does the waiting.** A click or a check is one message. The page looks on every frame and answers when the element is there, still and uncovered. Asking from outside costs a trip for every look.
 - **It waits for work, never for a length of time.** Bonker keeps a list of what the page has set for itself: timers, requests, frames, messages. An empty list means there is nothing to wait for, and a click takes 1 ms.
 - **A check that can't pass any more fails in about 0.1 s.** Both the page and your test have to be out of things to do. Then more time can't help.
-- **Chromium keeps the site's compiled scripts between tests.** Two contexts take turns, and one is cleared while the other works. What can't be cleared for certain is thrown away.
+- **Chromium keeps the site's compiled scripts between tests, and the next page is ready before a test asks for it.** Two contexts take turns, and one is cleared while the other works. What can't be cleared for certain is thrown away.
 - **The browser starts while your test file is still loading.** After a failed test the next worker is already there.
 - **Names are ruled out before they are worked out.** Finding one row by its name among 8,500 elements takes 7 ms.
 - **A picture that is only compared is packed for speed.** One that you keep is packed small.

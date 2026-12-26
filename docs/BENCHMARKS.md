@@ -3,7 +3,7 @@
 <!-- Written by bench/report.mjs from bench/suites/matrix.json and frameworks.json. Change it there. -->
 
 Every number is the time of a complete test command, from the moment it is typed until it has exited, because that is what you
-wait for. Each tool ran each suite 3 times, the tools took turns, and the tables give the median. A run counts only
+wait for. Each tool ran each suite 15 times, the tools took turns, and the tables give the median. A run counts only
 when the right tests passed and, in the suites that fail on purpose, the right ones failed.
 
 Measured on 2026-12-26, GitHub's own machines (ubuntu-24.04, 4 cores, 16 GB), Google Chrome for Testing 161.0.8219.4, Node 24.22.3.
@@ -13,20 +13,20 @@ Measured on 2026-12-26, GitHub's own machines (ubuntu-24.04, 4 cores, 16 GB), Go
 ![The same 24 tests in 10 tools](../assets/tools.svg)
 
 Playwright's TodoMVC example, ported from one description of its 24 tests, with the same actions, checks and CSS selectors.
-Everybody drives the same Chromium with their own recommended waits and their own default isolation.
+Every tool drives the same Chromium, with the waits it recommends and the isolation it has by default.
 
 | Tool | Version | Seven files, 1 worker | Seven files, 4 workers | A file per test, 1 worker | A file per test, 4 workers |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Flashwright | 1.64.1-flashwright.19 | **4.50 s** | **5.23 s** | **4.53 s** | **3.31 s** |
-| Bonker | 0.4.0 | 5.67 s | 6.15 s | 5.51 s | 3.99 s |
-| Bun test + Bun.WebView | 1.5.0 | 6.81 s | 6.74 s | 6.68 s | 6.72 s |
-| Playwright | 1.66.1 | 8.35 s | 8.31 s | 8.30 s | 5.28 s |
-| Puppeteer + Jest | 26.3.0 | 8.76 s | 7.92 s | 8.41 s | 5.12 s |
-| Selenium + Mocha | 4.55.0 | 9.46 s | 7.63 s | 16.63 s | 8.09 s |
-| Nightwatch | 3.16.0 | 10.77 s | 9.24 s | 17.55 s (2 of 3 runs failed) | 9.50 s |
-| WebdriverIO | 10.2.0 | 17.20 s | 13.00 s | 37.42 s | 16.87 s |
-| Cypress | 16.7.0 | 18.68 s | 21.37 s | 37.90 s | 31.64 s |
-| TestCafe | 3.7.9 | 25.80 s | 13.32 s | 25.59 s | 10.92 s |
+| Bonker | 0.4.0 | **2.01 s** | **2.98 s** | **2.93 s** | **3.61 s** |
+| Flashwright | 1.64.1-flashwright.19 | 3.81 s | 4.40 s | 5.27 s | 5.20 s |
+| Bun test + Bun.WebView | 1.5.0 | 6.02 s | 5.89 s | 7.73 s | 10.39 s |
+| Playwright | 1.66.1 | 7.08 s | 7.06 s | 9.76 s | 8.22 s |
+| Selenium + Mocha | 4.55.0 | 7.83 s | 6.56 s | 18.37 s | 12.95 s |
+| Puppeteer + Jest | 26.3.0 | 7.93 s | 6.78 s | 9.75 s | 7.71 s |
+| Nightwatch | 3.16.0 | 8.97 s | 7.73 s | 20.77 s | 14.89 s |
+| WebdriverIO | 10.2.0 | 14.59 s | 10.91 s | 44.24 s | 26.08 s |
+| Cypress | 16.7.0 | 16.45 s | 18.42 s | 44.60 s | 44.70 s |
+| TestCafe | 3.7.9 | 24.49 s | 12.14 s | 26.48 s | 13.61 s |
 
 - "Seven files" keeps the tests of a feature together, as most people do. "A file per test" is how Playwright's example is laid out. Tools that
   open a browser for each file lose there.
@@ -41,39 +41,31 @@ Playwright 1.66.1, Flashwright 1.64.1-flashwright.19 and Bonker 0.4.0, all in Ch
 
 | What the tests do | Tests | Workers | Playwright | Flashwright | Bonker | Bonker against Playwright |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TodoMVC, Playwright's example suite | 24 | 1 | 5.61 s | 2.48 s | **1.91 s** | 2.94× |
-| TodoMVC, Playwright's example suite | 24 | 4 | 4.47 s | 2.60 s | **2.23 s** | 2.00× |
-| SVGOMG, Playwright's example suite | 6 | 1 | 2.64 s | **1.34 s** | 1.68 s | 1.57× |
-| SVGOMG, Playwright's example suite | 6 | 4 | 2.62 s | 1.77 s | **1.49 s** | 1.76× |
-| A shop with a login and a slow API | 18 | 1 | 8.40 s | **4.28 s** | 4.31 s | 1.95× |
-| A shop with a login and a slow API | 18 | 4 | 4.92 s | 2.93 s | **2.43 s** | 2.02× |
-| An admin page with 8,500 elements | 19 | 1 | 11.58 s | 6.50 s | **4.52 s** | 2.56× |
-| An admin page with 8,500 elements | 19 | 4 | 8.56 s | 4.91 s | **3.85 s** | 2.22× |
-| Tests that do nothing | 15 | 1 | 1.74 s | 0.80 s | **0.75 s** | 2.31× |
-| Tests that do nothing | 15 | 4 | 1.78 s | 0.79 s | **0.72 s** | 2.47× |
-| A click and a check | 15 | 1 | 2.42 s | 0.89 s | **0.80 s** | 3.04× |
-| A click and a check | 15 | 4 | 2.43 s | 0.90 s | **0.80 s** | 3.02× |
-| A check on something that comes late | 15 | 1 | 1.98 s | 0.91 s | **0.80 s** | 2.48× |
-| A check on something that comes late | 15 | 4 | 2.00 s | 0.90 s | **0.81 s** | 2.48× |
-| Opening pages | 15 | 1 | 2.09 s | 0.94 s | **0.83 s** | 2.52× |
-| Opening pages | 15 | 4 | 2.09 s | 0.93 s | **0.84 s** | 2.50× |
-| Fixtures only | 15 | 1 | 1.94 s | 0.80 s | **0.71 s** | 2.72× |
-| Fixtures only | 15 | 4 | 2.00 s | 0.80 s | **0.73 s** | 2.73× |
-| A form sent to a server | 15 | 1 | 2.89 s | 1.23 s | **1.07 s** | 2.69× |
-| A form sent to a server | 15 | 4 | 2.89 s | 1.23 s | **1.08 s** | 2.68× |
-| Checks that fail on purpose | 15 | 1 | 5.22 s | 1.85 s | **1.55 s** | 3.37× |
-| Checks that fail on purpose | 15 | 4 | 5.25 s | 1.89 s | **1.56 s** | 3.36× |
-| Every third test fails | 15 | 1 | 5.49 s | 2.05 s | **1.68 s** | 3.28× |
-| Every third test fails | 15 | 4 | 5.53 s | 2.09 s | **1.75 s** | 3.16× |
-| Comparing a screenshot | 15 | 1 | 3.34 s | 2.13 s | **1.78 s** | 1.88× |
-| Comparing a screenshot | 15 | 4 | 3.32 s | 1.98 s | **1.74 s** | 1.91× |
-| Taking a screenshot | 15 | 1 | 3.31 s | 1.66 s | **1.46 s** | 2.27× |
-| Taking a screenshot | 15 | 4 | 3.33 s | 1.71 s | **1.45 s** | 2.30× |
+| TodoMVC, Playwright's example suite | 24 | 1 | 4.64 s | 1.74 s | **1.46 s** | 3.18× |
+| TodoMVC, Playwright's example suite | 24 | 4 | 3.38 s | 1.90 s | **1.43 s** | 2.36× |
+| SVGOMG, Playwright's example suite | 6 | 1 | 2.25 s | **0.97 s** | 1.17 s | 1.93× |
+| SVGOMG, Playwright's example suite | 6 | 4 | 2.00 s | 1.31 s | **1.03 s** | 1.93× |
+| A shop with a login and a slow API | 18 | 1 | 7.12 s | **3.69 s** | 3.79 s | 1.88× |
+| A shop with a login and a slow API | 18 | 4 | 3.87 s | 2.47 s | **1.96 s** | 1.97× |
+| An admin page with 8,500 elements | 19 | 1 | 7.72 s | 4.72 s | **3.64 s** | 2.12× |
+| An admin page with 8,500 elements | 19 | 4 | 5.52 s | 3.50 s | **2.75 s** | 2.01× |
+| Tests that do nothing | 15 | 1 | 2.35 s | 1.01 s | **0.94 s** | 2.51× |
+| A click and a check | 15 | 1 | 3.01 s | 1.16 s | **1.03 s** | 2.91× |
+| A check on something that comes late | 15 | 1 | 2.63 s | 1.20 s | **1.03 s** | 2.55× |
+| Opening pages | 15 | 1 | 2.81 s | 1.30 s | **1.16 s** | 2.42× |
+| Fixtures only | 15 | 1 | 2.56 s | 1.09 s | **0.95 s** | 2.68× |
+| A form sent to a server | 15 | 1 | 3.52 s | 1.53 s | **1.33 s** | 2.65× |
+| Checks that fail on purpose | 15 | 1 | 5.71 s | 2.13 s | **1.73 s** | 3.30× |
+| Every third test fails | 15 | 1 | 6.74 s | 2.63 s | **2.18 s** | 3.09× |
+| Comparing a screenshot | 15 | 1 | 2.60 s | 1.40 s | **1.33 s** | 1.96× |
+| Taking a screenshot | 15 | 1 | 2.65 s | **1.10 s** | 1.13 s | 2.34× |
+| One test alone, a click and a check | 1 | 1 | 1.35 s | 0.53 s | **0.48 s** | 2.80× |
+| One test alone, from TodoMVC | 1 | 1 | 1.52 s | 0.66 s | **0.63 s** | 2.40× |
 
-Over all 28 rows Bonker is 2.5× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 26 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker and "A shop with a login and a slow API" with 1 worker. These are geometric means, so a long suite counts as much as a short one. The small suites hold a single file, and a file
-runs in one worker, so four don't help them.
+Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker. These are geometric means, so a long suite counts as much as a short one.
+The small suites hold a single file, and a file runs in one worker, so they aren't run with four.
 
-## Why the difference is what it is
+## Where the difference comes from
 
 - Bonker passes a cleared context on to the next test in Chromium, and so does Flashwright. Playwright makes a new one. That is a real difference
   in what happens, and `isolation: 'strict'` turns it off. [What gets cleared, and when Bonker doesn't dare](DECISIONS.md#chromium-passes-a-cleared-context-on-26-december-2026).
@@ -95,8 +87,8 @@ runs in one worker, so four don't help them.
 ```sh
 pnpm install && node scripts/build.mjs --fast     # Bonker, from this checkout
 sh bench/suites/setup.sh                          # the other nine tools, about 2 GB
-node bench/suites/matrix.mjs 3
-sh bench/suites/frameworks/run-all.sh 3
+node bench/suites/matrix.mjs 15
+sh bench/suites/frameworks/run-all.sh 15
 node bench/suites/tables.mjs
 ```
 
