@@ -24,11 +24,13 @@ const enters = {
   'a transition': `panel.classList.remove('away')`,
   'an animation in the style sheet': `panel.classList.remove('moves', 'away'); panel.style.animation = 'in ${length}ms'`,
   'an animation the page started': `panel.classList.remove('moves', 'away'); panel.animate([{ transform: 'translateX(300px)' }, { transform: 'none' }], { duration: ${length} })`,
+  'a slide that makes the box around it scroll': `const box = document.createElement('div'); box.style.cssText = 'position: fixed; inset: 0; overflow: hidden'
+    document.body.append(box); box.append(panel); panel.style.position = 'absolute'; box.scrollLeft = 300; panel.classList.remove('away')`,
 }
 for (const [how, start] of Object.entries(enters)) test(`a click doesn't sit out ${how}, and lands where it ends`, async ({ page }) => {
   // The quickest of three, because a busy machine can take this long by itself.
   const times: number[] = []
-  while (times.length < 3 && !times.some((took) => took < length)) { const { took, left } = await slide(page, start); expect(left).toBe(980); times.push(took) }
+  while (times.length < 3 && !times.some((took) => took < length)) { await page.goto('about:blank'); const { took, left } = await slide(page, start); expect(left).toBe(980); times.push(took) }
   expect(Math.min(...times)).toBeLessThan(length)
 })
 test('the page hears that the movement is over before the press', async ({ page }) => {

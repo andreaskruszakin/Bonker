@@ -450,8 +450,8 @@ export class Page extends LocatorOwner implements PageHost {
   hasTouch() { return Boolean(this._emulation.hasTouch) }
   /** Runs handlers added with addLocatorHandler when their overlay is in the way.
    * @internal */
-  async _beforeAction() {
-    await this.beforeInput()
+  async _beforeAction(own = false) {
+    await this.beforeInput(own)
     for (const entry of this.overlays) {
       if (entry.busy || !(await entry.locator.isVisible().catch(() => false))) continue
       entry.busy = true
@@ -470,9 +470,11 @@ export class Page extends LocatorOwner implements PageHost {
     const patience = deadline(limit.end === Infinity ? 30_000 : limit.left(), 30_000)
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
-  /** @internal */ async beforeInput() {
+  /** `own` is for input to an element of the page itself, which has no frame to wait for.
+   * @internal */
+  async beforeInput(own = false) {
     await this.driver.use?.()
-    await this.main._shown()
+    await this.main._shown(own)
     if (this._unseen) { this._unseen = false; await this.main._appeared(50) }
   }
   /** An assertion has just waited for something to appear, and that may not be on the screen yet. The next

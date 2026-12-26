@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { test, expect } from '@playwright/test'
+import { chromium, test, expect } from '@playwright/test'
 
 test('fills a field and clicks a button', async ({ page }) => {
   await page.setContent(`<label>Name <input></label><button onclick="document.querySelector('p').textContent = 'Hello ' + document.querySelector('input').value">Greet</button><p></p>`)
@@ -218,6 +218,23 @@ test('the first read of an element waits for a late script that has come and not
     : { contentType: 'text/html', body: `<main></main><script type="module">import('/lazy.js')</script>` }))
   await page.goto('http://late.test/')
   expect(await page.locator('main').evaluate((main) => main.textContent)).toBe('Last')
+})
+test('a press into a frame waits until that is on the screen, also right behind a press on the page around it', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only a frame in a process of its own loses a press, and only Chromium can be told to make one')
+  const browser = await chromium.launch({ args: ['--site-per-process'] })
+  for (let round = 0; round < 12; round++) {
+    const page = await browser.newPage()
+    await page.route(/(page|frame)\.test/, (route) => route.fulfill({ contentType: 'text/html', body: route.request().url().includes('frame.test')
+      ? `<body style="margin:0"><button style="width:200px;height:60px" onclick="this.textContent = 'Pressed'">In</button>`
+      : `<body style="margin:0"><button style="height:40px">Out</button><div id="box" style="position:absolute;top:50px;width:200px"><iframe src="http://frame.test/" style="display:block;border:0;width:200px;height:60px"></iframe></div>` }))
+    await page.goto('http://page.test/')
+    await page.getByRole('button', { name: 'Out' }).click()
+    // Neither of these says that a frame lies under the point.
+    if (round % 2) await page.mouse.click(100, 80); else await page.locator('#box').click()
+    await expect(page.frameLocator('iframe').getByRole('button')).toHaveText('Pressed', { timeout: 1000 })
+    await page.close()
+  }
+  await browser.close()
 })
 test('moving on from a page that still loads is not an error in it', async ({ page }) => {
   const errors: string[] = []

@@ -59,8 +59,8 @@ export class Keyboard {
     this.pressed.delete(entry.code)
     await this.page.driver.key({ type: 'up', ...entry, modifiers: this.modifiers(), repeat: false })
   }
-  async press(combo: string, options: { delay?: number } = {}) {
-    await this.page.beforeInput()
+  async press(combo: string, options: { delay?: number } = {}, _own = false) {
+    await this.page.beforeInput(_own)
     const tab = /(^|\+)Tab$/.test(combo)
     if (tab || this.tabbed) await this.page.focusLanded()
     // Enter and Space act on what the keys before them showed, such as the row an arrow has just highlighted.
@@ -82,8 +82,8 @@ export class Keyboard {
     if (options.delay) { await this.down(last); await new Promise((resolve) => setTimeout(resolve, options.delay)); await this.up(last) } else await Promise.all([this.down(last), this.up(last)])
     for (const name of parts.reverse()) await this.up(name)
   }
-  async type(text: string, options: { delay?: number } = {}) {
-    await this.page.beforeInput()
+  async type(text: string, options: { delay?: number } = {}, _own = false) {
+    await this.page.beforeInput(_own)
     if (this.tabbed) await this.page.focusLanded()
     this.tabbed = false
     for (const char of text) {
@@ -139,8 +139,8 @@ export class Mouse {
     await this.page.afterInput()
   }
   /** Move, press and release leave in one burst: the browser keeps their order. */
-  async click(x: number, y: number, { button = 'left', clickCount = 1, delay }: ClickOptions = {}) {
-    await this.page.beforeInput()
+  async click(x: number, y: number, { button = 'left', clickCount = 1, delay }: ClickOptions = {}, _own = false) {
+    await this.page.beforeInput(_own)
     if (delay) {
       await this.move(x, y)
       for (let count = 1; count <= clickCount; count++) { await this.down({ button, clickCount: count }); await new Promise((resolve) => setTimeout(resolve, delay)); await this.up({ button, clickCount: count }); if (count < clickCount) await new Promise((resolve) => setTimeout(resolve, delay)) }

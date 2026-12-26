@@ -3,6 +3,9 @@
 ## 26-12-2026
 
 - A click on something that slides in no longer waits for it to arrive. It takes the transition to its end and presses there (`Engine.arrive` in `src/page/engine.ts`). `use: { waitForAnimations: true }` turns that off. The README has a table of the three places where Bonker works differently from Playwright.
+- The first click or key on a page with an iframe takes about 10 ms, from 50, unless it goes into the iframe (`shown` in `src/page/engine.ts`, `Locator.own`). A first press into one takes about 105 ms, from 155, because Bonker waits for the page and the frame at the same time.
+- After `setContent`, Bonker notices a scroll again (`listen` in `src/page/work.ts`). Writing a document takes every listener off the window, so a click could come in the middle of a smooth scroll.
+- `bonker shot` counts frames as well as time before it takes a page for still (`settled` in `src/page/engine.ts`). GitHub's Mac went 100 ms without drawing one, and the picture showed a box on its way.
 - 24 TodoMVC tests in the whole Chrome take 2.9 s instead of 5.4. In the same run Flashwright took 5.5 and Playwright 8.7. Bonker never passed a context on there, and each click on a page made with `setContent` took 33 ms instead of 1. `docs/DECISIONS.md` has the four causes, and `bonker.config.ts` a project `whole-chrome` that would have caught them.
 - A worker with fewer than 12 tests keeps one context instead of two (`expectTests` in `src/runner/fixtures.ts`), and a file whose `test.use` changes only settings of the page stays in the worker it would have had anyway (`hashOf` in `src/runner/run.ts`). A browser setting in a `describe` is an error now, as in Playwright. It used to be ignored.
 - A test that takes `context` and not `page` starts without a page (`BrowserContext._hold` in `src/api/context.ts`). Every second one used to find a page already open.
