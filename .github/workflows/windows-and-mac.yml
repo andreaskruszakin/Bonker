@@ -45,9 +45,11 @@ jobs:
       - name: Nothing is left running after the tests
         if: ${{ !cancelled() }}
         run: node scripts/processes.mjs
+      # On a Mac Playwright itself sometimes waits 30 s for a button in a frame far down the page, so it
+      # gets a second try. Bonker's own run above gets none.
       - name: The same parity file on Playwright
         if: ${{ !cancelled() }}
-        run: pnpm exec playwright test -c tests/playwright.config.ts
+        run: pnpm exec playwright test -c tests/playwright.config.ts --retries 1
       - name: Install the package in an empty project and use it
         if: ${{ !cancelled() }}
         run: node scripts/try-package.mjs

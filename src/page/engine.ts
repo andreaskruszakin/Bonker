@@ -414,8 +414,9 @@ class Engine extends Values {
       seen = this.growth.count
       const grew = () => seen !== this.growth.count
       await this.turns(30, grew)
-      const rest = 20 - (clock.now() - this.growth.at)
-      if (!grew() && rest > 0) await new Promise((resolve) => clock.setTimeout(resolve, rest))
+      // Asked for even when the 20 ms are over. Timers run in the order they are due, so one the page set
+      // earlier and a slow machine is late with still runs before this one.
+      if (!grew()) await new Promise((resolve) => clock.setTimeout(resolve, Math.max(0, 20 - (clock.now() - this.growth.at))))
       // One round takes about 20 ms. What is far over that is the page standing still.
       end = Math.min(last, end + Math.max(0, clock.now() - from - 100))
     }

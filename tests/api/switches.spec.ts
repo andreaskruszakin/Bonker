@@ -1,6 +1,6 @@
 // Which tests a run picks, checked by running Bonker and Playwright on the same small project.
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'bonker'
@@ -32,7 +32,8 @@ let folder: string
 const write = (name: string, text: string) => { mkdirSync(join(folder, name, '..'), { recursive: true }); writeFileSync(join(folder, name), text) }
 const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: folder, stdio: 'pipe' })
 test.beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), 'bonker-switches-'))
+  // The long name: Playwright's --only-changed finds nothing in a Windows folder reached by its short one.
+  folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'bonker-switches-')))
   symlinkSync(join(process.cwd(), 'node_modules'), join(folder, 'node_modules'), 'junction')
   for (const [name, text] of Object.entries(files)) write(name, text)
   git('init', '-q')
@@ -60,7 +61,7 @@ test('--only-changed says what it cannot know, and runs everything when the conf
   write('src/button.ts', 'export const button = 2\n')
   const app = await run('bonker', folder, '--only-changed')
   expect(app).toMatchObject({ code: 0, ran: [] })
-  expect(app.out).toContain("1 changed file is imported by no test, so --only-changed can't tell which tests use it: src/button.ts")
+  expect(app.out).toContain(`1 changed file is imported by no test, so --only-changed can't tell which tests use it: ${join('src', 'button.ts')}`)
   write('e2e/limit.ts', 'export const limit = 25_000\n')
   expect((await run('bonker', folder, '--only-changed')).ran).toHaveLength(4)
   const wrong = await run('bonker', folder, '--only-changed=nowhere')
