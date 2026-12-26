@@ -53,6 +53,8 @@ function quiet(ms: number, matters = moving) {
 }
 /** The same, with what the page hears of only in a frame, such as a size that changed. */
 const done = (ms: number, matters = moving) => (!work?.watching && quiet(ms, matters))
+/** Whether a page that has loaded is complete: its scripts have run and left nothing behind that could still add to it. */
+const finished = () => done(20) && !work!.posted
 /** Starts an observer of ours, which says nothing about what the page watches. */
 function watch(start: () => void) {
   const before = work?.watching
@@ -547,6 +549,8 @@ class Engine extends Values {
   /** Notes the page's work from here on, in an empty page that no script of ours has run in. */
   adopt(script: string) { this.evaluateText(script, null, []); work = (window as any).__bonkerWork }
   async turns(count: number, enough?: () => boolean) { await turns(count, enough); return true }
+  /** The same for a page that has just arrived. One that has set nothing for later is done as it is. */
+  async built(count: number) { if (!finished()) await turns(count); return true }
   /** How often the page added or removed something, and when it last did, from the moment the engine arrives. */
   private growth = { count: 0, at: real().now() }
   private readonly growing = new MutationObserver(() => { this.growth = { count: this.growth.count + 1, at: real().now() } })
@@ -558,6 +562,7 @@ class Engine extends Values {
    *  milliseconds. Time in which it was frozen is given back, up to `limit` in all: a new page in WebKit
    *  on a Mac can stop for over a second and then carry on building. */
   async calm(most: number, limit = most) {
+    if (finished()) { this.growing.disconnect(); return true }
     const clock = real()
     const last = clock.now() + limit
     let end = clock.now() + most
@@ -646,10 +651,11 @@ class Engine extends Values {
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
    *  in a row within 40 ms. No person could press sooner, and a short animation that such a press starts is
    *  over before anyone has seen a frame of it. */
-  async shown(most: number) {
+  async shown(most: number, early: boolean) {
     const clock = real()
     const painted = () => performance.getEntriesByType('paint').length > 0
-    if (painted() && !document.querySelector('iframe,frame,object,embed') && quiet(0)) return false
+    // Only a press into a frame gets lost before that: none of 1,800 did in a page without one, in any engine.
+    if ((early || painted()) && !document.querySelector('iframe,frame,object,embed') && quiet(0)) return false
     const waited = !painted()
     const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
     const end = clock.now() + most

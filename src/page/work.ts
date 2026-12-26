@@ -18,6 +18,8 @@ export type Work = {
   shut(): boolean
   /** Goes up with everything the page does that this file sees, so two looks can tell whether it did anything in between. */
   readonly marks: number
+  /** Whether the page has ever posted itself a message. Nothing tells when one is delivered. */
+  readonly posted: boolean
   /** Whether the page watches sizes or positions. It hears of those only in a frame. */
   watching: boolean
   /** Whether the page has asked to be called in the next frame, or hears something there. */
@@ -48,6 +50,7 @@ if (!w.__bonkerWork && w.Proxy) {
   let stirred = -Infinity
   const stir = () => { stirred = now() }
   let marks = 0
+  let posted = false
   /** What a development server keeps open to every page for reloading it. Nothing a test waits for comes over that. */
   const reloads = /[/_-](?:hmr|webpack-dev-server|livereload|sockjs-node)\b|\/__webpack_hmr/
   /** Set for good once something outside can reach the page at any time. */
@@ -95,8 +98,7 @@ if (!w.__bonkerWork && w.Proxy) {
   addEventListener('scroll', ({ target }) => { if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) { stir(); marks++ } }, { capture: true, passive: true })
 
   // From here on, only what `shut` asks about. A renderer that works in slices posts itself a message for the next one.
-  wrap(w.MessagePort?.prototype, 'postMessage', () => {})
-  wrap(w, 'postMessage', () => {})
+  for (const owner of [w.MessagePort?.prototype, w]) wrap(owner, 'postMessage', () => { posted = true })
   for (const [owner, names] of [[w.AbortSignal, ['timeout']], [w.Scheduler?.prototype, ['postTask']]] as const) for (const name of names) wrap(owner, name, (args) => {
     const ms = Math.max(0, Number(name === 'timeout' ? args[0] : args[1]?.delay) || 0)
     const id = {} as number
@@ -134,6 +136,7 @@ if (!w.__bonkerWork && w.Proxy) {
     spare: (run) => { if (idly) idly(run); else native.setTimeout(run, 0) },
     shut: () => !open && now() - consulted > 30_000 && !navigator.serviceWorker?.controller,
     get marks() { return marks },
+    get posted() { return posted },
     framed: () => frames > 0 || work.watching,
     idling: () => idles > 0,
     scroll(run) {

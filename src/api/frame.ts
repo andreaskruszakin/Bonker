@@ -144,14 +144,16 @@ export class Frame extends LocatorOwner implements Realm {
     if (!early) await this._arrived()
     // How long the page has to be quiet before it may say that nothing can change it any more.
     let sure = this._page._knowable() ? 50 : 0
+    let refused = 0
     for (;;) {
       const args = [{ value: steps }, { value: rest(limit.page(sure)) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
         // The page answers by itself. The extra second only covers a page that has stopped running.
         const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit, true), limit, () => 'hung', 1000)
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
-        // Something outside may still change it. Asked again, the page takes twice as long to say so, and after a few times it waits as if it didn't know.
-        if (value?.failed === 'idle' && !this._page._alone()) { sure = sure < 1600 ? sure * 2 : 0; continue }
+        // Something outside may still change it, so ask again. Mostly that is over in a moment. When it isn't, the page
+        // takes twice as long to say so each time, and in the end it waits as if it didn't know.
+        if (value?.failed === 'idle' && !this._page._alone()) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error
@@ -276,7 +278,7 @@ export class Frame extends LocatorOwner implements Realm {
     try {
       for (let turn = 0; turn < 6 && !limit.over() && !left(); turn++) {
         await this._until(() => !this._code.size, limit, () => '')
-        await within(this._call('function() { return this.turns(20) }', [], true, limit), limit, () => '')
+        await within(this._call('function() { return this.built(20) }', [], true, limit), limit, () => '')
         if (!this._code.size) return
       }
     } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
@@ -301,8 +303,8 @@ export class Frame extends LocatorOwner implements Realm {
     } catch { /* as above */ }
   }
   private _seen?: World
-  /** Before the first input, the document must also have been on the screen: a browser drops a press on
-   * something it hasn't drawn yet. Answers whether there was anything to wait for.
+  /** Before the first input, a document with frames in it must also have been on the screen: a browser drops a
+   * press into a frame it hasn't drawn yet, and one that somebody else started may drop any press before that. Answers whether there was anything to wait for.
    * @internal */
   async _shown(): Promise<boolean> {
     await this._ready()
@@ -310,7 +312,7 @@ export class Frame extends LocatorOwner implements Realm {
     if (!world || world === this._seen) return false
     this._seen = world
     try {
-      const waited = Boolean((await this._call('function(t) { return this.shown(t) }', [{ value: 1000 }], true, deadline(1500, 1500))).value)
+      const waited = Boolean((await this._call('function(t, e) { return this.shown(t, e) }', [{ value: 1000 }, { value: Boolean(this._page.context().browser()?._ours) }], true, deadline(1500, 1500))).value)
       if (!this._parent) return waited
       // Presses go through the page around this frame, so that has to have drawn with the frame in it.
       await this._page.mainFrame()._drawn(500)

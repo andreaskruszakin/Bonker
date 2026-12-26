@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { atMost } from '../api/util.ts'
 import { ambient } from '../api/ambient.ts'
 import { freeName, sessionName } from '../agent/remote.ts'
 import { serve } from '../agent/serve.ts'
@@ -16,7 +17,7 @@ import type { FromWorker, ToWorker } from './run.ts'
 import { state } from './state.ts'
 import { readTrace, records } from '../trace/modes.ts'
 import { sourcePaths } from './loads.ts'
-import { own, readFile, Suite, type Hook, type TestCase } from './suite.ts'
+import { own, readFile, Suite, TestTypeImpl, type FixtureTable, type Hook, type TestCase } from './suite.ts'
 
 const send = (message: FromWorker) => new Promise<void>((done) => { process.send!(message, undefined, undefined, () => done()) })
 
@@ -167,7 +168,7 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
         info._trace.enter()
         info._trace.phase('Before Hooks')
       }
-      await info._slot.run(async () => { await workerSet.startAuto(pool, info) })
+      await info._slot.run(async () => { await warming?.catch(() => {}); warming = undefined; await workerSet.startAuto(pool, info) })
       // Groups skipped by browser or device leave before their hooks run.
       set = new FixtureSet('test', workerSet)
       const hooked = ambient.opened
@@ -218,7 +219,7 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
     const screenshot = (typeof project.use.screenshot === 'object' && project.use.screenshot ? (project.use.screenshot as { mode: string }).mode : project.use.screenshot) as string | undefined
     if (!good()) {
       const notes = () => failureNotes(info, opened).catch(() => {})
-      await Promise.race([info._trace ? info._trace.quietly(notes) : notes(), new Promise((done) => setTimeout(done, 8000))])
+      await atMost(info._trace ? info._trace.quietly(notes) : Promise.resolve(notes()), 8000)
     }
     else if (screenshot === 'on') for (const page of opened.flatMap((context) => context.pages())) { const path = info.outputPath(`finished-${info.attachments.length + 1}.png`); await page.screenshot({ path }).then(() => { info.attachments.push({ name: 'screenshot', path, contentType: 'image/png' }) }).catch(() => {}) }
     await info._trace?.settle()
@@ -262,11 +263,14 @@ async function runGroup({ file, tests, hold: mayHold }: Extract<ToWorker, { kind
   await send({ kind: 'done', broken: false })
 }
 
+/** The browser a test of the first file is going to ask for. */
+let warming: Promise<unknown> | undefined
 let ending = false
 async function end() {
   if (ending) return
   ending = true
   const limit = setTimeout(() => process.exit(0), 10_000)
+  await warming?.catch(() => {})
   await workerSet.end().catch(() => {})
   clearTimeout(limit)
   process.exit(0)
@@ -284,7 +288,12 @@ process.on('message', (message: ToWorker) => {
       config = await loadConfig(message.configFile, message.folder, message.overrides)
       project = config.projects[message.project]!
       // The browser starts while the first file is still being read.
-      if (message.warm) void load(message.warm).catch(() => {})
+      const browser = (table: FixtureTable, uses: FixtureTable[], type: TestTypeImpl) => workerSet.get(poolFor(type, table, uses), 'browser', undefined)
+      const file = message.warm ? load(message.warm) : undefined
+      if (message.browser === 'now') warming = browser(project.use, [], new TestTypeImpl([]))
+      else if (message.browser) warming = file?.then((suite) => { const [first] = suite.tests(); return first && browser(project.use, first.parent.chain().flatMap(({ use }) => use), first.type) })
+      file?.catch(() => {})
+      warming?.catch(() => {})
     })()
     ready.catch(async (error) => { await send({ kind: 'fatal', error: serialize(error) }) })
   } else if (message.kind === 'run') void ready.then(() => runGroup(message), () => {})

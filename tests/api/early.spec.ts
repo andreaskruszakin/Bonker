@@ -141,13 +141,19 @@ test('gives up at once on a page that has nothing left to do, and says so', asyn
     () => page.waitForSelector('h2', { timeout: 9000 }),
   ]) {
     const { ms, message } = await timed(work())
-    expect(message).toMatch(/cut short after \d+ms\. The page had no timer, request or animation left that could change it before then\./)
+    expect(message).toMatch(/(cut short|Timeout 9000ms exceeded ahead of time,) after \d+ms\. The page had no timer, request or animation left that could change it before then\./)
     expect(ms).toBeLessThan(5000)
   }
 })
 test('gives up at once when all that is left comes after the limit', async ({ page }) => {
   await page.evaluate(() => { setTimeout((window as any).add, 60_000) })
   expect((await timed(expect(page.locator('#late')).toBeVisible({ timeout: 9000 }))).message).toContain('cut short')
+})
+// One left behind reads as something the test has going, and every wait in the worker's later tests runs its full time.
+test('leaves no timer of its own behind when a page closes', async ({ context }) => {
+  const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length
+  const visit = async () => { await (await context.newPage()).close(); return timers() }
+  expect(await visit()).toBe(await visit())
 })
 test('takes the whole time when asked to be patient', async ({ page }) => {
   test.skip(!process.env.BONKER_PATIENT, 'only with --patient')

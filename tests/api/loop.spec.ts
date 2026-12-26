@@ -55,6 +55,8 @@ test.describe('an element that is not there', () => {
 test.describe('waiting without a limit of its own', () => {
   test('ends once the page is still and nothing loads', async ({ page: tab }) => {
     await tab.setContent(page(''))
+    // With this set, nobody can be sure that nothing changes, and only the stillness counts.
+    await tab.evaluate(() => { setInterval(() => {}, 10_000) })
     const start = Date.now()
     expect(await failure(tab.getByRole('button', { name: 'Nope' }).click())).toMatch(/Timeout after \d\.\d s of \d+ s, because the page had stopped changing/)
     expect(await failure(tab.getByRole('button', { name: 'Delete account' }).click())).toContain('element is not enabled')

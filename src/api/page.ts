@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { ConsoleInfo, RouteRules, Emulation, PageDriver, PageHost, Paused, Rect, Remote, RequestInfo, ResponseEnd, ResponseInfo, Header, Size, WorkerDriver } from '../engine/driver.ts'
-import { broadPattern, deadline, Emitter, functionText, patience, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type EventOptions, type UrlMatch } from './util.ts'
+import { atMost, broadPattern, deadline, Emitter, functionText, patience, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type EventOptions, type UrlMatch } from './util.ts'
 import { going, nothingElseGoing } from '../engine/alone.ts'
 import { ambient } from './ambient.ts'
 import { Frame, World, type NavigateOptions, type WaitUntil } from './frame.ts'
@@ -716,7 +716,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!runBeforeUnload) await this._context._videos.get(this)?._stop()
     if (reason && !runBeforeUnload) this._endWith(reason)
     await going(this.driver.close(runBeforeUnload))
-    if (!runBeforeUnload) { this.closing = true; await Promise.race([this.left, sleep(2000)]) }
+    if (!runBeforeUnload) { this.closing = true; await atMost(this.left, 2000) }
   }
   async [Symbol.asyncDispose]() { await this.close() }
 

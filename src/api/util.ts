@@ -23,6 +23,15 @@ export const deadline = (timeout: number | undefined, fallback: number, chosen =
 export type Deadline = ReturnType<typeof deadline>
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+/**
+ * Waits for `work`, but no longer than `ms`. The timer goes with it: one left running would look like
+ * something the test still has going, and keep every later wait from ending early (see engine/alone.ts).
+ */
+export async function atMost(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout
+  await Promise.race([work, new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) })]).finally(() => clearTimeout(timer))
+}
+
 /** Rejects with a TimeoutError when `work` outlives the deadline. The work itself is left to end. */
 export async function within<T>(work: Promise<T>, limit: Deadline, message: () => string, grace = 0): Promise<T> {
   if (limit.end === Infinity) return going(work)

@@ -1,6 +1,7 @@
 // The run: finds the tests, hands them to worker processes, retries, and tells the reporters.
 import { fork, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { globToRegExp } from '../api/util.ts'
@@ -16,7 +17,7 @@ import { ServerPool } from './server.ts'
 import { readFile, readFixture, type Suite, type TestCase } from './suite.ts'
 
 export type ToWorker =
-  | { kind: 'init'; configFile?: string; folder: string; overrides: Overrides; project: number; workerIndex: number; parallelIndex: number; entry: string; warm?: string; browser: boolean }
+  | { kind: 'init'; configFile?: string; folder: string; overrides: Overrides; project: number; workerIndex: number; parallelIndex: number; entry: string; warm?: string; browser?: 'now' | 'read' }
   | { kind: 'run'; file: string; hold: boolean; tests: { id: string; retry: number; repeat: number }[] }
   | { kind: 'end' }
 export type FromWorker =
@@ -214,13 +215,14 @@ export async function runTests(options: Options, entry: string): Promise<number>
 
   const makeWorker = (project: number, parallelIndex: number, group: Group) => {
     const worker = new Worker(made++, parallelIndex, project, options.hold)
+    worker.hash = hashOf(group)
     workers.add(worker)
     worker.onOutput = (stream, text) => {
       const job = worker.current
       if (job) job.results.at(-1)?.[stream].push(text)
       if (!config.quiet) void tell('output', stream, text, job)
     }
-    worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: group.jobs.some(needsBrowser) })
+    worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: browserFor(group) })
     return worker
   }
   // The longest work goes first, or one big file ends up running alone at the end. With --repeat-each
@@ -242,6 +244,14 @@ export async function runTests(options: Options, entry: string): Promise<number>
     }
     await Promise.all(slots.map(async (slot) => {
       let worker: Worker | undefined
+      /** A worker that sees a test fail is replaced. The next one is made before it is needed. */
+      let spare: Worker | undefined
+      let failed = false
+      const drop = () => { if (spare) { workers.delete(spare); void spare.end() } spare = undefined }
+      const prepare = (group: Group) => {
+        if (spare || options.hold || stopped || workers.size > availableParallelism()) return
+        spare = makeWorker(group.project, slot, group)
+      }
       while (queue.length && !stopped) {
         // Stay with the project the worker already has open, when it has more to do.
         let at = worker ? queue.findIndex((group) => group.project === worker!.project && hashOf(group) === worker!.hash && free(group)) : -1
@@ -256,8 +266,18 @@ export async function runTests(options: Options, entry: string): Promise<number>
         const again: Job[] = []
         while (left.length && !stopped) {
           if (worker && (worker.gone || worker.project !== group.project || worker.hash !== hashOf(group))) { void worker.end(); workers.delete(worker); worker = undefined }
-          if (!worker) { worker = makeWorker(group.project, slot, group); worker.hash = hashOf(group) }
-          left = await runOn(worker, group, left, again)
+          if (!worker) {
+            if (spare && (spare.gone || spare.project !== group.project || spare.hash !== hashOf(group))) drop()
+            worker = spare ?? makeWorker(group.project, slot, group)
+            spare = undefined
+            // The one before it failed a test, so this one may too.
+            if (failed) prepare(group)
+          }
+          left = await runOn(worker, group, left, again, (more) => {
+            failed = true
+            const next = more || again.length ? group : queue.find((other) => other.project === group.project && hashOf(other) === worker!.hash)
+            if (next) prepare(next)
+          })
         }
         if (stopped) for (const job of left) if (!job.results.length) job.results.push(blank(job, 'interrupted'))
         running.delete(group)
@@ -267,11 +287,12 @@ export async function runTests(options: Options, entry: string): Promise<number>
         }
         perProject.set(group.project, perProject.get(group.project)! - 1)
       }
+      drop()
       if (worker) { workers.delete(worker); await worker.end() }
     }))
   }
   /** Runs jobs on one worker and returns those it did not get to. */
-  async function runOn(worker: Worker, group: Group, list: Job[], again: Job[]): Promise<Job[]> {
+  async function runOn(worker: Worker, group: Group, list: Job[], again: Job[], broke: (more: boolean) => void): Promise<Job[]> {
     const pending = [...list]
     worker.send({ kind: 'run', file: group.file, hold: Boolean(options.hold) && !run.held, tests: list.map((job) => ({ id: job.test.id, retry: job.results.length, repeat: job.repeat })) })
     for (;;) {
@@ -306,6 +327,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
             else for (const entry of family) if (entry !== job && !entry.results.some((past) => past.status !== 'skipped')) await tell('testEnd', entry, entry.results.at(-1)!)
           } else if (retry) again.push(job)
           if (!retry && ++failures === config.maxFailures) stop('limit')
+          broke(pending.length > 0)
         }
         await tell('testEnd', job, result)
       } else if (message.kind === 'held') {
@@ -380,6 +402,13 @@ const publicConfig = (config: FullConfig) => ({ ...config, webServer: config.web
 const blank = (job: Job, status: Status): Result => ({ retry: job.results.length, workerIndex: -1, parallelIndex: -1, status, duration: 0, startTime: Date.now(), errors: [], attachments: [], stdout: [], stderr: [], annotations: job.annotations, steps: [] })
 const browserNames = new Set(['page', 'context', 'browser'])
 const needsBrowser = ({ test }: Job) => { try { return test.type.tables.length > 0 || [test.fn, ...test.parent.chain().flatMap((suite) => suite.hooks.map((hook) => hook.fn))].some((fn) => wants(fn).some((name) => browserNames.has(name))) } catch { return true } }
+/** When a new worker starts the browser. At once, when the project alone says which one. Once the file is read, when a group in it does. */
+function browserFor(group: Group): 'now' | 'read' | undefined {
+  const [job] = group.jobs
+  if (!needsBrowser(job!)) return
+  const named = [...job!.test.type.tables, ...job!.test.parent.chain().flatMap((suite) => suite.use)].flatMap((table) => Object.keys(table))
+  return named.some((name) => name === 'browser' || name === 'isolation' || workerOptions.includes(name)) ? 'read' : 'now'
+}
 const workerOptions = ['browserName', 'defaultBrowserType', 'headless', 'channel', 'launchOptions', 'connectOptions', 'screenshot', 'video', 'trace']
 /** Tests that need a different browser setup can't share a worker. */
 function hashOf(group: Group): string {
