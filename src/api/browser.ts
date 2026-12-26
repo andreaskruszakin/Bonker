@@ -7,6 +7,7 @@ import { WebKitBrowser } from '../engine/webkit.ts'
 import { FirefoxBrowser } from '../engine/firefox.ts'
 import { Line } from '../engine/attach.ts'
 import { findBrowser, start, type EngineName, type LaunchOptions } from '../engine/launch.ts'
+import { windows } from '../engine/tree.ts'
 import type { BrowserDriver } from '../engine/driver.ts'
 import { Emitter } from './util.ts'
 import type { Proxy } from './send.ts'
@@ -103,10 +104,22 @@ export class BrowserType {
     options = { ...ambient.launchOptions, ...options }
     refuse('browserType.launch', gapsOf('BrowserType', 'launch'), [options])
     for (const name of ['handleSIGINT', 'handleSIGTERM', 'handleSIGHUP'] as const) if (options[name] === false) throw new Error(`browserType.launch: ${name}: false is not possible, because Bonker always ends its browsers with the process that opened them`)
-    const { pipe } = start(this.engine, options)
+    let { pipe } = start(this.engine, options)
     let timer: NodeJS.Timeout | undefined
+    let over = false
+    const connect = async (): Promise<BrowserDriver> => {
+      if (this.engine !== 'firefox') return this.engine === 'chromium' ? ChromiumBrowser.open(pipe) : WebKitBrowser.open(pipe)
+      for (let tries = 1; ; tries++) {
+        const driver = await FirefoxBrowser.open(pipe, options)
+        if (!windows || tries === 3 || await driver.opensPages()) return driver
+        await pipe.kill()
+        if (over) throw new Error('The launch was given up')
+        pipe = start(this.engine, options).pipe
+      }
+    }
     try {
-      const open: Promise<BrowserDriver> = this.engine === 'chromium' ? ChromiumBrowser.open(pipe) : this.engine === 'firefox' ? FirefoxBrowser.open(pipe, options) : WebKitBrowser.open(pipe)
+      const open = connect()
+      open.catch(() => {})
       const limit = options.timeout ?? 180_000
       const driver = await (limit ? Promise.race([open, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`browserType.launch: Timeout ${limit}ms exceeded.`)), limit) })]) : open)
       const browser = new Browser(driver, this)
@@ -116,6 +129,7 @@ export class BrowserType {
       browser._downloadsPath = options.downloadsPath
       return { browser, process: pipe.process }
     } catch (error) {
+      over = true
       void pipe.kill()
       throw new Error(`browserType.launch: ${(error as Error).message}`)
     } finally { clearTimeout(timer) }

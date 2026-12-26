@@ -10,7 +10,8 @@ let hits: string[] = []
 test.beforeAll(async () => {
   server = createServer((request, response) => {
     const { pathname } = new URL(request.url!, 'http://x')
-    hits.push(`${request.method} ${pathname}`)
+    // Firefox asks for the site's icon by itself, whenever it gets to it, and no page and no route sees that.
+    if (pathname !== '/favicon.ico') hits.push(`${request.method} ${pathname}`)
     const send = (type: string, body: string | Buffer, more: Record<string, string | string[]> = {}, status = 200) => { response.writeHead(status, { 'content-type': type, 'content-length': Buffer.byteLength(body), ...more }); response.end(body) }
     if (pathname === '/') return send('text/html', '<title>Shop</title><link rel="stylesheet" href="/style.css"><p>Loading</p><script>fetch("/api/price").then((r) => r.json()).then(({ price }) => { document.querySelector("p").textContent = price })</script>')
     if (pathname === '/style.css') return send('text/css', 'p { color: rgb(255, 0, 0) }')
