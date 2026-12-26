@@ -1,7 +1,7 @@
 // What a person and a screen reader get from an element: is it there, what is it, what is it
 // called. Names follow the W3C accessible name computation, roles follow HTML-AAM.
 
-export type Name = { full: string; normalized: string; immediate: string[] }
+export type Name = { full: string; readonly normalized: string; immediate: string[] }
 
 export const parentOf = (node: Node): Element | undefined => {
   const parent = node.parentNode
@@ -17,9 +17,10 @@ let styles = new Map<Element, CSSStyleDeclaration>()
 let hidden = new Map<Element, boolean>()
 let texts = new Map<Node, Name>()
 let roles = new Map<Element, string | null>()
+let around = new Map<Element, { '::before'?: string; '::after'?: string }>()
 let depth = 0
 export function cached<T>(work: () => T): T {
-  if (depth++ === 0) { styles = new Map(); hidden = new Map(); texts = new Map(); roles = new Map() }
+  if (depth++ === 0) { styles = new Map(); hidden = new Map(); texts = new Map(); roles = new Map(); around = new Map() }
   try { return work() } finally { depth-- }
 }
 export const styleOf = (element: Element) => {
@@ -67,7 +68,9 @@ const skipsText = (node: Node) => {
 export function textOf(root: Element | ShadowRoot): Name {
   const known = depth ? texts.get(root) : undefined
   if (known) return known
-  const value: Name = { full: '', normalized: '', immediate: [] }
+  let normalized: string | undefined
+  // Worked out when somebody asks: most elements are passed over because of what is around them.
+  const value: Name = { full: '', get normalized() { return (normalized ??= squash(this.full)) }, immediate: [] }
   if (!skipsText(root)) {
     if (root instanceof HTMLInputElement && (root.type === 'submit' || root.type === 'button')) {
       value.full = root.value
@@ -85,7 +88,6 @@ export function textOf(root: Element | ShadowRoot): Name {
       if (run) value.immediate.push(run)
       if ((root as Element).shadowRoot) value.full += textOf((root as Element).shadowRoot!).full
     }
-    if (value.full) value.normalized = squash(value.full)
   }
   if (depth) texts.set(root, value)
   return value
@@ -160,6 +162,11 @@ const native: Record<string, Rule> = {
   },
   THEAD: 'rowgroup', TIME: 'time', TR: 'row', UL: 'list',
 }
+/** The roles that the rules above choose from. */
+const varied: Record<string, string[]> = {
+  A: ['link'], AREA: ['link'], FOOTER: ['contentinfo'], HEADER: ['banner'], FORM: ['form'], IMG: ['img'], INPUT: ['button', 'checkbox', 'spinbutton', 'radio', 'slider', 'combobox', 'searchbox', 'textbox'],
+  SECTION: ['region'], SELECT: ['listbox', 'combobox'], TD: ['gridcell', 'cell'], TH: ['columnheader', 'rowheader'],
+}
 const inGrid = (cell: Element) => { const table = cell.closest('table'); const role = table ? explicitRole(table) : ''; return role === 'grid' || role === 'treegrid' }
 const passesPresentation: Record<string, string[]> = {
   DD: ['DL', 'DIV'], DIV: ['DL'], DT: ['DL', 'DIV'], LI: ['OL', 'UL'], TBODY: ['TABLE'], TD: ['TR'], TFOOT: ['TABLE'], TH: ['TR'], THEAD: ['TABLE'], TR: ['THEAD', 'TBODY', 'TFOOT', 'TABLE'],
@@ -191,6 +198,16 @@ function implicitRole(element: Element): string | null {
     current = parent
   }
 }
+/** Every element that can have this role, as a selector, or nothing when it could be any. */
+export function carriers(role: string) {
+  const tags = byTag[role]
+  return tags && ['[role]', ...tags].join()
+}
+const byTag: Record<string, string[] | undefined> = {}
+for (const [name, rule] of Object.entries(native)) {
+  for (const role of typeof rule === 'string' ? [rule] : varied[name]!) (byTag[role] ??= []).push(name.toLowerCase())
+}
+byTag.presentation = byTag.none = undefined
 export function roleOf(element: Element): string | null {
   if (depth && roles.has(element)) return roles.get(element)!
   const explicit = explicitRole(element)
@@ -359,8 +376,16 @@ const owned = (element: Element, selector: string) => {
   }
   return found
 }
+/** What a stylesheet writes before and after an element. A row, its cells and their buttons all have names, so
+ *  the same one is asked for several times in a pass. */
+function written(element: Element) {
+  let known = depth ? around.get(element) : undefined
+  if (!known) { known = { '::before': cssContent(element, '::before'), '::after': cssContent(element, '::after') }; if (depth) around.set(element, known) }
+  return known
+}
 function contents(element: Element, trip: Trip) {
-  const parts: string[] = [cssContent(element, '::before') ?? '']
+  const css = written(element)
+  const parts: string[] = [css['::before'] ?? '']
   const visit = (node: Node, skipSlotted: boolean) => {
     if (skipSlotted && (node as Element).assignedSlot) return
     if (node.nodeType === 3) parts.push(node.textContent ?? '')
@@ -381,7 +406,7 @@ function contents(element: Element, trip: Trip) {
       for (const node of byIds(element, element.getAttribute('aria-owns'))) visit(node, true)
     }
   }
-  parts.push(cssContent(element, '::after') ?? '')
+  parts.push(css['::after'] ?? '')
   return parts.join('')
 }
 

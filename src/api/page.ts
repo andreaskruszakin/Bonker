@@ -454,7 +454,7 @@ export class Page extends LocatorOwner implements PageHost {
   /** @internal */ async beforeInput() {
     await this.driver.use?.()
     await this.main._shown()
-    if (this._unseen) { this._unseen = false; await this.main._drawn(50) }
+    if (this._unseen) { this._unseen = false; await this.main._appeared(50) }
   }
   /** An assertion has just waited for something to appear, and that may not be on the screen yet. The next
    *  read or input waits for it, and a test that asserts something else or moves on doesn't.

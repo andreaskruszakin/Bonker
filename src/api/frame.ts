@@ -109,21 +109,24 @@ export class Frame extends LocatorOwner implements Realm {
     await this._until(() => { if (this._detached) throw new Error('Frame was detached'); return Boolean(this.world && !this.world.dead) }, limit, () => `Timeout ${limit.limit}ms exceeded waiting for the frame to load.`)
     return this.world!
   }
-  /** Calls the in-page engine once, in whatever document is there now.
+  /** Calls the in-page engine once, in whatever document is there now. A test's own code can read anything,
+   * the colour halfway through a fade included, so it gets the page's next frame while an animation runs.
+   * Our own reads need that only while something moves.
    * @internal */
-  async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+  async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline, own = false): Promise<Remote> {
     const answer = this._page._answering()
     if (!answer) return this._send(declaration, args, byValue, limit)
-    try { return await this._send(`function(...a) { return this.inFrame(() => (${declaration}).apply(this, a), ${answer.most}) }`, args, byValue, limit) } catch (error) {
+    try { return await this._send(`function(...a) { return this.inFrame(() => (${declaration}).apply(this, a), ${answer.most}, ${own}) }`, args, byValue, limit) } catch (error) {
       // The input led to another page. That is the page to look at.
       if (!isGone(error) || this._detached || this._page.isClosed()) throw error
       return this._send(declaration, args, byValue, limit)
     } finally { answer.done() }
   }
+  /** @internal */ async _appeared(most: number) { await this._send('function(t) { return this.appeared(t) }', [{ value: most }], true, deadline(1000, 1000)).catch(() => {}) }
   /** @internal */ async _drawn(most: number) { await this._send('function(t) { return this.drawn(t) }', [{ value: most }], true, deadline(most * 2, most * 2)).catch(() => {}) }
   /** The same without waiting for the frame that answers the last input.
    * @internal */
-  async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+  async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline, _own?: boolean): Promise<Remote> {
     const world = await this._world(limit)
     const work = world.helper().then((helper) => this._page.driver.call(helper, declaration, args, byValue))
     work.catch(() => {})
@@ -142,7 +145,7 @@ export class Frame extends LocatorOwner implements Realm {
       const args = [{ value: steps }, { value: rest(limit.page()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
         // The page answers by itself. The extra second only covers a page that has stopped running.
-        const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
+        const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit, true), limit, () => 'hung', 1000)
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         return value as T
       } catch (error) {

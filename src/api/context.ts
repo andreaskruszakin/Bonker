@@ -1,4 +1,5 @@
 import KEEP from 'injected:keep'
+import WORK from 'injected:work'
 import { mkdtemp, readFile, rm, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -20,6 +21,8 @@ import { Video } from './video.ts'
 import { Tracing } from '../trace/tracing.ts'
 import type { Kept } from '../page/keep.ts'
 
+/** Notes what a page has set for later. First in line, so that it hears of everything the others do. */
+const workScript = `(() => {${WORK}})()`
 export type StorageState = { cookies: Cookie[]; origins: ({ origin: string } & Kept)[] }
 const originOf = (url: string) => { try { const { origin, protocol } = new URL(url); return /^https?:$/.test(protocol) ? origin : undefined } catch { return undefined } }
 export type ContextOptions = {
@@ -135,7 +138,7 @@ export class BrowserContext implements ContextHost {
     await context.prepare()
     return context
   }
-  private async prepare() { await this._driver.preparePages?.({ scripts: this.userScripts, binding: this._bindings.size || this._socketRoutes.length ? '__bonkerCall' : undefined, routing: this._routes.length > 0, headers: this._emulation.headers }) }
+  private async prepare() { await this._driver.preparePages?.({ scripts: this._scripts, binding: this._bindings.size || this._socketRoutes.length ? '__bonkerCall' : undefined, routing: this._routes.length > 0, headers: this._emulation.headers }) }
 
   /** @internal */ _record(options: RecordHar, page?: Page) {
     if (!options.path) throw new Error('recordHar needs a path to write to')
@@ -192,7 +195,7 @@ export class BrowserContext implements ContextHost {
   /** @internal */ _pageClosed(page: Page) { this.open.delete(page); this.byDriver.delete(page.driver) }
   /** @internal */ _emit(name: string, payload: any) { this.events.emit(name, payload) }
   /** @internal */ _listenerCount(name: string) { return this.events.listenerCount(name) }
-  /** @internal */ get _scripts() { return this.userScripts }
+  /** @internal */ get _scripts() { return [workScript, ...this.userScripts] }
   /** @internal */ async _setClock(script: string) {
     // The first installation appends, so it runs after scripts that are already there.
     const known = this.userScripts.findIndex((entry) => entry.includes('__bonkerClock.install('))

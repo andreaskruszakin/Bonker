@@ -9,10 +9,12 @@ import { filmControl, track } from './motion.ts'
 import { Values } from './values.ts'
 import { named, naming } from './naming.ts'
 import { nearest } from './nearest.ts'
+import type { Work } from './work.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
+const work = (window as any).__bonkerWork as Work | undefined
 const own: Real = {
-  setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), now: performance.now.bind(performance),
+  setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), ...work?.native, now: performance.now.bind(performance),
 }
 /** With JavaScript off a page runs nothing, and our timers and messages stop with it. Frames still call back, so timers count those. */
 const scriptless = window.matchMedia?.('(scripting: none)').matches ?? false
@@ -28,6 +30,30 @@ if (scriptless) {
 }
 /** The page's clock may be faked by the test. Our own waiting always runs on the real one. */
 export const real = (): Real => (window as any).__bonkerClock?.real ?? own
+
+/** What an animation can change without moving anything. */
+const paint = /^(color|background(Color|Image|Position[XY]?)?|opacity|boxShadow|textShadow|fill|stroke|filter|backdropFilter|visibility|outline(Color)?|caretColor|accentColor|(border|textDecoration|columnRule)(Top|Right|Bottom|Left)?Color)$/
+const moving = (animation: Animation) => {
+  if (animation.playState !== 'running') return false
+  const { effect } = animation
+  return !(effect instanceof KeyframeEffect) || effect.getKeyframes().some((frame) => Object.keys(frame).some((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name) && !paint.test(name)))
+}
+const running = ({ playState }: Animation) => playState === 'running'
+/** Whether the page is known to have nothing left to do in the next `ms` milliseconds, so that a wait for it
+ *  can be skipped. Not in a frame inside a page, which can be moved from outside, nor under a clock of ours,
+ *  which holds the page's timers. */
+function quiet(ms: number, matters = moving) {
+  if (!work || (window as any).__bonkerClock || window !== window.parent || document.readyState !== 'complete') return false
+  return !document.getAnimations().some(matters) && work.over(ms)
+}
+/** The same, with what the page hears of only in a frame, such as a size that changed. */
+const done = (ms: number, matters = moving) => (!work?.watching && quiet(ms, matters))
+/** Starts an observer of ours, which says nothing about what the page watches. */
+function watch(start: () => void) {
+  const before = work?.watching
+  start()
+  if (work) work.watching = before!
+}
 
 export class PageError extends Error {}
 type Failure = { failed: string; log?: string }
@@ -250,7 +276,7 @@ function scrollTo(element: Element, attempt: number) {
 
 const inView = (element: Element) => new Promise<number>((resolve) => {
   const observer = new IntersectionObserver((entries) => { observer.disconnect(); resolve(entries[0]!.intersectionRatio) })
-  observer.observe(element)
+  watch(() => observer.observe(element))
   real().requestAnimationFrame(() => {})
 })
 
@@ -407,7 +433,7 @@ class Engine extends Values {
         })
         if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !this.atRest() && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
+        if (options.stable !== false && !options.force && !this.atRest() && !quiet(20) && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         if (options.scroll !== 'none') scrollTo(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
@@ -467,7 +493,8 @@ class Engine extends Values {
   constructor() { super(); this.growing.observe(document, { subtree: true, childList: true }) }
   /** Resolves once the page has stopped building itself: 30 of its turns in a row changed no element,
    *  and nothing changed one in the last 20 ms either. The turns are what counts on a slow machine,
-   *  because they count the page's work and never the clock. A page that never stops gets `most`
+   *  because they count the page's work and never the clock. The 20 ms are for what the page has set for
+   *  later, so a page that has set nothing doesn't wait them. A page that never stops gets `most`
    *  milliseconds. Time in which it was frozen is given back, up to `limit` in all: a new page in WebKit
    *  on a Mac can stop for over a second and then carry on building. */
   async calm(most: number, limit = most) {
@@ -479,6 +506,7 @@ class Engine extends Values {
       seen = this.growth.count
       const grew = () => seen !== this.growth.count
       await this.turns(30, grew)
+      if (!grew() && quiet(20)) break
       // Asked for even when the 20 ms are over. Timers run in the order they are due, so one the page set
       // earlier and a slow machine is late with still runs before this one.
       if (!grew()) await new Promise((resolve) => clock.setTimeout(resolve, Math.max(0, 20 - (clock.now() - this.growth.at))))
@@ -497,23 +525,48 @@ class Engine extends Values {
   /** Resolves once the page has drawn a frame after the last input and done the work that frame set off,
    *  such as a list that draws more rows when it scrolls. */
   async answered(most: number) {
+    const { typed } = this
+    if (typed) {
+      await this.turns(20)
+      const idle = !typed.stirred() && done(0)
+      typed.end()
+      if (idle) return true
+    }
     await this.inFrame(() => {}, most)
     await this.turns(20)
     return true
+  }
+  /** Text went into a field, and from here on this knows whether the page did anything about it. A frame
+   *  is worth waiting for only then. */
+  private listen(field: Element) {
+    if (this.typed) return
+    let moved = false
+    const note = (records: MutationRecord[]) => { moved ||= records.some(({ type, target }) => type !== 'attributes' || target !== field) }
+    const observer = new MutationObserver(note)
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+    this.typed = { stirred: () => { note(observer.takeRecords()); return moved }, end: () => { observer.disconnect(); this.typed = undefined } }
+  }
+  private typed?: { stirred: () => boolean; end: () => void }
+  /** What has just appeared is on the screen, and the page has done what it does once it is. */
+  async appeared(most: number) {
+    await this.turns(20)
+    return done(0) || this.drawn(most)
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
   /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does
    *  in it, and before it is painted. Painting can take a busy machine 200 ms, and an animation goes on meanwhile. The size of the root is observed
-   *  because a browser reports sizes last, once every animation callback of the frame has run. */
-  async inFrame<T>(work: () => T, most: number): Promise<T> {
+   *  because a browser reports sizes last, once every animation callback of the frame has run. A page that
+   *  has nothing to do in that frame is looked at right away. */
+  async inFrame<T>(work: () => T, most: number, own = true): Promise<T> {
+    this.typed?.end()
     const clock = real()
     // Asked for before the turns below, or the look would just miss this frame and wait for the one after.
     const frame = new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
       clock.requestAnimationFrame(() => {
         const last = new ResizeObserver(() => { last.disconnect(); clock.clearTimeout(late); resolve() })
-        if (document.documentElement) last.observe(document.documentElement)
+        if (document.documentElement) watch(() => last.observe(document.documentElement))
         clock.setTimeout(resolve, 0)
       })
     })
@@ -522,7 +575,7 @@ class Engine extends Values {
     // machine needs 300 ms for work that takes 40 on a quiet one.
     const late = clock.now() + 500
     await this.turns(20, () => clock.now() > late)
-    await frame
+    if (most > 50 || !done(16, own ? moving : running)) await frame
     return work()
   }
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
@@ -531,6 +584,7 @@ class Engine extends Values {
   async shown(most: number) {
     const clock = real()
     const painted = () => performance.getEntriesByType('paint').length > 0
+    if (painted() && !document.querySelector('iframe,frame,object,embed') && quiet(0)) return false
     const waited = !painted()
     const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
     const end = clock.now() + most
@@ -571,6 +625,7 @@ class Engine extends Values {
       }
     }
     this.selectText(element)
+    this.listen(element)
     return { done: 'type' }
   }
   selectText(element: HTMLElement) {
@@ -618,6 +673,7 @@ class Engine extends Values {
       if (!element) return { wait: '' }
       // Focusing what is focused would be a no-op, but typing must start in a live document.
       if (!clear && deepActive() !== element) { element.focus(); moved = true }
+      this.listen(element)
       return { done: true }
     }))
     if (moved) await revealed()

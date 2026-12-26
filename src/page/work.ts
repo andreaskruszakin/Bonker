@@ -1,0 +1,81 @@
+// Runs before a page's own scripts and notes what the page has set for later: timers, animation
+// frames, idle work, requests. With that, Bonker can tell a page that has nothing left to do from one
+// that is between two steps, and waits for the second only. A page it can't vouch for gets the full waits.
+//
+// The page sees the browser's own functions through a Proxy: same name, same text, same answer. Its
+// callbacks and promises are handed on untouched, so nothing of ours is in a stack trace.
+export type Work = {
+  /** The browser's own functions, for waits of ours that must not count as the page's. */
+  native: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout' | 'requestAnimationFrame'>
+  /** Whether the page has nothing set for the next `ms` milliseconds: no timer, frame or idle work, no
+   *  request on its way, no scroll. */
+  over(ms: number): boolean
+  /** Whether the page watches sizes or positions. It hears of those only in a frame. */
+  watching: boolean
+}
+
+const w = window as any
+if (!w.__bonkerWork && w.Proxy) {
+  const now = performance.now.bind(performance)
+  const native = { setTimeout: w.setTimeout.bind(w), clearTimeout: w.clearTimeout.bind(w), requestAnimationFrame: w.requestAnimationFrame.bind(w) }
+  const idly = w.requestIdleCallback?.bind(w)
+  /** The page's timers that have yet to run, with when they are due and how often they come back. */
+  const timers = new Map<number, { due: number; every?: number }>()
+  let frame = false
+  let idle = false
+  let asked = 0
+  /** When the page last scrolled, or last said or heard something over a socket or from a worker. */
+  let stirred = -Infinity
+  const stir = () => { stirred = now() }
+
+  const wrap = (owner: any, name: string, note: (args: any[], made: any) => void) => {
+    const own = owner?.[name]
+    if (typeof own !== 'function') return
+    owner[name] = new Proxy(own, {
+      apply(target, self, args) { const answer = Reflect.apply(target, self, args); note(args, answer); return answer },
+      construct(target, args, as) { const made = Reflect.construct(target, args, as); note(args, made); return made },
+    })
+    if (own.prototype) own.prototype.constructor = owner[name]
+  }
+  // Whether a timer has run is never read off the clock: WebKit's is rounded to a millisecond, and a busy
+  // machine is late. One of ours with the same delay, set right behind the page's, runs right behind it.
+  wrap(w, 'setTimeout', ([, delay], id) => {
+    const ms = Math.max(0, Number(delay) || 0)
+    timers.set(id, { due: now() + ms })
+    native.setTimeout(() => { timers.delete(id) }, ms)
+  })
+  wrap(w, 'setInterval', ([, delay], id) => { const every = Math.max(1, Number(delay) || 0); timers.set(id, { due: now() + every, every }) })
+  for (const name of ['clearTimeout', 'clearInterval']) wrap(w, name, ([id]) => { timers.delete(id) })
+  // Asked for right after the page's own, so it is called right after it too.
+  wrap(w, 'requestAnimationFrame', () => { if (!frame) { frame = true; native.requestAnimationFrame(() => { frame = false }) } })
+  wrap(w, 'requestIdleCallback', () => { if (!idle) { idle = true; idly(() => { idle = false }) } })
+  wrap(w, 'fetch', () => { asked++ })
+  wrap(w.XMLHttpRequest?.prototype, 'send', () => { asked++ })
+  for (const name of ['WebSocket', 'EventSource', 'Worker', 'SharedWorker']) wrap(w, name, (_, made) => { stir(); for (const event of ['open', 'message']) (made.port ?? made).addEventListener?.(event, stir) })
+  for (const owner of [w.WebSocket, w.Worker]) for (const name of ['send', 'postMessage']) wrap(owner?.prototype, name, stir)
+  // A field scrolls its own text along as it is typed, which moves nothing else.
+  addEventListener('scroll', ({ target }) => { if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) stir() }, { capture: true, passive: true })
+
+  /** A request leaves a mark when it is done, and what the page makes of the answer comes a moment later. */
+  const waiting = () => {
+    if (!asked) return false
+    const done = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter(({ initiatorType }) => initiatorType === 'fetch' || initiatorType === 'xmlhttprequest')
+    return done.length < asked || now() - done.at(-1)!.responseEnd < 50
+  }
+  const work: Work = {
+    native, watching: false,
+    over(ms) {
+      if (frame || idle || now() - stirred < 100 || waiting()) return false
+      const at = now()
+      for (const timer of timers.values()) {
+        // How far an interval is from its next turn is a guess, so a quick one never counts as done.
+        if (timer.every && timer.every < 100) return false
+        if (timer.every && timer.due < at) timer.due += Math.ceil((at - timer.due) / timer.every) * timer.every
+        if (timer.due <= at + ms + 2 || (timer.every && timer.due - timer.every > at - 10)) return false
+      }
+      return true
+    },
+  }
+  for (const name of ['ResizeObserver', 'IntersectionObserver']) wrap(w[name]?.prototype, 'observe', () => { work.watching = true })
+  Object.defineProperty(w, '__bonkerWork', { value: work })
+}

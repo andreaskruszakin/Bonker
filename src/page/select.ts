@@ -1,7 +1,7 @@
 // Finds elements. A locator arrives as a list of steps; each step narrows or descends from the
 // matches of the one before it.
 import {
-  checkedState, descriptionOf, expandedState, isAriaHidden, isDisabled, isVisible, labelsOf, levelOf, nameOf, parentOf, pressedState, roleOf, selectedState, skipText, squash, textOf, type Name,
+  carriers, checkedState, descriptionOf, expandedState, isAriaHidden, isDisabled, isVisible, labelsOf, levelOf, nameOf, parentOf, pressedState, roleOf, selectedState, skipText, squash, textOf, type Name,
 } from './dom.ts'
 
 export type TextMatch = { text: string; exact?: boolean } | { source: string; flags: string }
@@ -233,6 +233,23 @@ function smallest(element: Element, matches: (name: Name) => boolean) {
   return !(element.shadowRoot && matches(textOf(element.shadowRoot)))
 }
 
+/** The innermost elements that contain a text. Text that isn't in an element isn't in anything inside it either,
+ *  so only the branches that have it are walked. */
+function containing(root: Root, text: string): Element[] {
+  const lower = text.toLowerCase()
+  const has = (node: Element | ShadowRoot) => textOf(node).normalized.toLowerCase().includes(lower)
+  const found: Element[] = []
+  const walk = (element: Element) => {
+    if (skipText(element) || !has(element)) return false
+    let deeper = false
+    for (const child of element.children) deeper = walk(child) || deeper
+    if (!deeper) found.push(element)
+    return true
+  }
+  for (const element of root.nodeType === 1 ? [root as Element] : root.children) walk(element)
+  return found
+}
+
 function queryXPath(root: Root, xpath: string): Element[] {
   const document = root.nodeType === 9 ? (root as Document) : root.ownerDocument!
   const relative = xpath.startsWith('/') && root.nodeType !== 9 ? `.${xpath}` : xpath
@@ -245,7 +262,7 @@ function queryXPath(root: Root, xpath: string): Element[] {
 function byRole(root: Root, role: string, query: RoleQuery): Element[] {
   const name = query.name && nameMatcher(query.name)
   const description = query.description && nameMatcher(query.description)
-  return all(root, '*').filter((element) => {
+  return all(root, carriers(role) ?? '*').filter((element) => {
     if (roleOf(element) !== role) return false
     if (query.selected !== undefined && selectedState(element) !== query.selected) return false
     if (query.checked !== undefined && (checkedState(element) ?? false) !== query.checked) return false
@@ -291,7 +308,7 @@ export function query(steps: Step[], base: Root = document, handles: Element[] =
   for (const step of steps) {
     if ('css' in step) descend((root) => queryCss(root, step.css))
     else if ('role' in step) descend((root) => byRole(root, step.role, step.query))
-    else if ('text' in step) { const matcher = textMatcher(step.text, step.own); descend((root) => { const found = all(root, '*').filter((element) => smallest(element, matcher)); if (root.nodeType === 1 && smallest(root as Element, matcher)) found.unshift(root as Element); return found }) }
+    else if ('text' in step) { const { text } = step; const matcher = textMatcher(text, step.own); const loose = 'text' in text && !text.exact && squash(text.text); descend((root) => { if (loose && !shadowRoots(root).length) return containing(root, loose); const found = all(root, '*').filter((element) => smallest(element, matcher)); if (root.nodeType === 1 && smallest(root as Element, matcher)) found.unshift(root as Element); return found }) }
     else if ('label' in step) { const matcher = textMatcher(step.label); descend((root) => all(root, '*').filter((element) => labelsOf(element).some(matcher))) }
     else if ('attribute' in step) { const matcher = valueMatcher(step.value); descend((root) => all(root, `[${step.attribute}]`).filter((element) => matcher(element.getAttribute(step.attribute)!))) }
     else if ('xpath' in step) descend((root) => queryXPath(root, step.xpath))
