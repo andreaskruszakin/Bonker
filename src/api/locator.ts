@@ -390,7 +390,7 @@ export class Locator extends LocatorOwner {
     const before = options.modifiers && (await page.keyboard.hold(options.modifiers))
     try {
       for (;;) {
-        const { done, frame } = await this.must<{ x: number; y: number }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, scroll: options.scroll, ...target }], limit)
+        const { done, frame } = await this.must<{ x: number; y: number }>(`locator.${action}`, 'target', (left) => [{ strict: true, timeout: left, force: options.force, position: options.position, scroll: options.scroll, arrive: page._arrives(), ...target }], limit)
         // A frame inside the page is only known now. If it had yet to be drawn, look for the spot again.
         if (frame._parent && (await frame._shown())) continue
         if (options.trial) { await frame._ask('landed', [], () => []).catch(() => {}); return }

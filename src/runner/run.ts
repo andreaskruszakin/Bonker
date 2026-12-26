@@ -17,7 +17,7 @@ import { ServerPool } from './server.ts'
 import { browserOptions, readFile, type FixtureTable, type Suite, type TestCase } from './suite.ts'
 
 export type ToWorker =
-  | { kind: 'init'; configFile?: string; folder: string; overrides: Overrides; project: number; workerIndex: number; parallelIndex: number; entry: string; warm?: string; browser?: 'now' | 'read' }
+  | { kind: 'init'; configFile?: string; folder: string; overrides: Overrides; project: number; workerIndex: number; parallelIndex: number; entry: string; warm?: string; browser?: 'now' | 'read'; /** About how many tests it will run. */ share: number }
   | { kind: 'run'; file: string; hold: boolean; tests: { id: string; retry: number; repeat: number }[] }
   | { kind: 'end' }
 export type FromWorker =
@@ -222,7 +222,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
       if (job) job.results.at(-1)?.[stream].push(text)
       if (!config.quiet) void tell('output', stream, text, job)
     }
-    worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: browserFor(group) })
+    worker.send({ kind: 'init', configFile, folder, overrides: strip(options), project, workerIndex: worker.index, parallelIndex, entry, warm: group.file, browser: browserFor(group), share: jobs.length / run.workers })
     return worker
   }
   // The longest work goes first, or one big file ends up running alone at the end. With --repeat-each

@@ -10,7 +10,7 @@ import { serve } from '../agent/serve.ts'
 import { Session } from '../agent/session.ts'
 import type { BrowserContext } from '../api/context.ts'
 import { loadConfig, type FullConfig, type FullProject } from './config.ts'
-import { FixtureSet, poolFor, wants } from './fixtures.ts'
+import { expectTests, FixtureSet, poolFor, wants } from './fixtures.ts'
 import { OutOfTime, SkipSignal, Slot, TestInfoImpl, type TestError } from './info.ts'
 import { installLoader } from './loader.ts'
 import type { FromWorker, ToWorker } from './run.ts'
@@ -284,6 +284,7 @@ process.on('message', (message: ToWorker) => {
   if (message.kind === 'init') {
     ids = { worker: message.workerIndex, parallel: message.parallelIndex }
     installLoader(message.entry)
+    expectTests(message.share)
     ready = (async () => {
       config = await loadConfig(message.configFile, message.folder, message.overrides)
       project = config.projects[message.project]!

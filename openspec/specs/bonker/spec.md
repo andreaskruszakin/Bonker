@@ -157,6 +157,16 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** a test clicks a button that appears after 300 ms
 - **THEN** the click waits for it and lands once
 
+#### Scenario: A control that is still sliding in
+
+- **WHEN** a CSS transition or an animation with one start and one end carries the control, less than a second of it is left, and the page has nothing of its own due before it ends
+- **THEN** Bonker finishes the movement, the page hears that it ended, and the press lands where the control stays
+
+#### Scenario: A test that wants to see the movement
+
+- **WHEN** the context has `waitForAnimations: true`, the run has `--patient`, the browser has a window or the test records a video
+- **THEN** the click waits until the control stands still by itself
+
 #### Scenario: A control under something else
 
 - **WHEN** another element covers the button until the timeout
@@ -249,6 +259,16 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 
 - **WHEN** a test in Chromium leaves cookies, storage, databases, caches, service workers, routes or scripts behind
 - **THEN** none of the tests after it can find them
+
+#### Scenario: A test that asks for a context and no page
+
+- **WHEN** a test takes `context` and not `page`
+- **THEN** `context.pages()` is empty until the test opens one, and the `page` event comes when it does
+
+#### Scenario: The whole Chrome
+
+- **WHEN** a suite runs in the whole Chrome, headless or not
+- **THEN** contexts are passed on there too, and Chrome's own pages and requests don't show up in a test
 
 #### Scenario: Something that can't be undone
 
