@@ -36,9 +36,16 @@ Waiting less than Playwright broke real tests, so these rules hold:
   this wrong. One judged by the clock, and a busy machine always waited the full second. The other
   waited for two painted frames, which cost WebKit 100 ms on every page. A page that adds one piece per
   painted frame can still be read too early when its frames are more than 20 ms apart.
-- After a click or a key, the next look at the page waits for one drawn frame. Ten key presses in a
-  row wait once.
-- An assertion that had to wait answers after a drawn frame, so the next line sees what a person would.
+- The first press on a new page waits until the page has been painted and two frames in a row came less
+  than 40 ms apart, at most a second. Until then a browser can drop a click that lands in an iframe: we
+  lost 10 to 25% of them without this rule and none of 720 with it.
+- After a click or a key, the next read happens inside the page's next frame, once the page's own frame
+  callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
+  Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
+  a short animation right after the click, and WebKit missed it in 27% of the runs.
+- An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
+- WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
+  is the test leaving, so it is no page error.
 
 ## Stop when nothing can change any more
 

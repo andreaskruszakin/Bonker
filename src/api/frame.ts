@@ -32,7 +32,7 @@ export class World {
   destroy(reason: string) { this.dead = true; this.end(new WorldGone(reason)) }
 }
 
-type RunOptions = { handles?: JSHandle[]; limit?: Deadline }
+type RunOptions = { handles?: JSHandle[]; limit?: Deadline; /** Look at once, and not after the frame that answers the last input. For a look that repeats by itself. */ now?: boolean }
 
 export class Frame extends LocatorOwner implements Realm {
   /** @internal */ _url = ''
@@ -60,6 +60,7 @@ export class Frame extends LocatorOwner implements Realm {
     this._url = url
     this._name = name ?? ''
     this._loaderId = loaderId
+    if (!this._parent) this._page._goingTo = false
     this._events.clear()
     this._events.add('commit')
     this._inflight.clear()
@@ -108,25 +109,36 @@ export class Frame extends LocatorOwner implements Realm {
   /** Calls the in-page engine once, in whatever document is there now.
    * @internal */
   async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
-    await this._page._fresh()
-    return this._send(declaration, args, byValue, limit)
+    const answer = this._page._answering()
+    if (!answer) return this._send(declaration, args, byValue, limit)
+    try { return await this._send(`function(...a) { return this.inFrame(() => (${declaration}).apply(this, a), ${answer.most}) }`, args, byValue, limit) } catch (error) {
+      // The input led to another page. That is the page to look at.
+      if (!isGone(error) || this._detached || this._page.isClosed()) throw error
+      return this._send(declaration, args, byValue, limit)
+    } finally { answer.done() }
   }
   /** @internal */ async _drawn(most: number) { await this._send('function(t) { return this.drawn(t) }', [{ value: most }], true, deadline(most * 2, most * 2)).catch(() => {}) }
-  private async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+  /** The same without waiting for the frame that answers the last input.
+   * @internal */
+  async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
     const world = await this._world(limit)
     const work = world.helper().then((helper) => this._page.driver.call(helper, declaration, args, byValue))
     work.catch(() => {})
     return Promise.race([work, world.gone])
   }
   /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
+  /** Runs a script at once, without the frame that answers the last input. A clock the test moves by hand
+   * must not lose time to that.
+   * @internal */
+  async _now(script: string) { return unwrap((await this._send('function(t) { return this.evaluateText(t, null, []) }', [{ value: script }], true, deadline(0, 0))).value) }
   /** Calls an engine method that takes (steps, handles, ...rest). Survives navigations by asking again.
    * @internal */
-  async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0) }: RunOptions = {}): Promise<T> {
+  async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0), now = false }: RunOptions = {}): Promise<T> {
     for (;;) {
       const args = [{ value: steps }, { value: rest(limit.page()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
         // The page answers by itself. The extra second only covers a page that has stopped running.
-        const { value } = await within(this._call(`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
+        const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         return value as T
       } catch (error) {
@@ -186,12 +198,16 @@ export class Frame extends LocatorOwner implements Realm {
     await this._until(() => this._events.has(state), limit, () => `frame.setContent: Timeout ${limit.limit}ms exceeded.`)
   }
   async goto(url: string, options: NavigateOptions = {}): Promise<Response | null> {
+    try { return await this.travel(url, options) } finally { if (!this._parent) this._page._goingTo = false }
+  }
+  private async travel(url: string, options: NavigateOptions): Promise<Response | null> {
     const page = this._page
     const limit = deadline(options.timeout, page._navigationTimeout())
     const target = page._resolve(url)
     const until = options.waitUntil ?? 'load'
     const late = () => `page.goto: Timeout ${limit.limit}ms exceeded.\nCall log:\n  - navigating to "${target}", waiting until "${until}"\n`
     this._failures = []
+    if (!this._parent) page._goingTo = true
     const { loaderId, error } = await within(Promise.race([page.driver.navigate(this._id, target, options.referer), page._gone.promise]), limit, late)
     const moved = () => (loaderId ? page._moved.get(loaderId) : undefined)
     if (error && !moved()) throw new Error(`page.goto: ${error} at ${target}`)
@@ -251,7 +267,7 @@ export class Frame extends LocatorOwner implements Realm {
     if (!world || world === this._seen) return false
     this._seen = world
     try {
-      const waited = Boolean((await this._call('function(t) { return this.shown(t) }', [{ value: 500 }], true, deadline(1000, 1000))).value)
+      const waited = Boolean((await this._call('function(t) { return this.shown(t) }', [{ value: 1000 }], true, deadline(1500, 1500))).value)
       if (!this._parent) return waited
       // Presses go through the page around this frame, so that has to have drawn with the frame in it.
       await this._page.mainFrame()._drawn(500)

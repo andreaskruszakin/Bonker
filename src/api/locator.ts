@@ -191,10 +191,10 @@ export class Locator extends LocatorOwner {
   }
   /** One question to the page about this locator. Follows it into frames that get replaced.
    * @internal */
-  async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline): Promise<{ value: T; frame: Frame }> {
+  async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline, now = false): Promise<{ value: T; frame: Frame }> {
     for (;;) {
       const frame = await this._enter(limit)
-      try { return { value: await frame._ask<T>(method, this._steps, rest, { handles: this._handles, limit }), frame } } catch (error) {
+      try { return { value: await frame._ask<T>(method, this._steps, rest, { handles: this._handles, limit, now }), frame } } catch (error) {
         if (this._path.length && isGone(error) && !this.page().isClosed() && !limit.over()) { await sleep(5); continue }
         throw error
       }
@@ -333,7 +333,7 @@ export class Locator extends LocatorOwner {
     const limit = deadline(timeout, timeout)
     // Zero means "look once" to an assertion, where it means "no limit" to an action.
     const once = timeout <= 0
-    const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit)
+    const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit, true)
     return value as { done?: { pass: boolean; received: any; missing?: boolean }; failed?: string; log?: string; last?: { pass: boolean; received: any; missing?: boolean } }
   }
 
@@ -355,7 +355,7 @@ export class Locator extends LocatorOwner {
         if (page._slowMo) await sleep(page._slowMo)
         await act(done.x + offset.x, done.y + offset.y)
         if (options.force) break
-        const landed = await frame._call('function() { return this.landed() }', [], true, deadline(5000, 5000)).then(({ value }) => value, (error) => { if (isGone(error) || frame._detached || error instanceof TimeoutError) return true; throw error })
+        const landed = await frame[target.guard === 'hover' ? '_call' : '_send']('function() { return this.landed() }', [], true, deadline(5000, 5000)).then(({ value }) => value, (error) => { if (isGone(error) || frame._detached || error instanceof TimeoutError) return true; throw error })
         if (landed === true) break
         if (limit.over()) throw await this.fail(`locator.${action}`, limit, landed)
         await sleep(20)

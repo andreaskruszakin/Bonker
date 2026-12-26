@@ -419,14 +419,38 @@ class Engine extends Values {
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
-  /** Waits until the browser has put this document on the screen: until it reports a first paint, or for
-   *  three frames where it reports none, as WebKit does for a page without text. False if it already had. */
-  async shown(most: number) {
-    const painted = () => performance.getEntriesByType('paint').length > 0
-    if (painted()) return false
+  /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does
+   *  in it, and before it is painted. Painting can take a busy machine 200 ms, and an animation goes on meanwhile. The size of the root is observed
+   *  because a browser reports sizes last, once every animation callback of the frame has run. */
+  async inFrame<T>(work: () => T, most: number): Promise<T> {
     const clock = real()
-    for (let frames = 0, end = clock.now() + most; frames < 3 && !painted() && clock.now() < end; frames++) await this.drawn(end - clock.now())
-    return true
+    await new Promise<void>((resolve) => {
+      const late = clock.setTimeout(resolve, most)
+      clock.requestAnimationFrame(() => {
+        const last = new ResizeObserver(() => { last.disconnect(); clock.clearTimeout(late); resolve() })
+        if (document.documentElement) last.observe(document.documentElement)
+        clock.setTimeout(resolve, 0)
+      })
+    })
+    return work()
+  }
+  /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
+   *  in a row within 40 ms. No person could press sooner, and a short animation that such a press starts is
+   *  over before anyone has seen a frame of it. */
+  async shown(most: number) {
+    const clock = real()
+    const painted = () => performance.getEntriesByType('paint').length > 0
+    const waited = !painted()
+    const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
+    const end = clock.now() + most
+    await next()
+    for (let steady = 0, frames = 1, last = clock.now(); (steady < 2 || (!painted() && frames < 3)) && clock.now() < end; frames++) {
+      await next()
+      const now = clock.now()
+      steady = now - last < 40 ? steady + 1 : 0
+      last = now
+    }
+    return waited
   }
   landed() {
     const { guard } = this

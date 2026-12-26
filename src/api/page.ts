@@ -211,6 +211,8 @@ export class Page extends LocatorOwner implements PageHost {
     worker?._closed()
   }
   pageError({ name, message, stack }: { name: string; message: string; stack: string }) {
+    // WebKit throws these in the old page when a test moves on while it still loads. The page did nothing wrong.
+    if (this._goingTo && /^(TypeError: )?(Importing a module script failed|Load failed)\.?$/.test(message)) return
     this.note('error', `${name}: ${message}`)
     const error = new Error(message)
     error.name = name
@@ -437,20 +439,31 @@ export class Page extends LocatorOwner implements PageHost {
    *  element the moment it appears, often before the page has drawn what belongs beside it.
    *  @internal */
   async beforeRead() { await this.main._ready() }
-  /** A page answers input on its next drawn frame, and reading it sooner reads the state before the
-   *  answer. So input marks the page as stale, and the next look at it waits for that frame. Thirty
-   *  key presses in a row wait once, at the end.
+  /** A page answers input in its next frame, and reading it sooner reads the state before the answer. So
+   *  input marks the page as stale, and the next look at it happens in that frame. Thirty key presses in
+   *  a row wait once, at the end.
+   *
+   *  Most of the answer to a click is there at once, and a busy machine can take 200 ms to its next frame,
+   *  with an animation running meanwhile. So that look waits 20 ms at most. A page answers a wheel, a
+   *  resize or a moved pointer only in a frame, so those wait for it.
    *  @internal */
-  async afterInput() {
-    this._stale = true
+  async afterInput(most = 20) {
+    this._stale = Math.max(this._stale, most)
     if (this._slowMo) await sleep(this._slowMo)
   }
-  /** @internal */ _stale = false
-  private refreshing?: Promise<void>
-  /** @internal */ _fresh(): Promise<void> {
-    if (!this._stale) return this.refreshing ?? Promise.resolve()
-    this._stale = false
-    return (this.refreshing = this.nextFrame().finally(() => { this.refreshing = undefined }))
+  /** How long the next look may wait for a frame, in milliseconds. @internal */ _stale = 0
+  private answering = 0
+  /** The test has asked for another page, and this is still the old one. @internal */ _goingTo = false
+  /** Whether the look that is about to happen has to wait for the page's next frame. Call the result once it has happened.
+   *  @internal */
+  _answering(): { most: number; done: () => void } | undefined {
+    const most = this._stale || (this.answering && 20)
+    this._stale = 0
+    if (!most) return
+    // A dialog or a navigation that the input opened stops the page from drawing.
+    if (this._dialogs || this.isGone || this.main._leaving) return
+    this.answering++
+    return { most, done: () => { this.answering-- } }
   }
   /** @internal */ async nextFrame() {
     const elsewhere = () => this._dialogs || this.isGone || this.main._leaving
@@ -590,14 +603,14 @@ export class Page extends LocatorOwner implements PageHost {
   // ---- setting it up
 
   viewportSize(): Size | null { return this._emulation.viewport }
-  async setViewportSize(viewport: Size) { this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']); this._stale = true }
+  async setViewportSize(viewport: Size) { this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']); this._stale = 500 }
   async emulateMedia(options: MediaOptions) {
     const next = { ...this._emulation }
     // null goes back to what the browser would do by itself.
     for (const key of ['media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast'] as const) if (options[key] !== undefined) (next as any)[key] = options[key] === null && key !== 'colorScheme' ? undefined : options[key]
     this._emulation = next
     await this.driver.emulate(next, ['media'])
-    this._stale = true
+    this._stale = 500
   }
   async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers: { ...this._context._emulation.headers, ...headers } }; await this.driver.emulate(this._emulation, ['headers']) }
   /** @internal */ async _setOffline(offline: boolean) { this._emulation = { ...this._emulation, offline }; await this.driver.emulate(this._emulation, ['offline']) }

@@ -144,7 +144,7 @@ const web: Record<string, Web> = {
   },
   async toHaveTitle(page: Page, expected, options) {
     const timeout = timeoutOf(this, options)
-    const answer = await page.mainFrame()._ask<any>('expect', [], () => [{ kind: 'title', expected: pattern(expected), isNot: this.isNot, timeout: timeout || 0.001 }])
+    const answer = await page.mainFrame()._ask<any>('expect', [], () => [{ kind: 'title', expected: pattern(expected), isNot: this.isNot, timeout: timeout || 0.001 }], { now: true })
     return { pass: answer.done ? !this.isNot : this.isNot, message: () => `expect(page)${this.isNot ? '.not' : ''}.toHaveTitle(expected) failed\n\nExpected: ${this.isNot ? 'not ' : ''}${show(expected)}\nReceived: ${show(answer.last?.received)}\nTimeout: ${timeout}ms` }
   },
   async toBeOK(response: APIResponse) { return { pass: response.ok(), message: () => `expect(response)${this.isNot ? '.not' : ''}.toBeOK() failed\n\nReceived: ${response.status()} ${response.statusText()} from ${response.url()}` } },

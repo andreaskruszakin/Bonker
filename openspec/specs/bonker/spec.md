@@ -193,7 +193,7 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 ### Requirement: A look at the page sees the last action's result
 
-After a click, a key, a wheel or a resize, Bonker SHALL wait for a drawn frame before it answers the next question about the page.
+After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting, or after 20 ms when no frame comes. An assertion SHALL look at once and keep looking.
 
 #### Scenario: Reading right after a click
 

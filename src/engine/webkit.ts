@@ -347,7 +347,7 @@ class WebKitPage implements PageDriver {
     on('Console.messageAdded', ({ message }) => {
       const { level, text, source } = message
       if (level === 'error' && source === 'javascript') {
-        const match = /^([A-Z]\w*(?:Error|Exception)?): ([\s\S]*)$/.exec(text)
+        const match = /^(Unhandled Promise Rejection|[A-Z]\w*(?:Error|Exception)?): ([\s\S]*)$/.exec(text)
         const lines = (message.stackTrace?.callFrames ?? []).map((entry: Json) => `    at ${entry.functionName || 'unknown'} (${entry.url}:${entry.lineNumber}:${entry.columnNumber})`)
         return this.host.pageError({ name: match?.[1] ?? 'Error', message: match?.[2] ?? text, stack: [text, ...lines].join('\n') })
       }
