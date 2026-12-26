@@ -127,6 +127,7 @@ export class Mouse {
   }
   async down({ button = 'left', clickCount = 1 }: ClickOptions = {}) {
     await this.page.beforeInput()
+    await this.page._reached(this.x, this.y)
     this.buttons.add(button)
     this.last = button
     await this.page.driver.mouse('down', this.x, this.y, button, this.mask(), this.page.keyboard.modifiers(), clickCount)
@@ -141,6 +142,7 @@ export class Mouse {
   /** Move, press and release leave in one burst: the browser keeps their order. */
   async click(x: number, y: number, { button = 'left', clickCount = 1, delay }: ClickOptions = {}, _own = false) {
     await this.page.beforeInput(_own)
+    if (!_own) await this.page._reached(x, y)
     if (delay) {
       await this.move(x, y)
       for (let count = 1; count <= clickCount; count++) { await this.down({ button, clickCount: count }); await new Promise((resolve) => setTimeout(resolve, delay)); await this.up({ button, clickCount: count }); if (count < clickCount) await new Promise((resolve) => setTimeout(resolve, delay)) }
@@ -167,6 +169,7 @@ export class Touchscreen {
   constructor(private readonly page: Page) {}
   async tap(x: number, y: number) {
     if (!this.page.hasTouch()) throw new Error('hasTouch must be enabled on the browser context before using the touchscreen.')
+    await this.page._reached(x, y)
     await this.page.driver.tap(x, y, this.page.keyboard.modifiers())
     await this.page.afterInput()
   }

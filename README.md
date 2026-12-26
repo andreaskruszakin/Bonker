@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.1-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.1">
+  <img src="https://img.shields.io/badge/version-0.4.2-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.2">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -36,12 +36,14 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.4.1/bonker-browser-0.4.1.tgz
+npm install -D bonker-browser
 npx playwright install
 npx bonker doctor
 ```
 
 It runs on Linux, macOS and Windows. The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg.
+
+pnpm asks before a package may run its install script, so there the first line is `pnpm add -D bonker-browser --allow-build=bonker-browser --allow-build=esbuild`.
 
 ## Run the Playwright tests you have
 

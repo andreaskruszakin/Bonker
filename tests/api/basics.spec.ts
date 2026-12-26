@@ -236,6 +236,21 @@ test('a press into a frame waits until that is on the screen, also right behind 
   }
   await browser.close()
 })
+test('a press at a point waits for the frame under it, however late that draws', async ({ browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only a frame in a process of its own loses a press, and only Chromium can be told to make one')
+  const browser = await chromium.launch({ args: ['--site-per-process'] })
+  const page = await browser.newPage()
+  await page.route(/(page|frame)\.test/, (route) => route.fulfill({ contentType: 'text/html', body: route.request().url().includes('frame.test')
+    ? `<body style="margin:0"><button style="width:200px;height:60px" onclick="this.textContent = 'Pressed'">In</button><script>requestAnimationFrame(() => { for (const end = performance.now() + 300; performance.now() < end;); })</script>`
+    : `<body style="margin:0"><div id="box" style="position:absolute;top:50px;width:200px"><iframe src="http://frame.test/" style="display:block;border:0;width:200px;height:60px"></iframe></div>` }))
+  const ways = [() => page.locator('#box').click(), () => page.mouse.click(100, 80), async () => { await page.mouse.move(100, 80); await page.mouse.down(); await page.mouse.up() }]
+  for (const press of [...ways, ...ways]) {
+    await page.goto('http://page.test/')
+    await press()
+    await expect(page.frameLocator('iframe').getByRole('button')).toHaveText('Pressed', { timeout: 1000 })
+  }
+  await browser.close()
+})
 test('moving on from a page that still loads is not an error in it', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))

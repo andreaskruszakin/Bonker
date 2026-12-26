@@ -102,6 +102,11 @@ Bonker SHALL keep the browser's cache on in Chromium while a route exists, and a
 - **WHEN** the joined browser keeps that frame in a process of its own
 - **THEN** a test finds, fills and clicks controls in it as in any other frame
 
+#### Scenario: A press on a frame that draws late
+
+- **WHEN** a click, a press or a tap goes to a point, and a frame from another site lies there that has not drawn anything yet
+- **THEN** it waits for that frame, up to a second, and the frame gets it
+
 ### Requirement: Elements can be found by where they are
 
 Selectors SHALL take `:near()`, `:right-of()`, `:left-of()`, `:above()` and `:below()`, engines added with `selectors.register`, and the attribute set with `selectors.setTestIdAttribute`.

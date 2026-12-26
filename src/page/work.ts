@@ -56,7 +56,7 @@ if (!w.__bonkerWork && w.Proxy) {
    *  the browser's own word ends a scroll. It gives none for a box that is gone, and it is not waited for forever. */
   const scrolls = new Map<Node, number>()
   /** Smooth scrolls that were asked for and have not moved anything yet. Firefox starts one two frames late, and
-   *  a slow Mac later than that. */
+   *  WebKit on a Mac took up to 121 ms. */
   let starting = 0
   /** When the page last asked for one. A slow Mac can take half a second between two steps of it. */
   let smooth = -Infinity
