@@ -210,3 +210,32 @@ test('a project can sit out until it is named, and a passing test can leave noth
     expect((await run(tool, folder, 'keep', '--project', 'slow')).out).toContain('[slow]')
   }
 })
+test('a failing test ends its worker, and the next one gets a new worker in the same place', async () => {
+  rmSync(join(folder, 'e2e'), { recursive: true })
+  const log = join(folder, 'log.txt')
+  write('e2e/limit.ts', files['e2e/limit.ts'])
+  for (const file of ['a', 'b']) write(`e2e/${file}.spec.ts`, `import { appendFileSync } from 'node:fs'
+import { expect, test as base } from '@playwright/test'
+const note = (what: string) => appendFileSync(process.env.LOG!, [what, '${file}', process.pid, process.env.TEST_WORKER_INDEX, process.env.TEST_PARALLEL_INDEX].join(' ') + '\\n')
+const test = base.extend<{}, { room: void }>({ room: [async ({}, use) => { note('opens'); await use(); note('closes') }, { scope: 'worker', auto: true }] })
+for (const nth of [1, 2, 3, 4, 5]) test(\`test \${nth}\`, async ({ page }) => { note('runs'); await page.setContent('<p>x</p>'); expect(nth % 2).toBe(0) })
+`)
+  for (const tool of ['bonker', 'playwright'] as const) {
+    writeFileSync(log, '')
+    process.env.LOG = log
+    const { code } = await run(tool, folder, '--retries', '1')
+    delete process.env.LOG
+    expect([tool, code]).toEqual([tool, 1])
+    const notes = readFileSync(log, 'utf8').trim().split('\n').map((line) => { const [what, file, pid, index, place] = line.split(' '); return { what, file, pid: Number(pid), index, place } })
+    for (const file of ['a', 'b']) {
+      const mine = notes.filter((entry) => entry.file === file)
+      const ran = mine.filter((entry) => entry.what === 'runs')
+      // Three tests fail twice, each time in a worker of its own, and what passes runs in the one the failure before it led to.
+      expect([tool, ran.length, new Set(ran.map((entry) => entry.place)).size]).toEqual([tool, 8, 1])
+      expect([tool, new Set(ran.map((entry) => entry.index)).size, new Set(ran.map((entry) => entry.pid)).size]).toEqual([tool, 6, 6])
+      // A worker made ahead opens nothing until a test needs it, and closes what it opened.
+      expect([tool, mine.filter((entry) => entry.what === 'opens').length, mine.filter((entry) => entry.what === 'closes').length]).toEqual([tool, 6, 6])
+    }
+    for (const pid of new Set(notes.map((entry) => entry.pid))) expect(() => process.kill(pid, 0)).toThrow('ESRCH')
+  }
+})

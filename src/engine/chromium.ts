@@ -98,6 +98,7 @@ export class ChromiumBrowser implements BrowserDriver {
       return
     }
     if (targetInfo.type !== 'page' || !context || targetInfo.url.startsWith('devtools://')) {
+      context?.host.guestSeen(targetInfo.type)
       // Browser tabs we didn't open, and whatever else there is: let them run, and stay out of the way. Leave
       // only once the target has answered: a service worker whose session goes first can stay paused for good.
       const running = waitingForDebugger ? session.send('Runtime.runIfWaitingForDebugger').catch(() => {}) : Promise.resolve()
@@ -137,11 +138,16 @@ export class ChromiumBrowser implements BrowserDriver {
       disposeOnDetach: true,
       ...(options.proxy && { proxyServer: options.proxy.server, proxyBypassList: ['<-loopback>', options.proxy.bypass].filter(Boolean).join(',') }),
     })
+    return this.owned(browserContextId, options)
+  }
+  /** Tabs that open in the browser's context from now on belong to a context of ours made here. */
+  owned(browserContextId: string, options: ContextDriverOptions) {
     const context = new ChromiumContext(this, browserContextId, options)
     this.contexts.set(browserContextId, context)
     this.root.post('Browser.setDownloadBehavior', { behavior: options.acceptDownloads ? 'allowAndName' : 'deny', browserContextId, downloadPath: options.downloadsPath, eventsEnabled: true })
     return context
   }
+  pagesOf(context: ChromiumContext) { return [...this.pages.values()].filter((page) => page.context === context) }
   forget(id?: string) { if (id) this.contexts.delete(id) }
   /** Every message of a session made here is the caller's. */
   raw(sessionId: string): RawSession {
@@ -206,6 +212,18 @@ class ChromiumContext implements ContextDriver {
   async cancelDownload(guid: string) { await this.browser.send('Browser.cancelDownload', { guid, browserContextId: this.id }) }
   async clearPermissions() { await this.browser.send('Browser.resetPermissions', { browserContextId: this.id }) }
   async setGeolocation() { /* applied per page through emulate() */ }
+  async passOn(options: ContextDriverOptions) {
+    await Promise.all(this.browser.pagesOf(this).map((page) => page.halt()))
+    return this.browser.owned(this.id!, options)
+  }
+  async sweep({ client }: ChromiumPage, origins: string[]) {
+    await Promise.all([
+      this.clearCookies(),
+      ...origins.map((origin) => client.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' })),
+      // Turning the cache off and on empties what the process keeps in memory, and the second call the rest.
+      client.send('Network.setCacheDisabled', { cacheDisabled: true }), client.send('Network.setCacheDisabled', { cacheDisabled: false }), client.send('Network.clearBrowserCache'),
+    ])
+  }
   async close() {
     if (!this.id) return
     this.browser.forget(this.id)
@@ -748,6 +766,19 @@ class ChromiumPage implements PageDriver {
   async bringToFront() { await this.client.send('Page.bringToFront') }
   async session() {
     return this.browser.raw((await this.browser.send('Target.attachToTarget', { targetId: this.targetId, flatten: true })).sessionId)
+  }
+  /** Ends the page's scripts, the ones for its goodbye included, and leaves an empty document. A closing tab gets
+   *  its scripts back for a moment, and a timer that runs then would still write to the site's storage. */
+  async halt() {
+    await Promise.all(this.documents.map((client) => Promise.all([client.send('Emulation.setScriptExecutionDisabled', { value: true }), client.send('Runtime.evaluate', { expression: '0' })])))
+    let empty = false
+    const done = new Promise<void>((resolve) => {
+      this.client.on('Page.frameNavigated', ({ frame }) => { if (!frame.parentId && frame.url === 'about:blank') empty = true })
+      this.client.on('Page.frameStoppedLoading', ({ frameId }) => { if (empty && frameId === this.targetId) resolve() })
+    })
+    const { errorText } = await this.client.send('Page.navigate', { url: 'about:blank' })
+    if (errorText) throw new Error(errorText)
+    await done
   }
   async close(runBeforeUnload: boolean) {
     if (runBeforeUnload) await this.client.send('Page.close')

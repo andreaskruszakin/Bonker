@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
+import { going } from '../engine/alone.ts'
 import { ChromiumBrowser } from '../engine/chromium.ts'
 import { WebKitBrowser } from '../engine/webkit.ts'
 import { FirefoxBrowser } from '../engine/firefox.ts'
@@ -25,6 +26,9 @@ export class Browser extends Emitter {
   private connected = true
   /** @internal */ _slowMo = 0
   /** @internal */ _headed = false
+  /** Nobody else can reach it: this process started it, and it shows no window.
+   * @internal */
+  _ours = false
   /** @internal */ _proxy?: Proxy
   /** @internal */ _downloadsPath?: string
   private recording?: { session: CDPSession; path?: string }
@@ -40,7 +44,7 @@ export class Browser extends Emitter {
   version() { return this._driver.version }
   isConnected() { return this.connected }
   contexts() { return [...this.all] }
-  async newContext(options: ContextOptions = {}): Promise<BrowserContext> { return this._claim(await this._spare(options)) }
+  async newContext(options: ContextOptions = {}): Promise<BrowserContext> { return this._claim(await going(this._spare(options))) }
   /** A context made ahead of time. Nobody hears of it until a test takes it. @internal */
   async _spare(options: ContextOptions = {}): Promise<BrowserContext> {
     if (!this.connected) throw new Error('browser.newContext: Target page, context or browser has been closed')
@@ -87,7 +91,7 @@ export class Browser extends Emitter {
   async close({ reason }: { reason?: string } = {}) {
     if (reason) for (const context of this.all) for (const page of context.pages()) page._endWith(reason)
     await Promise.all([...this.all].map((context) => (context._videos.size || context._recorders.size ? context.close() : undefined)))
-    await this._driver.close()
+    await going(this._driver.close())
   }
   async [Symbol.asyncDispose]() { await this.close() }
 }
@@ -99,7 +103,9 @@ export class BrowserType {
   name() { return this.engine }
   executablePath() { return findBrowser(this.engine) }
   async launch(options: LaunchOptions = {}): Promise<Browser> { return (await this.begin(options)).browser }
-  private async begin(options: LaunchOptions & { profile?: string }) {
+  /** A browser for a run of tests. With `renews`, its contexts go from one test to the next. @internal */
+  async _start(renews: boolean): Promise<Browser> { return (await this.begin(renews ? { renews } : {})).browser }
+  private async begin(options: LaunchOptions & { profile?: string; renews?: boolean }) {
     options = { ...ambient.launchOptions, ...options }
     refuse('browserType.launch', gapsOf('BrowserType', 'launch'), [options])
     for (const name of ['handleSIGINT', 'handleSIGTERM', 'handleSIGHUP'] as const) if (options[name] === false) throw new Error(`browserType.launch: ${name}: false is not possible, because Bonker always ends its browsers with the process that opened them`)
@@ -112,6 +118,7 @@ export class BrowserType {
       const browser = new Browser(driver, this)
       browser._slowMo = options.slowMo ?? 0
       browser._headed = options.headless === false
+      browser._ours = !browser._headed
       browser._proxy = options.proxy
       browser._downloadsPath = options.downloadsPath
       return { browser, process: pipe.process }

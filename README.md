@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.0">
+  <img src="https://img.shields.io/badge/version-0.3.0-18191b?style=flat-square&labelColor=26282d" alt="Version 0.3.0">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -36,12 +36,12 @@
 ## Install
 
 ```sh
-npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.4.0/bonker-browser-0.4.0.tgz
+npm install -D https://github.com/andreaskruszakin/Bonker/releases/download/v0.3.0/bonker-browser-0.3.0.tgz
 npx playwright install
 npx bonker doctor
 ```
 
-It runs on Linux, macOS and Windows. The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg. pnpm asks before a package may run its install step: say yes to `bonker-browser` with `pnpm approve-builds` and each command starts 40 ms sooner.
+It runs on Linux, macOS and Windows. The second line downloads the browsers. Skip it if you already use Playwright, because Bonker finds those. Films need FFmpeg.
 
 ## Run the Playwright tests you have
 
@@ -54,7 +54,7 @@ It reads your `playwright.config.ts`, starts the same web servers and runs the s
 **A failing locator says what it nearly matched**, so you don't have to open the page to find out:
 
 ```
-TimeoutError: locator.click: Timeout after 5.1 s of 30 s, because the page had stopped changing and nothing was loading.
+TimeoutError: locator.click: Timeout 30000ms exceeded ahead of time, after 82ms. The page had no timer, request or animation left that could change it before then.
 Call log:
   - waiting for getByRole('button', { name: 'Save changes' })
 
@@ -63,7 +63,7 @@ Closest:
   - getByRole('button', { name: 'Save', exact: true })
 ```
 
-That test had 30 seconds. Bonker stopped after 5, because the page had no request, open WebSocket, spinner or animation left that could bring the button. A timeout you type yourself always gets its full time, and `--patient` turns the early stop off.
+That test had 30 seconds. Bonker stopped as soon as nothing was left that could bring the button: no timer, request, animation or open connection in the page, and nothing going in the test. Where it can't be sure, it waits. `--patient` always takes the full time.
 
 We read a month of our own agents' logs before writing this part. They had waited 79 hours for tests, half of that on runs that failed, and half of the runs repeated the file that had just run. Four commands came out of it:
 
@@ -248,7 +248,7 @@ pnpm build
 pnpm test
 ```
 
-CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, 109 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
+CI runs [every `*parity.spec.ts`](tests/api) on both Bonker and Playwright, 126 tests in three engines, so "the same behaviour" stays true. Bonker's own suite runs there on Linux, macOS and Windows.
 
 [Contributing](CONTRIBUTING.md) | [Getting help](SUPPORT.md) | [Security](SECURITY.md) | [Code of conduct](CODE_OF_CONDUCT.md) | [Behaviour spec](openspec/specs/bonker/spec.md) | [Changelog](docs/CHANGELOG.md)
 

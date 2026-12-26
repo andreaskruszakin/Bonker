@@ -216,15 +216,68 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** a test fails in WebKit with the same message as in Chromium
 - **THEN** the second one takes one line that points to the first
 
-#### Scenario: A page where nothing happens
+#### Scenario: A page that has nothing left to do
 
-- **WHEN** a locator finds nothing, no timeout was chosen, and the page has been still for 5 seconds without a request, an animation or a busy region
+- **WHEN** an assertion or an action fails, the page has no timer due before the limit, no request, animation or connection, and the test has nothing else going
+- **THEN** it fails within a second, also when the test chose a timeout, and says how long it waited and that nothing was left
+
+#### Scenario: Something still on its way
+
+- **WHEN** what a check waits for comes late from a timer, a request, a worker, a frame, a socket, another tab or the test itself
+- **THEN** the check passes once it is there
+
+#### Scenario: A page that only looks still
+
+- **WHEN** a locator finds nothing, no timeout was chosen, Bonker can't be sure that nothing is left, and the page has been still for 5 seconds without a request, an animation or a busy region
 - **THEN** the test fails then, and says how long it waited, out of how long, and why it stopped
 
-#### Scenario: A timeout somebody chose
+#### Scenario: A timeout somebody chose, on such a page
 
-- **WHEN** the test or the config sets a timeout
-- **THEN** the wait takes that long, however still the page is
+- **WHEN** the test or the config sets a timeout and Bonker can't be sure that nothing is left
+- **THEN** the wait takes that long
+
+#### Scenario: Patience
+
+- **WHEN** a run is started with `--patient`
+- **THEN** every wait takes its full time
+
+### Requirement: Tests don't see each other
+
+A test SHALL start with a page and a context that hold nothing of the tests before it.
+
+#### Scenario: A context that is passed on
+
+- **WHEN** a test in Chromium leaves cookies, storage, databases, caches, service workers, routes or scripts behind
+- **THEN** none of the tests after it can find them
+
+#### Scenario: Something that can't be undone
+
+- **WHEN** a test grants a permission, opens a second tab, leaves a dialog open or hangs its page
+- **THEN** its context ends with it, and the next test gets a new one
+
+#### Scenario: A new context every time
+
+- **WHEN** the config sets `isolation` to `strict`
+- **THEN** every test gets a context the browser has just made
+
+#### Scenario: A test that fails
+
+- **WHEN** a test fails and others are left
+- **THEN** the next one runs in a new worker with a new index, and a worker that was made ahead and never used has run no fixture
+
+### Requirement: Saved pictures compare as in Playwright
+
+`toHaveScreenshot` and `toMatchSnapshot` SHALL count the same pixels as different as Playwright does.
+
+#### Scenario: A smoothed edge
+
+- **WHEN** the edge of a shape is drawn a third of a pixel to the side
+- **THEN** the picture passes
+
+#### Scenario: A failing comparison
+
+- **WHEN** more pixels differ than the test allows
+- **THEN** the test fails with their number and leaves the saved picture, the new one and the difference
 
 ### Requirement: Running one test again is quick
 

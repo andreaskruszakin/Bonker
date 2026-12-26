@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { ConsoleInfo, RouteRules, Emulation, PageDriver, PageHost, Paused, Rect, Remote, RequestInfo, ResponseEnd, ResponseInfo, Header, Size, WorkerDriver } from '../engine/driver.ts'
-import { broadPattern, deadline, Emitter, functionText, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type EventOptions, type UrlMatch } from './util.ts'
+import { atMost, broadPattern, deadline, Emitter, functionText, patience, resolveUrl, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type EventOptions, type UrlMatch } from './util.ts'
+import { going, nothingElseGoing } from '../engine/alone.ts'
 import { ambient } from './ambient.ts'
 import { Frame, World, type NavigateOptions, type WaitUntil } from './frame.ts'
 import { ElementHandle, JSHandle } from './handle.ts'
@@ -108,6 +109,17 @@ export class Page extends LocatorOwner implements PageHost {
    *  that waits for that looks finished.
    *  @internal */
   _loading(ms: number) { return performance.now() - this.traffic < ms || this.live.size > 0 || this.frames().some((frame) => frame._inflight.size > 0) }
+  /** Whether a page like this one can be told to have nothing left to do. Not with a second tab, a frame, a worker or a
+   *  socket, because each of those can change it from outside, and neither can what an owner of the window does be known.
+   *  @internal */
+  _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context.pages().length === 1 && this.frameMap.size === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
+  /** Whether nothing outside the page is about to change it either: no request, no navigation, nothing the test started.
+   *  @internal */
+  _alone() { return this._knowable() && !this._loading(50) && !this._goingTo && !this.main._leaving && !this._dialogs && !this.calling && !this.events.busy() && !this._context._busy() && nothingElseGoing() }
+  /** Calls of the page to functions of the test that have not been answered. */
+  private calling = 0
+  /** A site can ask for the page to be loaded again after a while. */
+  private refreshes = false
   /** Open WebSockets and event streams of the app. A development server keeps one to every page for reloading it,
    *  and nothing a test waits for comes over that. */
   private readonly live = new Set<string>()
@@ -247,11 +259,12 @@ export class Page extends LocatorOwner implements PageHost {
     const { name: called, id, args, socket } = JSON.parse(payload)
     if (socket) return this.desk.hear(socket, frame)
     const handler = this.bindings.get(called) ?? this._context._bindings.get(called)
+    this.calling++
     void (async () => {
       let answer: { v?: unknown; e?: { message: string; stack?: string } }
       try { answer = { v: await handler!({ context: this._context, page: this, frame }, ...args.map(unpack)) } } catch (error) { answer = { e: { message: (error as Error).message, stack: (error as Error).stack } } }
       await frame.evaluate(({ id, v, e }) => { const entry = (window as any).__bonkerCalls; const waiting = entry.get(id); entry.delete(id); if (e) waiting[1](Object.assign(new Error(e.message), { stack: e.stack })); else waiting[0](v) }, { id, ...answer } as any).catch(() => {})
-    })()
+    })().finally(() => { this.calling-- })
   }
   fileChooserOpened(frameId: string, element: { objectId?: string; backendNodeId?: number }, multiple: boolean) {
     const frame = this.frameMap.get(frameId) ?? this.main
@@ -297,6 +310,9 @@ export class Page extends LocatorOwner implements PageHost {
   private announce(request: Request) { if (this.unannounced.delete(request)) this.tell(request) }
   private tell(request: Request) { if (!request._announced) { request._announced = true; this.emit('request', request) } }
   responseReceived(info: ResponseInfo) {
+    // The browser keeps both for as long as the context lives: who it signed in as, and that a site is never plain http.
+    if (info.headers['www-authenticate'] || info.headers['strict-transport-security']) this._context._spoil('a login or a rule of the site')
+    if (info.headers.refresh) this.refreshes = true
     this.traffic = performance.now()
     const request = this.network.get(info.id)
     if (!request) return
@@ -361,7 +377,7 @@ export class Page extends LocatorOwner implements PageHost {
   socketClosed(id: string) { this.live.delete(id); this.sockets.get(id)?._close(); this.sockets.delete(id) }
   /** @internal */ _onFrameShot?: (data: Buffer, timestamp: number) => void
   screencastFrame(data: Buffer, timestamp: number) { this._onFrameShot?.(data, timestamp) }
-  crashed() { this._gone.end(new Error('Page crashed')); this.emit('crash', this) }
+  crashed() { this._context._spoil('a crash'); this._gone.end(new Error('Page crashed')); this.emit('crash', this) }
   /** Navigations that a recording sent elsewhere, by the document they started as.
    * @internal */
   readonly _moved = new Map<string, { loaderId?: string }>()
@@ -454,7 +470,7 @@ export class Page extends LocatorOwner implements PageHost {
   /** @internal */ async beforeInput() {
     await this.driver.use?.()
     await this.main._shown()
-    if (this._unseen) { this._unseen = false; await this.main._drawn(50) }
+    if (this._unseen) { this._unseen = false; await this.main._appeared(50) }
   }
   /** An assertion has just waited for something to appear, and that may not be on the screen yet. The next
    *  read or input waits for it, and a test that asserts something else or moves on doesn't.
@@ -699,8 +715,8 @@ export class Page extends LocatorOwner implements PageHost {
     if (this.isGone) return
     if (!runBeforeUnload) await this._context._videos.get(this)?._stop()
     if (reason && !runBeforeUnload) this._endWith(reason)
-    await this.driver.close(runBeforeUnload)
-    if (!runBeforeUnload) { this.closing = true; await Promise.race([this.left, sleep(2000)]) }
+    await going(this.driver.close(runBeforeUnload))
+    if (!runBeforeUnload) { this.closing = true; await atMost(this.left, 2000) }
   }
   async [Symbol.asyncDispose]() { await this.close() }
 

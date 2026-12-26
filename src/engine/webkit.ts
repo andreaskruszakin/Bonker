@@ -1,5 +1,6 @@
 // WebKit over the inspector protocol of Playwright's WebKit builds.
 import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
+import { counted, gotAnswer, uncounted } from './alone.ts'
 import { macCommands } from './mac.ts'
 import { lower, preview } from './chromium.ts'
 import { ownWorld } from './driver.ts'
@@ -12,7 +13,7 @@ const gone = 'Target page, context or browser has been closed'
 
 /** A line to something inside the browser, whose messages travel in the envelopes of another line. */
 export class Line extends Hub {
-  private readonly pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; method: string; now?: (value: any) => void }>()
+  private readonly pending = counted(new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; method: string; now?: (value: any) => void }>())
   private nextId = 0
   dead = false
   /** `carry` puts a message in the envelope that reaches the other end. */
@@ -35,6 +36,7 @@ export class Line extends Hub {
     if (message.id === undefined) return this.emit(message.method, message.params)
     const entry = this.pending.get(message.id)
     this.pending.delete(message.id)
+    gotAnswer()
     if (message.error) entry?.reject(new ProtocolError(entry.method, message.error.message))
     else { entry?.now?.(message.result); entry?.resolve(message.result) }
   }
@@ -42,6 +44,7 @@ export class Line extends Hub {
     this.dead = true
     for (const { reject, method } of this.pending.values()) reject(new ProtocolError(method, gone))
     this.pending.clear()
+    uncounted(this.pending)
   }
 }
 

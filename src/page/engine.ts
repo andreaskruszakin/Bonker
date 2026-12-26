@@ -9,10 +9,12 @@ import { filmControl, track } from './motion.ts'
 import { Values } from './values.ts'
 import { named, naming } from './naming.ts'
 import { nearest } from './nearest.ts'
+import type { Work } from './work.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
+let work = (window as any).__bonkerWork as Work | undefined
 const own: Real = {
-  setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), now: performance.now.bind(performance),
+  setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), ...work?.native, now: performance.now.bind(performance),
 }
 /** With JavaScript off a page runs nothing, and our timers and messages stop with it. Frames still call back, so timers count those. */
 const scriptless = window.matchMedia?.('(scripting: none)').matches ?? false
@@ -28,6 +30,37 @@ if (scriptless) {
 }
 /** The page's clock may be faked by the test. Our own waiting always runs on the real one. */
 export const real = (): Real => (window as any).__bonkerClock?.real ?? own
+
+/** What an animation can change without moving anything. */
+const paint = /^(color|background(Color|Image|Position[XY]?)?|opacity|boxShadow|textShadow|fill|stroke|filter|backdropFilter|visibility|outline(Color)?|caretColor|accentColor|(border|textDecoration|columnRule)(Top|Right|Bottom|Left)?Color)$/
+const moving = (animation: Animation) => {
+  if (animation.playState !== 'running') return false
+  const { effect } = animation
+  return !(effect instanceof KeyframeEffect) || effect.getKeyframes().some((frame) => Object.keys(frame).some((name) => !['offset', 'computedOffset', 'easing', 'composite'].includes(name) && !paint.test(name)))
+}
+const running = ({ playState }: Animation) => playState === 'running'
+/** How many dialogs were open at the last look. Chromium tells the page of a closed one in the next frame. */
+let dialogs = 0
+/** Whether the page is known to have nothing left to do in the next `ms` milliseconds, so that a wait for it
+ *  can be skipped. Not in a frame inside a page, which can be moved from outside, nor under a clock of ours,
+ *  which holds the page's timers. */
+function quiet(ms: number, matters = moving) {
+  const before = dialogs
+  dialogs = document.querySelectorAll('dialog[open]').length
+  if (dialogs < before) return false
+  if (!work || (window as any).__bonkerClock || window !== window.parent || document.readyState !== 'complete') return false
+  return !document.getAnimations().some(matters) && work.over(ms)
+}
+/** The same, with what the page hears of only in a frame, such as a size that changed. */
+const done = (ms: number, matters = moving) => (!work?.watching && quiet(ms, matters))
+/** Whether a page that has loaded is complete: its scripts have run and left nothing behind that could still add to it. */
+const finished = () => done(20) && !work!.posted
+/** Starts an observer of ours, which says nothing about what the page watches. */
+function watch(start: () => void) {
+  const before = work?.watching
+  start()
+  if (work) work.watching = before!
+}
 
 export class PageError extends Error {}
 type Failure = { failed: string; log?: string }
@@ -46,8 +79,9 @@ export function describe(element: Element) {
 
 type Check<T> = () => { done: T } | { wait: string }
 /** How long a wait may take. With `still`, a wait nobody chose a limit for, it also ends once the page
- *  has done nothing for that long: whatever is missing by then is not on its way. */
-export type Limit = number | { most: number; still: number }
+ *  has done nothing for that long: whatever is missing by then is not on its way. With `sure`, any wait ends
+ *  once nothing in the page can change it before its limit and the page has been quiet for that long. */
+export type Limit = number | { most: number; still: number; sure: number }
 const most = (limit: Limit) => (typeof limit === 'number' ? limit : limit.most)
 const less = (limit: Limit, left: number): Limit => (typeof limit === 'number' ? left : { ...limit, most: left })
 const arriving = () => document.readyState !== 'complete' || [document, ...shadowRoots(document)].some((root) => root.querySelector('[aria-busy=true]') || root.getAnimations().some((animation) => animation.playState === 'running'))
@@ -66,6 +100,17 @@ class Changes {
   }
   end() { this.observer.disconnect() }
 }
+/** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
+ *  in slices posts its next slice the same way, so its slices run in between. */
+async function turns(count: number, enough: () => boolean = () => false) {
+  if (scriptless) return
+  const { port1, port2 } = new MessageChannel()
+  for (let i = 0; i < count && !enough(); i++) await new Promise<void>((resolve) => { port1.onmessage = () => resolve(); if (work) work.post(port2); else port2.postMessage(0) })
+  port1.close()
+}
+/** What brings about a change with no script of the page: a picture or a font on its way, something that plays, a page that reloads itself. */
+const busy = () => arriving() || document.fonts?.status === 'loading' || document.querySelector('animate,animateTransform,animateMotion,set,meta[http-equiv=refresh i],marquee') !== null
+  || [...document.images].some((image) => !image.complete && image.loading !== 'lazy') || [...document.querySelectorAll<HTMLMediaElement>('video,audio')].some((media) => (!media.paused && !media.ended) || media.networkState === media.NETWORK_LOADING)
 /** Whether a change can be a sign that something is on its way. Pages that shift a theme's colours write to the
  *  style of the root for as long as they are open, and that never brings an element. */
 const stirs = (records: MutationRecord[]) => records.some(({ type, attributeName, target }) => type !== 'attributes' || attributeName !== 'style' || (target !== document.documentElement && target !== document.body))
@@ -78,9 +123,37 @@ class Stillness {
   private readonly changes?: Changes
   private wide = false
   readonly ms: number
+  private readonly sure: number
+  private readonly from = real().now()
+  private count = 0
   constructor(limit: Limit) {
     this.ms = typeof limit === 'number' ? 0 : limit.still
-    if (this.ms) this.changes = new Changes((records) => { if (stirs(records)) this.moved = real().now() })
+    this.sure = typeof limit === 'number' ? 0 : limit.sure
+    if (this.ms || this.sure) this.changes = new Changes((records) => { this.count++; if (stirs(records)) this.moved = real().now() })
+  }
+  private proof?: { marks: string; done: boolean }
+  /**
+   * Whether nothing can change the page in the next `left` milliseconds. It has no timer due by then, no frame,
+   * request or animation, and no way in from outside. That is asked twice, with everything the page may still
+   * have been told in between: two frames, the browser having time to spare and 40 turns. So a slow machine takes
+   * longer to be sure. `again` hears when there is something to ask for the second time.
+   */
+  settled(left: number, again: () => void): boolean {
+    if (!this.sure || !work || window !== window.parent || (window as any).__bonkerClock || !work.shut() || !work.over(left) || busy() || this.changes!.widen()) { this.proof = undefined; return false }
+    const marks = `${work.marks} ${this.count}`
+    if (this.proof?.marks === marks) return this.proof.done && real().now() - this.from >= this.sure
+    const proof: { marks: string; done: boolean } = { marks, done: false }
+    this.proof = proof
+    void (async () => {
+      for (let round = 0; round < 2; round++) {
+        await new Promise((resolve) => own.requestAnimationFrame(resolve))
+        await new Promise<void>((resolve) => work!.spare(resolve))
+        await turns(20)
+      }
+      proof.done = true
+      again()
+    })()
+    return false
   }
   /** A spinner, a moving element or a half-loaded page all mean that something is still coming. */
   over(): boolean {
@@ -114,9 +187,11 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
   return new Promise((resolve, reject) => {
     let timer = 0 as any
     let queued = false
+    let ended = false
     let pause = 16
     const events = ['transitionend', 'transitionstart', 'animationend', 'animationstart', 'focusin', 'focusout', 'input', 'change', 'scroll', 'load', 'toggle', 'resize']
     const finish = (settle: () => void) => {
+      ended = true
       clock.clearTimeout(timer)
       observer.disconnect()
       stillness.end()
@@ -132,12 +207,13 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
       const left = end - clock.now()
       if (left <= 0) return finish(() => resolve({ failed: 'timeout', log: reason }))
       if (stillness.over()) return finish(() => resolve({ failed: 'still', log: reason }))
+      if (stillness.settled(left, wake)) return finish(() => resolve({ failed: 'idle', log: reason }))
       clock.clearTimeout(timer)
       timer = clock.setTimeout(run, Math.min(pause, left))
       pause = Math.min(pause * 1.5, 100)
     }
     // Many mutations in one task cause one check, after the page has finished its own work.
-    const wake = () => { if (!queued) { queued = true; clock.clearTimeout(timer); timer = clock.setTimeout(run, 0) } }
+    const wake = () => { if (!queued && !ended) { queued = true; clock.clearTimeout(timer); timer = clock.setTimeout(run, 0) } }
     const observer = new MutationObserver(wake)
     observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
     for (const host of document.querySelectorAll('*')) if (host.shadowRoot) observer.observe(host.shadowRoot, { subtree: true, childList: true, attributes: true, characterData: true })
@@ -247,10 +323,20 @@ function scrollTo(element: Element, attempt: number) {
   else element.scrollIntoView({ block: blocks[(attempt + 2) % 3 as 0 | 1 | 2], inline: blocks[(attempt + 2) % 3 as 0 | 1 | 2], behavior: 'instant' })
   scrollers.forEach((node, index) => { node.style.scrollBehavior = before[index]! })
 }
+/** The same, and the page counts as busy until it has heard of the scroll, if there was one. */
+function bring(element: Element, attempt: number) {
+  if (!work) return scrollTo(element, attempt)
+  work.scroll(() => {
+    const { x, y } = element.getBoundingClientRect()
+    scrollTo(element, attempt)
+    const now = element.getBoundingClientRect()
+    return now.x !== x || now.y !== y
+  })
+}
 
 const inView = (element: Element) => new Promise<number>((resolve) => {
   const observer = new IntersectionObserver((entries) => { observer.disconnect(); resolve(entries[0]!.intersectionRatio) })
-  observer.observe(element)
+  watch(() => observer.observe(element))
   real().requestAnimationFrame(() => {})
 })
 
@@ -275,11 +361,12 @@ type Reading = { pass: boolean; received?: any; missing?: boolean }
 class Engine extends Values {
   private guard?: { hit?: true | string; end: () => void }
 
-  /** Waits for the element, then runs the caller's function on it, in one trip. */
-  async evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], timeout: Limit, count: number) {
-    const waited = await this.settle(() => until(timeout, () => { const element = one(steps, handles.slice(count), true); return element ? { done: element } : { wait: '' } }))
-    if (!('done' in waited)) return waited
-    return this.packed(() => fn(waited.done, this.parse(arg, handles)))
+  /** Runs the caller's function on the element in one trip when it is there. When it isn't, nobody waits here:
+   *  a page that is replaced during the wait couldn't tell whether the function had run. */
+  evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], count: number) {
+    let element: Element | undefined
+    try { element = cached(() => one(steps, handles.slice(count), true)) } catch (error) { return { failed: error instanceof Strict ? 'strict' : 'error', log: error instanceof Error ? error.message : String(error) } }
+    return element ? this.packed(() => fn(element, this.parse(arg, handles))) : { failed: 'absent' }
   }
   evaluateAll(steps: Step[], fn: any, arg: any, handles: any[], count: number) { return this.packed(() => fn(query(steps, document, handles.slice(count)), this.parse(arg, handles))) }
   private async settle<T>(work: () => Promise<{ done: T } | Failure>): Promise<{ done: T } | Failure> {
@@ -390,7 +477,7 @@ class Engine extends Values {
     const clock = real()
     const end = most(options.timeout) > 0 ? clock.now() + most(options.timeout) : Infinity
     const stillness = new Stillness(options.timeout)
-    const over = () => (clock.now() >= end ? 'timeout' : stillness.over() ? 'still' : undefined)
+    const over = () => (clock.now() >= end ? 'timeout' : stillness.over() ? 'still' : stillness.settled(end - clock.now(), () => {}) ? 'idle' : undefined)
     let log = ''
     try {
       for (let attempt = 0; ; attempt++) {
@@ -407,9 +494,9 @@ class Engine extends Values {
         })
         if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !this.atRest() && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
+        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting()) && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
-        if (options.scroll !== 'none') scrollTo(element, options.force ? 0 : attempt)
+        if (options.scroll !== 'none') bring(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
         if (typeof point === 'string') {
           log = point
@@ -451,26 +538,31 @@ class Engine extends Values {
     }
     for (const name of names) window.addEventListener(name, listen, { capture: true, passive: false })
     this.guard = guard
+    dialogs = document.querySelectorAll('dialog[open]').length
   }
-  /** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
-   *  in slices posts its next slice the same way, so its slices run in between. */
-  async turns(count: number, enough = () => false) {
-    if (scriptless) return true
-    const { port1, port2 } = new MessageChannel()
-    for (let i = 0; i < count && !enough(); i++) await new Promise<void>((resolve) => { port1.onmessage = () => resolve(); port2.postMessage(0) })
-    port1.close()
-    return true
+  /** Whether the page has nothing left to do that could move something. The answer that has just put an element
+   *  there counts as dealt with a few turns later, which is sooner than the two frames of looking at it. */
+  private async resting() {
+    for (let round = 0; round < 4 && !quiet(20); round++) { if (!work || document.getAnimations().some(moving)) return false; await this.turns(20) }
+    return quiet(20)
   }
+  /** Notes the page's work from here on, in an empty page that no script of ours has run in. */
+  adopt(script: string) { this.evaluateText(script, null, []); work = (window as any).__bonkerWork }
+  async turns(count: number, enough?: () => boolean) { await turns(count, enough); return true }
+  /** The same for a page that has just arrived. One that has set nothing for later is done as it is. */
+  async built(count: number) { if (!finished()) await turns(count); return true }
   /** How often the page added or removed something, and when it last did, from the moment the engine arrives. */
   private growth = { count: 0, at: real().now() }
   private readonly growing = new MutationObserver(() => { this.growth = { count: this.growth.count + 1, at: real().now() } })
   constructor() { super(); this.growing.observe(document, { subtree: true, childList: true }) }
   /** Resolves once the page has stopped building itself: 30 of its turns in a row changed no element,
    *  and nothing changed one in the last 20 ms either. The turns are what counts on a slow machine,
-   *  because they count the page's work and never the clock. A page that never stops gets `most`
+   *  because they count the page's work and never the clock. The 20 ms are for what the page has set for
+   *  later, so a page that has set nothing doesn't wait them. A page that never stops gets `most`
    *  milliseconds. Time in which it was frozen is given back, up to `limit` in all: a new page in WebKit
    *  on a Mac can stop for over a second and then carry on building. */
   async calm(most: number, limit = most) {
+    if (finished()) { this.growing.disconnect(); return true }
     const clock = real()
     const last = clock.now() + limit
     let end = clock.now() + most
@@ -479,6 +571,7 @@ class Engine extends Values {
       seen = this.growth.count
       const grew = () => seen !== this.growth.count
       await this.turns(30, grew)
+      if (!grew() && quiet(20)) break
       // Asked for even when the 20 ms are over. Timers run in the order they are due, so one the page set
       // earlier and a slow machine is late with still runs before this one.
       if (!grew()) await new Promise((resolve) => clock.setTimeout(resolve, Math.max(0, 20 - (clock.now() - this.growth.at))))
@@ -497,23 +590,53 @@ class Engine extends Values {
   /** Resolves once the page has drawn a frame after the last input and done the work that frame set off,
    *  such as a list that draws more rows when it scrolls. */
   async answered(most: number) {
-    await this.inFrame(() => {}, most)
-    await this.turns(20)
+    const { typed } = this
+    if (typed) {
+      await this.turns(20)
+      const idle = !typed.stirred() && done(0)
+      typed.end()
+      if (idle) return true
+    }
+    const { now } = real()
+    const end = now() + 50
+    do { await this.inFrame(() => {}, most); await this.turns(20) } while (work?.idling() && now() < end)
     return true
+  }
+  /** Text went into a field, and from here on this knows whether the page did anything about it. A frame
+   *  is worth waiting for only then. */
+  private listen(field: Element) {
+    if (this.typed) return
+    let moved = false
+    const note = (records: MutationRecord[]) => { moved ||= records.some(({ type, target }) => type !== 'attributes' || target !== field) }
+    const observer = new MutationObserver(note)
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+    this.typed = { stirred: () => { note(observer.takeRecords()); return moved }, end: () => { observer.disconnect(); this.typed = undefined } }
+  }
+  private typed?: { stirred: () => boolean; end: () => void }
+  /** What has just appeared is on the screen, and the page has done what it does once it is. */
+  async appeared(most: number) {
+    await this.turns(20)
+    return done(0) || this.drawn(most)
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
-  /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does
+  /** Runs `look` in the next frame, or after `most` milliseconds without one: after everything the page does
    *  in it, and before it is painted. Painting can take a busy machine 200 ms, and an animation goes on meanwhile. The size of the root is observed
-   *  because a browser reports sizes last, once every animation callback of the frame has run. */
-  async inFrame<T>(work: () => T, most: number): Promise<T> {
+   *  because a browser reports sizes last, once every animation callback of the frame has run. A page that
+   *  has nothing to do in that frame is looked at right away. */
+  async inFrame<T>(look: () => T, most: number, own = true): Promise<T> {
+    this.typed?.end()
     const clock = real()
+    // The page is known to hear something in that frame, so a late one is worth its wait. Not while something
+    // moves: a slow machine would then look at the end of the animation instead of its start.
+    const always = most > 50
+    if (work?.framed() && !document.getAnimations().some(running)) most = Math.max(most, 200)
     // Asked for before the turns below, or the look would just miss this frame and wait for the one after.
     const frame = new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
       clock.requestAnimationFrame(() => {
         const last = new ResizeObserver(() => { last.disconnect(); clock.clearTimeout(late); resolve() })
-        if (document.documentElement) last.observe(document.documentElement)
+        if (document.documentElement) watch(() => last.observe(document.documentElement))
         clock.setTimeout(resolve, 0)
       })
     })
@@ -522,15 +645,17 @@ class Engine extends Values {
     // machine needs 300 ms for work that takes 40 on a quiet one.
     const late = clock.now() + 500
     await this.turns(20, () => clock.now() > late)
-    await frame
-    return work()
+    if (always || !done(16, own ? moving : running)) await frame
+    return look()
   }
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
    *  in a row within 40 ms. No person could press sooner, and a short animation that such a press starts is
    *  over before anyone has seen a frame of it. */
-  async shown(most: number) {
+  async shown(most: number, early: boolean) {
     const clock = real()
     const painted = () => performance.getEntriesByType('paint').length > 0
+    // Only a press into a frame gets lost before that: none of 1,800 did in a page without one, in any engine.
+    if ((early || painted()) && !document.querySelector('iframe,frame,object,embed') && quiet(0)) return false
     const waited = !painted()
     const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
     const end = clock.now() + most
@@ -571,6 +696,7 @@ class Engine extends Values {
       }
     }
     this.selectText(element)
+    this.listen(element)
     return { done: 'type' }
   }
   selectText(element: HTMLElement) {
@@ -618,6 +744,7 @@ class Engine extends Values {
       if (!element) return { wait: '' }
       // Focusing what is focused would be a no-op, but typing must start in a live document.
       if (!clear && deepActive() !== element) { element.focus(); moved = true }
+      this.listen(element)
       return { done: true }
     }))
     if (moved) await revealed()
@@ -626,7 +753,7 @@ class Engine extends Values {
   blur(steps: Step[], handles: Element[], timeout: Limit) { return this.settle(() => until(timeout, () => { const element = one(steps, handles, true) as HTMLElement | undefined; if (!element) return { wait: '' }; element.blur(); return { done: true } })) }
   async scroll(steps: Step[], handles: Element[], timeout: Limit) {
     const ready = await this.target(steps, handles, { strict: true, timeout, point: false, enabled: false })
-    if ('done' in ready) { const element = one(steps, handles, true); if (element) scrollTo(element, 0) }
+    if ('done' in ready) { const element = one(steps, handles, true); if (element) bring(element, 0) }
     return ready
   }
   dispatch(steps: Step[], handles: Element[], type: string, init: any, timeout: Limit) {

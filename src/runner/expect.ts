@@ -1,5 +1,5 @@
 import { APIResponse } from '../api/network.ts'
-import { Locator } from '../api/locator.ts'
+import { Locator, overAndDone } from '../api/locator.ts'
 import { Page } from '../api/page.ts'
 import { deadline, isRegExp, sleep, urlMatches, resolveUrl } from '../api/util.ts'
 import type { Expectation } from '../page/engine.ts'
@@ -82,10 +82,10 @@ async function onLocator(meta: Meta, locator: Locator, name: string, query: Omit
   if (!(locator instanceof Locator)) throw new Error(`${name} can be only used with Locator object`)
   const timeout = timeoutOf(meta, options)
   let answer: Awaited<ReturnType<Locator['_expect']>>
-  try { answer = await locator._expect({ ...query, isNot: meta.isNot }, timeout) } catch (error) { if ((error as Error).message !== 'hung') throw error; answer = { failed: 'timeout', log: 'the page did not answer' } }
+  try { answer = await locator._expect({ ...query, isNot: meta.isNot }, timeout) } catch (error) { if ((error as Error).message !== 'hung') throw error; answer = { failed: 'timeout', log: 'the page did not answer', spent: timeout } }
   if (answer.done) return { pass: !meta.isNot, message: () => '' }
   const last = answer.last
-  const absent = !meta.isNot && answer.failed === 'timeout' && !answer.log && (last?.missing || (last?.received === 0 && query.kind === 'count'))
+  const absent = !meta.isNot && (answer.failed === 'timeout' || answer.failed === 'idle') && !answer.log && (last?.missing || (last?.received === 0 && query.kind === 'count'))
   const near = absent && timeout >= 1000 ? await locator._nearest() : ''
   return {
     pass: meta.isNot,
@@ -99,6 +99,7 @@ async function onLocator(meta: Meta, locator: Locator, name: string, query: Omit
         else lines.push(`Expected: ${meta.isNot ? 'not ' : ''}${expected === undefined ? words[query.kind] ?? query.kind : show(expected)}`, `Received: ${typeof received === 'string' && (expected === undefined || last?.missing) ? received : show(received)}`)
         lines.push(`Timeout: ${timeout}ms`, '', 'Call log:', `  - Expect "${name}" with timeout ${timeout}ms`, `  - waiting for ${locator}`)
         if (answer.log) lines.push(...answer.log.split('\n').map((line) => `  - ${line}`))
+        if (answer.failed === 'idle') lines.push(`  - cut short after ${Math.round(answer.spent)}ms. ${overAndDone}`)
         if (near) lines.push('', near)
       }
       return lines.join('\n')

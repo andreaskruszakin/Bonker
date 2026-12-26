@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
+import { counted, gotAnswer, ownChild, reading, uncounted } from './alone.ts'
 import { endTree, endWithUs, ownTree, windows } from './tree.ts'
 
 export type Json = Record<string, any>
@@ -40,7 +41,7 @@ export class Pipe {
   private readonly out: Writable
   private chunks: Buffer[] = []
   private nextId = 0
-  private readonly pending = new Map<number, Pending>()
+  private readonly pending = counted(new Map<number, Pending>())
   onmessage: (message: Json) => void = () => {}
   onclose: () => void = () => {}
   closed = false
@@ -55,6 +56,7 @@ export class Pipe {
     // Closing the browser takes its helpers with it. What it prints is read and thrown away here, because about
     // one Firefox in 60 on Windows can't open a page when its output goes nowhere: 25 of 1,440, and 0 of 480 like this.
     this.process = spawn(command, args, { ...ownTree, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'], env })
+    ownChild(this.process)
     this.process.stdout!.resume()
     // One that says nothing for a second may be hanging, and then it won't see its pipe close either.
     // WebKit does that on a Mac when nobody is signed in on the screen. Windows ends it for us.
@@ -75,6 +77,7 @@ export class Pipe {
 
   private read(data: Buffer) {
     if (this.silent) { clearTimeout(this.silent); this.silent = undefined }
+    reading()
     let start = 0
     let end: number
     while ((end = data.indexOf(0, start)) !== -1) {
@@ -90,6 +93,7 @@ export class Pipe {
       if (!pending) this.onmessage(message)
       else {
         this.pending.delete(message.id)
+        gotAnswer()
         if (message.error) pending.reject(new ProtocolError(pending.method, message.error.message))
         else { pending.now?.(message.result); pending.resolve(message.result) }
       }
@@ -122,6 +126,7 @@ export class Pipe {
     const reason = this.closeReason()
     for (const { reject, method } of this.pending.values()) reject(new ProtocolError(method, reason))
     this.pending.clear()
+    uncounted(this.pending)
     this.onclose()
   }
 
