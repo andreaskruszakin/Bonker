@@ -143,6 +143,7 @@ export class BrowserContext implements ContextHost {
     await Promise.all(this.pages().map((page) => page._syncScripts()))
   }
   /** @internal */ _timeout() { return this.timeout ?? 30_000 }
+  /** @internal */ _chosen() { return Boolean(this.timeout) }
   /** @internal */ _navigationTimeout() { return this.navigationTimeout ?? this.timeout ?? 30_000 }
 
   // ---- the context

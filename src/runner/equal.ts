@@ -33,7 +33,10 @@ export function equals(a: any, b: any, strict = false, subset = false, seen = ne
 }
 
 const pretty = (value: unknown) => (typeof value === 'string' ? value : inspect(value, { depth: 12, sorted: true, compact: false, maxArrayLength: 500, maxStringLength: 5000, breakLength: 80 }))
-export const show = (value: unknown) => inspect(value, { depth: 6, breakLength: 100, compact: 3, maxStringLength: 2000, maxArrayLength: 100 }).replace(/^'([\s\S]*)'$/, (_, text) => JSON.stringify(text.replace(/\\'/g, "'").replace(/\\n/g, '\n')))
+/** A value on one line where it fits. A text keeps its line breaks, so it reads the way it was printed. */
+export const show = (value: unknown) => (typeof value === 'string'
+  ? `"${value.length > 2000 ? `${value.slice(0, 2000)}... ${value.length - 2000} more characters` : value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+  : inspect(value, { depth: 6, breakLength: 100, compact: 3, maxStringLength: 2000, maxArrayLength: 100 }))
 
 /** Line by line difference, or undefined when one line of each says it all. */
 export function diff(expected: unknown, received: unknown): string | undefined {

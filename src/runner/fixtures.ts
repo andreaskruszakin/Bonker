@@ -94,12 +94,12 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
     if (record) context = await browser.newContext({ recordVideo: { dir: info.outputPath('video'), size: video?.size } })
     else {
       const key = keyOf(_options)
-      if (spare.ready && spare.key === key) { const ready = await spare.ready.catch(() => undefined); if (ready && browser.isConnected()) { context = ready.context; first = ready.page; ambient.opened?.(context) } } else dropSpare()
+      if (spare.ready && spare.key === key) { const ready = await spare.ready.catch(() => undefined); if (ready && browser.isConnected()) { context = browser._claim(ready.context); first = ready.page } } else dropSpare()
       spare.ready = spare.key = undefined
       context ??= await browser.newContext()
       if (canSpare(_options)) {
         spare.key = key
-        spare.ready = browser.newContext(_options).then(async (next) => ({ context: next, page: await next.newPage() }))
+        spare.ready = browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() }))
         spare.ready.catch(() => {})
       }
     }

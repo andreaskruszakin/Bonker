@@ -1,0 +1,151 @@
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { expect, test } from 'bonker-browser'
+
+// What an agent does all day: run a test, read why it failed, change something, run it again.
+
+const page = (body: string) => `<title>Settings</title><h1>Settings</h1><a href="#b">Billing</a>
+<form class="card profile-card"><label>Email address <input id="email-input"></label><button data-testid="save-profile">Save changes</button><button disabled>Delete account</button></form>
+<ul><li>One</li><li>Two</li></ul>${body}`
+const failure = (work: Promise<unknown>) => work.then(() => { throw new Error('It should have failed') }, (error: Error) => error.message)
+
+test.describe('an element that is not there', () => {
+  const cases: [string, (page: any) => any, string[]][] = [
+    ['another name', (page) => page.getByRole('button', { name: 'Save profile changes' }), ['2 elements have the role button, none with that name', "getByRole('button', { name: 'Save changes', exact: true })"]],
+    ['another role', (page) => page.getByRole('button', { name: 'Billing' }), ["getByRole('link', { name: 'Billing', exact: true })"]],
+    ['a misspelt test id', (page) => page.getByTestId('save-profil'), ['data-testid="save-profile"']],
+    ['a misspelt label', (page) => page.getByLabel('E-mail adress'), ["getByRole('textbox', { name: 'Email address', exact: true })"]],
+    ['a part of the selector', (page) => page.locator('.card .profile-cards #email'), ['Nothing on the page matches .profile-cards or #email', "locator('.profile-card')", "locator('#email-input')"]],
+    ['too few', (page) => page.getByRole('listitem').nth(4), ['Only 2 elements match before the position is counted']],
+    ['a filter', (page) => page.getByRole('listitem').filter({ hasText: 'Three' }), ['2 elements match before the filter, none after it']],
+    ['inside a frame', (page) => page.getByRole('button', { name: 'Pay now' }), [`frameLocator('[name="pay"]')`]],
+  ]
+  for (const [name, locate, says] of cases) test(`${name}: the error names what comes closest`, async ({ page: tab }) => {
+    await tab.setContent(page('<iframe name="pay" srcdoc="<button>Pay now</button>"></iframe>'))
+    await tab.frameLocator('iframe').getByRole('button').waitFor()
+    const message = await failure(locate(tab).click({ timeout: 1000 }))
+    for (const part of says) expect(message).toContain(part)
+  })
+  test('an assertion says the same, and several matches each get their own locator', async ({ page: tab }) => {
+    await tab.setContent(page(''))
+    expect(await failure(expect(tab.getByText('Save changess')).toBeVisible({ timeout: 1000 }))).toContain("getByRole('button', { name: 'Save changes', exact: true })")
+    expect(await failure(tab.getByRole('listitem').click())).toContain("2) <li>Two</li> aka getByText('Two', { exact: true })")
+  })
+})
+
+test.describe('waiting without a limit of its own', () => {
+  test('ends once the page is still and nothing loads', async ({ page: tab }) => {
+    await tab.setContent(page(''))
+    const start = Date.now()
+    expect(await failure(tab.getByRole('button', { name: 'Nope' }).click())).toMatch(/cut short after 5\.\d s/)
+    expect(await failure(tab.getByRole('button', { name: 'Delete account' }).click())).toContain('element is not enabled')
+    expect(Date.now() - start).toBeLessThan(15_000)
+  })
+  test('goes on while something moves or loads', async ({ page: tab }) => {
+    await tab.route('**/slow', async (route) => { await new Promise((done) => setTimeout(done, 6500)); await route.fulfill({ body: 'late' }) })
+    await tab.route('**/start', (route) => route.fulfill({ contentType: 'text/html', body: `<script>fetch('/slow').then((r) => r.text()).then((text) => { document.body.innerHTML = '<button>' + text + '</button>' })</script>` }))
+    await tab.goto('http://bonker.test/start')
+    await tab.getByRole('button', { name: 'late' }).click()
+    await tab.setContent('<style>@keyframes turn{to{transform:rotate(1turn)}}</style><i style="display:block;width:9px;height:9px;animation:turn 1s linear infinite"></i><script>setTimeout(() => { document.body.innerHTML = "<button>done</button>" }, 6500)</script>')
+    await tab.getByRole('button', { name: 'done' }).click()
+  })
+  test('keeps to a limit that was given', async ({ page: tab }) => {
+    await tab.setContent('<script>setTimeout(() => { document.body.innerHTML = "<button>done</button>" }, 6500)</script>')
+    await tab.getByRole('button', { name: 'done' }).click({ timeout: 9000 })
+  })
+})
+
+// ---- the commands
+
+const cli = fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
+const root = fileURLToPath(new URL('../..', import.meta.url))
+let runtime = ''
+const bonker = (cwd: string, ...args: string[]) => new Promise<{ code: number; text: string }>((resolve) => {
+  execFile(process.execPath, [cli, ...args], { cwd, env: { ...process.env, XDG_RUNTIME_DIR: runtime, BONKER_SESSION: basename(cwd) } }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, text: stdout + stderr }))
+})
+const freePort = () => new Promise<number>((resolve) => { const server = createServer(); server.listen(0, '127.0.0.1', () => { const { port } = server.address() as AddressInfo; server.close(() => resolve(port)) }) })
+/** A small project with a server that says when it was started. */
+async function project(folder: string, files: Record<string, string>) {
+  const port = await freePort()
+  await mkdir(join(folder, 'node_modules'), { recursive: true })
+  await symlink(root, join(folder, 'node_modules', 'bonker-browser'), 'junction')
+  const all: Record<string, string> = {
+    'package.json': '{ "type": "module" }',
+    'server.mjs': `import { createServer } from 'node:http'; const born = Date.now(); createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end('<p>' + born + '</p><button>Pay</button>') }).listen(${port}, '127.0.0.1')`,
+    'bonker.config.ts': `export default { use: { baseURL: 'http://127.0.0.1:${port}' }, webServer: { command: 'node server.mjs', url: 'http://127.0.0.1:${port}', reuseExistingServer: false } }`,
+    ...files,
+  }
+  for (const [name, text] of Object.entries(all)) await writeFile(join(folder, name), text)
+  return port
+}
+
+test.describe('the commands', () => {
+  // Notes about sessions and servers go in a folder of the test's own. A socket's path has to be short.
+  test.beforeAll(async () => { runtime = await mkdtemp(join(tmpdir(), 'bk-')) })
+  test.afterAll(async () => { await rm(runtime, { recursive: true, force: true }) })
+  test.beforeEach(({ browserName }) => { test.skip(browserName !== 'chromium', 'the commands pick their own browser'); test.setTimeout(60_000) })
+
+  test('--warm finds the server of the run before, until its settings change', async ({}, info) => {
+    const folder = info.outputPath('warm')
+    const port = await project(folder, { 'born.spec.ts': `import { test } from 'bonker-browser/test'; test('born', async ({ page }) => { await page.goto('/'); console.log('born', await page.locator('p').textContent()) })` })
+    const born = async (...flags: string[]) => /born (\d+)/.exec((await bonker(folder, 'test', ...flags)).text)?.[1]
+    try {
+      const first = await born('--warm')
+      expect(first).toBeTruthy()
+      expect(await born('--warm')).toBe(first)
+      expect((await bonker(folder, 'servers')).text).toContain(`http://127.0.0.1:${port}  node server.mjs`)
+      // Without the flag a server that is already there is a mistake, as the config says.
+      expect((await bonker(folder, 'test')).text).toContain('is already used')
+      await utimes(join(folder, 'package.json'), new Date(), new Date())
+      expect(await born('--warm')).not.toBe(first)
+    } finally { expect((await bonker(folder, 'servers', 'stop')).text).toContain('stopped') }
+    await expect(fetch(`http://127.0.0.1:${port}`)).rejects.toThrow()
+  })
+
+  test('--hold leaves the failed test open for the commands', async ({}, info) => {
+    const folder = info.outputPath('hold')
+    await project(folder, { 'pay.spec.ts': `import { expect, test } from 'bonker-browser/test'; test('pays', async ({ page }) => { await page.goto('/'); await page.evaluate(() => { document.querySelector('button').onclick = () => { document.querySelector('p').textContent = 'Paid' } }); await expect(page.getByText('Paid')).toBeVisible({ timeout: 300 }) })` })
+    try {
+      const run = await bonker(folder, 'test', '--hold')
+      expect(run.code).toBe(1)
+      expect(run.text).toContain('"pays" is still open where it failed')
+      expect((await bonker(folder, 'look')).text).toContain('button "Pay"')
+      expect((await bonker(folder, 'click', 'Pay')).text).toContain('Paid')
+      expect((await bonker(folder, 'expect', 'Paid')).code).toBe(0)
+    } finally { await bonker(folder, 'close'); await bonker(folder, 'servers', 'stop') }
+    expect((await bonker(folder, 'sessions')).text).toContain('no session is open')
+  })
+
+  test('flaky tells a shared file from bad luck', async ({}, info) => {
+    test.setTimeout(120_000)
+    const folder = info.outputPath('flaky')
+    const lock = JSON.stringify(join(folder, 'lock'))
+    await project(folder, { 'bonker.config.ts': 'export default {}', 'two.spec.ts': `import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { expect, test } from 'bonker-browser/test'
+const pause = (ms) => new Promise((done) => setTimeout(done, ms))
+test('reads', async () => { for (let i = 0; i < 8; i++) { expect(existsSync(${lock})).toBe(false); await pause(50) } })
+test('writes', async () => { writeFileSync(${lock}, ''); await pause(400); rmSync(${lock}, { force: true }) })
+test('never', async () => { expect(1).toBe(2) })` })
+    const { text, code } = await bonker(folder, 'flaky', 'two.spec.ts:4', 'two.spec.ts:6', '--times', '6')
+    expect(code).toBe(1)
+    expect(text).toMatch(/reads\n  by itself +passed 6 of 6/)
+    expect(text).toContain('It only fails next to other tests')
+    expect(text).toContain('It fails every time, so it is broken')
+  })
+
+  test('open waits for a server that is still starting', async ({}, info) => {
+    const folder = info.outputPath('late')
+    const port = await project(folder, {})
+    const child = execFile(process.execPath, ['-e', `setTimeout(() => import('./server.mjs'), 4000)`], { cwd: folder })
+    try {
+      const opened = await bonker(folder, 'open', `127.0.0.1:${port}`)
+      expect(opened.text).toContain('button "Pay"')
+      expect(opened.text).toMatch(/waited [\d.]+ s for the server/)
+    } finally { child.kill(); await bonker(folder, 'close') }
+  })
+})
