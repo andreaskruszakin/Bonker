@@ -123,3 +123,9 @@ test('moving on from a page that still loads is not an error in it', async ({ pa
   for (const path of ['/a', '/b', '/c']) { await page.goto(`http://busy.test${path}`, { waitUntil: 'domcontentloaded' }); await expect(page.locator('h1')).toHaveText(path) }
   expect(errors).toEqual([])
 })
+test('the window is as large as the viewport', async ({ page }) => {
+  const size = () => page.evaluate(() => [outerWidth, outerHeight, innerWidth, innerHeight])
+  expect(await size()).toEqual([1280, 720, 1280, 720])
+  await page.setViewportSize({ width: 700, height: 500 })
+  expect(await size()).toEqual([700, 500, 700, 500])
+})

@@ -534,7 +534,7 @@ class ChromiumPage implements PageDriver {
         screenOrientation: next.isMobile ? (landscape ? { angle: 90, type: 'landscapePrimary' } : { angle: 0, type: 'portraitPrimary' }) : { angle: 0, type: 'landscapePrimary' },
         dontSetVisibleSize: false,
       }
-      jobs.push(client.send('Emulation.setDeviceMetricsOverride', this.metrics))
+      jobs.push(client.send('Emulation.setDeviceMetricsOverride', this.metrics), this.sizeWindow(width, height))
     }
     this.styled ||= Boolean(changed && touches('media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast'))
     jobs.push(...this.documents.flatMap((session) => this.settings(session, changed)))
@@ -575,6 +575,15 @@ class ChromiumPage implements PageDriver {
   /** An HTML drag leaves the page in Chromium: the browser takes the pointer over and hands the
    *  data back as an event. From then on moves and the release are drag events. */
   private dragging?: unknown
+  private window?: Promise<number>
+  /** The window follows the viewport, or the page reads an `outerWidth` of 800 at every size. */
+  private async sizeWindow(width: number, height: number) {
+    if (this.context.borrowed) return
+    this.window ??= this.client.send('Browser.getWindowForTarget').then(({ windowId }) => windowId)
+    const [across, down] = !this.browser.headed ? [0, 0] : ({ win32: [16, 88], darwin: [2, 80] } as Record<string, [number, number]>)[process.platform] ?? [8, 85]
+    // A page that shares its window, such as one tab of several, may refuse.
+    await this.window.then((windowId) => this.client.send('Browser.setWindowBounds', { windowId, bounds: { width: width + across, height: height + down } })).catch(() => {})
+  }
   private dragEntered = false
   private dragWatch = false
   async mouse(type: 'move' | 'down' | 'up', x: number, y: number, button: MouseButton | 'none', buttons: number, modifiers: number, clickCount: number) {
