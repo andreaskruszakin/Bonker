@@ -12,7 +12,7 @@ import { nearest } from './nearest.ts'
 import type { Work } from './work.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
-let work = (window as any).__bonkerWork as Work | undefined
+const work = (window as any).__bonkerWork as Work | undefined
 const own: Real = {
   setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), ...work?.native, now: performance.now.bind(performance),
 }
@@ -546,8 +546,6 @@ class Engine extends Values {
     for (let round = 0; round < 4 && !quiet(20); round++) { if (!work || document.getAnimations().some(moving)) return false; await this.turns(20) }
     return quiet(20)
   }
-  /** Notes the page's work from here on, in an empty page that no script of ours has run in. */
-  adopt(script: string) { this.evaluateText(script, null, []); work = (window as any).__bonkerWork }
   async turns(count: number, enough?: () => boolean) { await turns(count, enough); return true }
   /** The same for a page that has just arrived. One that has set nothing for later is done as it is. */
   async built(count: number) { if (!finished()) await turns(count); return true }

@@ -62,13 +62,16 @@ export class ChromiumBrowser implements BrowserDriver {
   static async open(pipe: Wire, borrowed = false) {
     const browser = new ChromiumBrowser(pipe, borrowed)
     // Someone else's tabs are taken in once there is a context to put them in.
-    const [{ product }] = await Promise.all([browser.root.send('Browser.getVersion'), borrowed ? undefined : browser.watch()])
+    const [{ product, userAgent }] = await Promise.all([browser.root.send('Browser.getVersion'), borrowed ? undefined : browser.watch()])
     browser.version = String(product).split('/')[1] ?? product
-    browser.headed = !/headless/i.test(product)
+    browser.whole = !/headless/i.test(product)
+    browser.headed = !/headless/i.test(userAgent)
     return browser
   }
 
   headed = false
+  /** The Chrome people use, whose windows have a frame even when nobody sees them. The headless shell has none. */
+  whole = false
   /** The whole Chrome has pages of its own, such as the list under the address bar. They are no part of a test, so
    *  they start without waiting for us, and a context that has one can go on to the next test. */
   private watch() { return this.root.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [...['browser', 'tab', 'browser_ui'].map((type) => ({ type, exclude: true })), {}] }) }
@@ -434,6 +437,8 @@ class ChromiumPage implements PageDriver {
     const on = (name: string, handler: (event: Json) => void) => client.on(name, handler)
     on('Network.requestWillBeSent', (event) => {
       if (event.request.url.startsWith('data:')) return
+      // The whole Chrome looks for a tab icon by itself, which is no request of the page.
+      if (event.request.url.endsWith('/favicon.ico') || this.icons.has(event.requestId)) { this.icons.add(event.requestId); return }
       if (client !== this.client) this.askedBy.set(event.requestId, client)
       if (event.redirectResponse) this.response(event.requestId, event.redirectResponse, Boolean(event.redirectHasExtraInfo))
       const { request } = event
@@ -458,6 +463,7 @@ class ChromiumPage implements PageDriver {
     on('Network.webSocketClosed', ({ requestId }) => this.host.socketClosed(requestId))
     on('Fetch.requestPaused', (event) => {
       if (event.responseStatusCode !== undefined || event.responseErrorReason) return this.answered(client, event)
+      if (event.request.url.endsWith('/favicon.ico')) return client.post('Fetch.failRequest', { requestId: event.requestId, errorReason: 'Aborted' })
       if (event.request.method === 'OPTIONS' && this.routing) return void this.answerPreflight(client, event)
       this.host.requestPaused({
         from: client, id: event.requestId, requestId: event.networkId, frameId: event.frameId ?? owner, url: event.request.url + (event.request.urlFragment ?? ''), method: event.request.method,
@@ -489,6 +495,8 @@ class ChromiumPage implements PageDriver {
     })
   }
 
+  /** Requests for a tab icon. */
+  private readonly icons = new Set<string>()
   /** What had arrived when the headers were read, which is the headers. */
   private readonly headerBytes = new Map<string, number>()
   private response(id: string, response: Json, raw: boolean) {
@@ -605,7 +613,8 @@ class ChromiumPage implements PageDriver {
     if (this.context.borrowed) return
     const first = !this.window
     this.window ??= this.client.send('Browser.getWindowForTarget')
-    const [across, down] = !this.browser.headed ? [0, 0] : ({ win32: [16, 88], darwin: [2, 80] } as Record<string, [number, number]>)[process.platform] ?? [8, 85]
+    const { headed, whole } = this.browser
+    const [across, down] = headed ? ({ win32: [16, 88], darwin: [2, 80] } as Record<string, [number, number]>)[process.platform] ?? [8, 85] : whole && process.platform === 'linux' ? [0, 87] : [0, 0]
     const size = { width: width + across, height: height + down }
     // A page that shares its window, such as one tab of several, may refuse.
     await this.window.then(async ({ windowId, bounds }) => {

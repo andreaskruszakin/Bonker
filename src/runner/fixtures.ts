@@ -138,15 +138,16 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
       spare = { key, ready: before?.key === key ? before.ready.then((found) => found ?? fresh()) : fresh() }
       spare.ready.catch(() => {})
     }
-    await use({ context, first: ready?.page })
+    if (ready) context._hold(ready.page)
+    await use({ context })
     // A recording is written as the context closes, so whoever reads it next has to find it whole.
     if (context._recorders.size) return context.close()
     if (key === undefined || isolation === 'strict') { void context.close().catch(() => {}); return }
     renewed = { key, ready: quietly(() => context._renew()) }
     renewed.ready.catch(() => {})
   }, { deps: ['browser', 'video', 'isolation', '_options'] }],
-  context: [async ({ _pair }: any, use: Uses) => { _pair.context._waiting = _pair.first; await use(_pair.context) }, { deps: ['_pair'] }],
-  page: [async ({ context }: { context: BrowserContext & { _waiting?: Page } }, use: Uses) => { const page = context._waiting && !context._waiting.isClosed() ? context._waiting : await context.newPage(); context._waiting = undefined; await use(page) }, { deps: ['context'] }],
+  context: [async ({ _pair }: any, use: Uses) => use(_pair.context), { deps: ['_pair'] }],
+  page: [async ({ context }: { context: BrowserContext }, use: Uses) => use(await context.newPage()), { deps: ['context'] }],
   request: [async (_: any, use: Uses) => { const context = await requestType.newContext(); await use(context); await context.dispose() }, { deps: ['_options'] }],
 }
 
