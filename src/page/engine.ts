@@ -1073,16 +1073,22 @@ export function deepActive() {
 async function still(element: Element, end: number, arrive?: () => Promise<boolean>) {
   const look = () => { const { x, y, width, height } = element.getBoundingClientRect(); return `${x},${y},${width},${height}` }
   const clock = real()
+  const time = () => document.timeline.currentTime
   let before = look()
+  let drawn = time()
   let moved = -Infinity
   let again = true
   for (;;) {
     // Asked again on every frame: a page that is busy as the element sets off may have finished before it gets there.
-    if (await arrive?.()) before = look()
+    if (await arrive?.()) { before = look(); drawn = time() }
     await Promise.all([frame(), new Promise((resolve) => clock.setTimeout(resolve, 12))])
     if (!element.isConnected) return false
     const after = look()
     const now = clock.now()
+    // A machine that falls behind can draw two frames with the same time on them, and in those a movement stands still.
+    const same = after === before && time() === drawn && document.getAnimations().some(moving)
+    drawn = time()
+    if (same && now < end) continue
     // A box that scrolls can pause between two steps, and says when it has arrived.
     if (after === before && !work?.scrolling(element)) {
       // With a timer set for the next moment it may be between two steps. That is worth one more look, and more of
