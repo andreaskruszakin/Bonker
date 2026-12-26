@@ -9274,7 +9274,7 @@ function create(base) {
 }
 var expect = create({});
 
-// dist/chunk-6FUEC24W.js
+// dist/chunk-6BBD62QD.js
 init_chunk_NUXUPAHZ();
 init_chunk_6XEKRNGT();
 init_chunk_UIIZUMK4();
@@ -9326,7 +9326,8 @@ var Pipe = class {
   silent;
   constructor(command, args, env) {
     watchForTheEnd();
-    this.process = spawn3(command, args, { ...ownTree, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env });
+    this.process = spawn3(command, args, { ...ownTree, stdio: ["ignore", "pipe", "pipe", "pipe", "pipe"], env });
+    this.process.stdout.resume();
     if (!windows) this.silent = setTimeout(() => endWithUs(this.process), 1e3).unref();
     live.add(this);
     this.out = this.process.stdio[3];
@@ -11304,9 +11305,7 @@ var FirefoxBrowser = class _FirefoxBrowser {
     this.pipe = pipe;
     pipe.onclose = () => this.onclose();
     pipe.onmessage = ({ sessionId, method, params: params2 }) => {
-      const page = sessionId && this.sessions.get(sessionId);
-      if (page) page.events.emit(method, params2);
-      else if (sessionId) this.trial?.(method);
+      if (sessionId) this.sessions.get(sessionId)?.events.emit(method, params2);
       else if (method === "Browser.attachedToTarget") this.attached(params2.sessionId, params2.targetInfo);
       else if (method === "Browser.detachedFromTarget") this.detached(params2.sessionId, params2.targetId);
       else if (method === "Browser.downloadCreated") this.downloadCreated(params2);
@@ -11331,24 +11330,6 @@ var FirefoxBrowser = class _FirefoxBrowser {
     browser.version = info.version.slice(info.version.indexOf("/") + 1);
     return browser;
   }
-  /** On Windows about one Firefox in 70 comes up broken. The process of every page it opens dies at once, however
-   *  long we wait and however often we ask, and only another Firefox helps. This opens a page to find out. */
-  async opensPages() {
-    const { browserContextId } = await this.pipe.send("Browser.createBrowserContext", { removeOnDetach: true });
-    const answer = new Promise((resolve22) => {
-      this.trial = (method) => {
-        if (method === "Page.ready") resolve22(true);
-        else if (method === "Page.crashed") resolve22(false);
-      };
-    });
-    await this.pipe.send("Browser.newPage", { browserContextId });
-    const opens = await Promise.race([answer, this.pipe.exited.then(() => false)]);
-    this.trial = void 0;
-    this.pipe.send("Browser.removeBrowserContext", { browserContextId }).catch(() => {
-    });
-    return opens;
-  }
-  trial;
   page(targetId) {
     return this.pages.get(targetId);
   }
@@ -12355,23 +12336,10 @@ var BrowserType = class {
     options2 = { ...ambient.launchOptions, ...options2 };
     refuse("browserType.launch", gapsOf("BrowserType", "launch"), [options2]);
     for (const name of ["handleSIGINT", "handleSIGTERM", "handleSIGHUP"]) if (options2[name] === false) throw new Error(`browserType.launch: ${name}: false is not possible, because Bonker always ends its browsers with the process that opened them`);
-    let { pipe } = start(this.engine, options2);
+    const { pipe } = start(this.engine, options2);
     let timer;
-    let over = false;
-    const connect = async () => {
-      if (this.engine !== "firefox") return this.engine === "chromium" ? ChromiumBrowser.open(pipe) : WebKitBrowser.open(pipe);
-      for (let tries = 1; ; tries++) {
-        const driver = await FirefoxBrowser.open(pipe, options2);
-        if (!windows || tries === 3 || await driver.opensPages()) return driver;
-        await pipe.kill();
-        globalThis.__replaced = (globalThis.__replaced ?? 0) + 1; if (over) throw new Error("The launch was given up");
-        pipe = start(this.engine, options2).pipe;
-      }
-    };
     try {
-      const open = connect();
-      open.catch(() => {
-      });
+      const open = this.engine === "chromium" ? ChromiumBrowser.open(pipe) : this.engine === "firefox" ? FirefoxBrowser.open(pipe, options2) : WebKitBrowser.open(pipe);
       const limit = options2.timeout ?? 18e4;
       const driver = await (limit ? Promise.race([open, new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`browserType.launch: Timeout ${limit}ms exceeded.`)), limit);
@@ -12383,7 +12351,6 @@ var BrowserType = class {
       browser._downloadsPath = options2.downloadsPath;
       return { browser, process: pipe.process };
     } catch (error) {
-      over = true;
       void pipe.kill();
       throw new Error(`browserType.launch: ${error.message}`);
     } finally {
@@ -12518,7 +12485,7 @@ var request = { newContext: async (options2 = {}) => {
   return new APIRequestContext(() => options2);
 } };
 
-// dist/chunk-P2GECNMY.js
+// dist/chunk-6SOBV5W6.js
 init_chunk_NUXUPAHZ();
 init_chunk_VARGA2JN();
 import { readFile as readFile4 } from "node:fs/promises";
@@ -12909,7 +12876,7 @@ var builtIn = {
   }, { deps: ["_options"] }]
 };
 
-// dist/chunk-F5VH2ILY.js
+// dist/chunk-ZB32NOKS.js
 init_chunk_NUXUPAHZ();
 var missing = missing_default;
 var classes = { Page, Frame, Locator, FrameLocator, ElementHandle, JSHandle, BrowserContext, Browser, BrowserType, Request, Response, Route, WebSocket: WebSocket2, APIRequestContext, APIResponse, ConsoleMessage, Dialog, FileChooser, Download, Video, Clock, Keyboard, Mouse, Touchscreen, Worker };
