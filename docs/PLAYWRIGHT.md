@@ -1,12 +1,12 @@
 # What Bonker has of Playwright
 
-Written by `node scripts/compare-playwright.mjs`, which reads the type files of Playwright 1.63.0. Don't edit it by hand: a test fails when it stops being true.
+Written by `node scripts/compare-playwright.mjs`, which reads the type files of Playwright 1.66.1. Don't edit it by hand: a test fails when it stops being true.
 
-Bonker has 787 of 838 methods and properties, and 1073 of the 1321 options those methods take. Everything below is missing. Using it throws an error that names it.
+Bonker has 799 of 850 methods and properties, and 1117 of the 1336 options those methods take. Everything below is missing. Using it throws an error that names it.
 
 ## Page
 
-Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `pickLocator`, `screencast`.
+Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `pickLocator`, `screencast`, `webmcp`.
 
 - `evaluate` without `exposeFunctions`
 - `evaluateHandle` without `exposeFunctions`
@@ -14,18 +14,18 @@ Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `pickLocator`, `screencast`.
 - `waitForFunction` without `signal`
 - `waitForSelector` without `signal`
 - `ariaSnapshot` without `signal`
-- `check` without `scroll`, `signal`
-- `click` without `scroll`, `signal`
-- `dblclick` without `scroll`, `signal`
+- `check` without `signal`
+- `click` without `signal`
+- `dblclick` without `signal`
 - `dispatchEvent` without `signal`
-- `dragAndDrop` without `scroll`, `signal`
+- `dragAndDrop` without `signal`
 - `fill` without `signal`
 - `focus` without `signal`
 - `getAttribute` without `signal`
 - `goBack` without `signal`
 - `goForward` without `signal`
 - `goto` without `signal`
-- `hover` without `scroll`, `signal`
+- `hover` without `signal`
 - `innerHTML` without `signal`
 - `innerText` without `signal`
 - `inputValue` without `signal`
@@ -37,13 +37,13 @@ Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `pickLocator`, `screencast`.
 - `reload` without `signal`
 - `screenshot` without `signal`
 - `selectOption` without `signal`
-- `setChecked` without `scroll`, `signal`
+- `setChecked` without `signal`
 - `setContent` without `signal`
 - `setInputFiles` without `signal`
-- `tap` without `scroll`, `signal`
+- `tap` without `signal`
 - `textContent` without `signal`
 - `type` without `signal`
-- `uncheck` without `scroll`, `signal`
+- `uncheck` without `signal`
 - `waitForEvent` without `signal`
 - `waitForLoadState` without `signal`
 - `waitForNavigation` without `signal`
@@ -53,20 +53,22 @@ Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `pickLocator`, `screencast`.
 
 ## Frame
 
+Missing: `webmcp`.
+
 - `evaluate` without `exposeFunctions`
 - `evaluateHandle` without `exposeFunctions`
 - `waitForFunction` without `signal`
 - `waitForSelector` without `signal`
-- `check` without `scroll`, `signal`
-- `click` without `scroll`, `signal`
-- `dblclick` without `scroll`, `signal`
+- `check` without `signal`
+- `click` without `signal`
+- `dblclick` without `signal`
 - `dispatchEvent` without `signal`
-- `dragAndDrop` without `scroll`, `signal`
+- `dragAndDrop` without `signal`
 - `fill` without `signal`
 - `focus` without `signal`
 - `getAttribute` without `signal`
 - `goto` without `signal`
-- `hover` without `scroll`, `signal`
+- `hover` without `signal`
 - `innerHTML` without `signal`
 - `innerText` without `signal`
 - `inputValue` without `signal`
@@ -76,13 +78,13 @@ Missing: `ariaSnapshotJSON`, `cancelPickLocator`, `pickLocator`, `screencast`.
 - `isEnabled` without `signal`
 - `press` without `signal`
 - `selectOption` without `signal`
-- `setChecked` without `scroll`, `signal`
+- `setChecked` without `signal`
 - `setContent` without `signal`
 - `setInputFiles` without `signal`
-- `tap` without `scroll`, `signal`
+- `tap` without `signal`
 - `textContent` without `signal`
 - `type` without `signal`
-- `uncheck` without `scroll`, `signal`
+- `uncheck` without `signal`
 - `waitForLoadState` without `signal`
 - `waitForNavigation` without `signal`
 - `waitForURL` without `signal`
@@ -94,20 +96,21 @@ Missing: `ariaSnapshotJSON`.
 - `evaluate` without `exposeFunctions`, `signal`
 - `evaluateHandle` without `exposeFunctions`, `signal`
 - `waitForFunction` without `signal`
+- `elementHandle` without `signal`
 - `ariaSnapshot` without `signal`
 - `blur` without `signal`
 - `boundingBox` without `signal`
-- `check` without `scroll`, `signal`
+- `check` without `signal`
 - `clear` without `signal`
-- `click` without `scroll`, `signal`
-- `dblclick` without `scroll`, `signal`
+- `click` without `signal`
+- `dblclick` without `signal`
 - `dispatchEvent` without `signal`
-- `dragTo` without `scroll`, `signal`
+- `dragTo` without `signal`
 - `drop` without `signal`
 - `fill` without `signal`
 - `focus` without `signal`
 - `getAttribute` without `signal`
-- `hover` without `scroll`, `signal`
+- `hover` without `signal`
 - `innerHTML` without `signal`
 - `innerText` without `signal`
 - `inputValue` without `signal`
@@ -121,32 +124,32 @@ Missing: `ariaSnapshotJSON`.
 - `scrollIntoViewIfNeeded` without `signal`
 - `selectOption` without `signal`
 - `selectText` without `signal`
-- `setChecked` without `scroll`, `signal`
+- `setChecked` without `signal`
 - `setInputFiles` without `signal`
-- `tap` without `scroll`, `signal`
+- `tap` without `signal`
 - `textContent` without `signal`
 - `type` without `signal`
-- `uncheck` without `scroll`, `signal`
+- `uncheck` without `signal`
 - `waitFor` without `signal`
 
 ## ElementHandle
 
 - `waitForSelector` without `signal`
-- `check` without `scroll`, `signal`
-- `click` without `scroll`, `signal`
-- `dblclick` without `scroll`, `signal`
+- `check` without `signal`
+- `click` without `signal`
+- `dblclick` without `signal`
 - `fill` without `signal`
-- `hover` without `scroll`, `signal`
+- `hover` without `signal`
 - `press` without `signal`
 - `screenshot` without `signal`
 - `scrollIntoViewIfNeeded` without `signal`
 - `selectOption` without `signal`
 - `selectText` without `signal`
-- `setChecked` without `scroll`, `signal`
+- `setChecked` without `signal`
 - `setInputFiles` without `signal`
-- `tap` without `scroll`, `signal`
+- `tap` without `signal`
 - `type` without `signal`
-- `uncheck` without `scroll`, `signal`
+- `uncheck` without `signal`
 - `waitForElementState` without `signal`
 - `evaluate` without `exposeFunctions`
 - `evaluateHandle` without `exposeFunctions`
@@ -161,6 +164,7 @@ Missing: `ariaSnapshotJSON`.
 Missing: `credentials`, `debugger`.
 
 - `addInitScript` without `exposeFunctions`
+- `newPage` without `background`
 - `storageState` without `credentials`
 - `waitForEvent` without `signal`
 
@@ -174,10 +178,10 @@ Missing: `bind`, `unbind`.
 ## BrowserType
 
 - `connectOverCDP` without `artifactsDir`
-- `connect` without `exposeNetwork`
+- `connect` without `exposeNetwork`, `launchOptions`
 - `launch` without `artifactsDir`, `logger`
 - `launchPersistentContext` without `artifactsDir`, `clientCertificates`, `logger`
-- `launchServer` without `artifactsDir`, `host`, `logger`, `wsPath`
+- `launchServer` without `allowedHosts`, `artifactsDir`, `host`, `logger`, `wsPath`
 
 ## Route
 
@@ -189,7 +193,7 @@ Missing: `bind`, `unbind`.
 
 ## APIRequestContext
 
-Missing: `tracing`.
+Missing: `addCookies`, `clearCookies`, `cookies`, `tracing`.
 
 - `delete` without `signal`
 - `fetch` without `signal`
@@ -207,6 +211,10 @@ Missing: `tracing`.
 ## Worker
 
 - `waitForEvent` without `signal`
+
+## CDPSession
+
+- `send` without `signal`, `timeout`
 
 ## Tracing
 
@@ -228,17 +236,8 @@ None of it.
 
 - `snapshotPath` without `kind`
 
-## TestStepInfo
-
-None of it.
-
 ## TestType
 
-- `only` without `lock`
-- `describe` without `lock`
-- `skip` without `lock`
-- `fixme` without `lock`
-- `fail` without `lock`
 - `step` without `location`, `params`, `subtitle`
 
 ## LocatorAssertions
@@ -280,11 +279,11 @@ None of it.
 
 ## TestConfig
 
-Missing: `build`, `captureGitInfo`, `preserveOutput`, `reportSlowTests`, `respectGitIgnore`, `retryStrategy`, `tag`, `updateSourceMethod`.
+Missing: `build`, `captureGitInfo`, `reportSlowTests`, `respectGitIgnore`, `tag`, `updateSourceMethod`.
 
 ## TestProject
 
-Missing: `respectGitIgnore`.
+Missing: `respectGitIgnore`, `webServer`.
 
 ## PlaywrightTestOptions
 

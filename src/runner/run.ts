@@ -57,7 +57,7 @@ function filesOf(project: FullProject, cache: Map<string, string[]>): string[] {
   return all.filter((path) => wanted(path) && !ignored(path))
 }
 
-type Group = { file: string; project: number; jobs: Job[]; serial: boolean }
+type Group = { file: string; project: number; jobs: Job[]; serial: boolean; locks: string[] }
 class Stop extends Error {}
 
 export async function runTests(options: Options, entry: string): Promise<number> {
@@ -76,7 +76,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
   const wantedProjects = options.projects.map((name) => globToRegExp(name))
   const unknown = options.projects.find((name, index) => !config.projects.some((project) => wantedProjects[index]!.test(project.name) || project.name.toLowerCase() === name.toLowerCase()))
   if (unknown) throw new Error(`Project(s) "${unknown}" not found. Available projects: ${config.projects.map((project) => `"${project.name}"`).join(', ')}`)
-  const chosen = new Set(config.projects.filter((project) => !options.projects.length || wantedProjects.some((test, index) => test.test(project.name) || project.name.toLowerCase() === options.projects[index]!.toLowerCase())))
+  const chosen = new Set(config.projects.filter((project) => (options.projects.length ? wantedProjects.some((test, index) => test.test(project.name) || project.name.toLowerCase() === options.projects[index]!.toLowerCase()) : project.default)))
   const direct = new Set(chosen)
   if (!options.noDeps) for (const project of chosen) for (const name of [...project.dependencies, ...(project.teardown ? [project.teardown] : [])]) { const other = config.projects.find((entry) => entry.name === name); if (other) chosen.add(other) }
   const filters = options.files.map((text) => { const match = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(text)!; return { path: match[1]!, line: match[2] ? Number(match[2]) : undefined } })
@@ -148,6 +148,7 @@ export async function runTests(options: Options, entry: string): Promise<number>
 
   // ---- groups that one worker runs in order
 
+  const form = (group: Omit<Group, 'locks'>) => { groups.push({ ...group, locks: [...new Set(group.jobs.flatMap(({ test }) => test.locks()))] }) }
   for (const [index, project] of config.projects.entries()) {
     const mine = jobs.filter((job) => job.project === project)
     const byFile = new Map<string, Job[]>()
@@ -167,13 +168,13 @@ export async function runTests(options: Options, entry: string): Promise<number>
       const file = list[0]!.file
       const whole = !loose.length && [...serial.keys()].every((suite) => suite.kind !== 'file')
       // Without parallel tests the file keeps its order, serial groups included.
-      if (whole) { groups.push({ file, project: index, jobs: list, serial: false }); continue }
-      if (inOrder.length) groups.push({ file, project: index, jobs: inOrder, serial: false })
-      for (const members of serial.values()) groups.push({ file, project: index, jobs: members, serial: true })
+      if (whole) { form({ file, project: index, jobs: list, serial: false }); continue }
+      if (inOrder.length) form({ file, project: index, jobs: inOrder, serial: false })
+      for (const members of serial.values()) form({ file, project: index, jobs: members, serial: true })
       const hooked = loose.filter((job) => job.test.parent.chain().some((suite) => suite.hooks.some((hook) => hook.kind === 'beforeAll' || hook.kind === 'afterAll')))
-      for (const job of loose) if (!hooked.includes(job)) groups.push({ file, project: index, jobs: [job], serial: false })
+      for (const job of loose) if (!hooked.includes(job)) form({ file, project: index, jobs: [job], serial: false })
       const size = Math.ceil(hooked.length / config.workers)
-      for (let at = 0; at < hooked.length; at += size) groups.push({ file, project: index, jobs: hooked.slice(at, at + size), serial: false })
+      for (let at = 0; at < hooked.length; at += size) form({ file, project: index, jobs: hooked.slice(at, at + size), serial: false })
     }
   }
 
@@ -215,16 +216,23 @@ export async function runTests(options: Options, entry: string): Promise<number>
     const weights = new Map(some.map((group) => [group, weigh(group)]))
     const queue = slots.length > 1 ? [...some].sort((a, b) => weights.get(b)! - weights.get(a)!) : [...some]
     const perProject = new Map<number, number>()
+    const running = new Set<Group>()
+    /** Whether nothing that runs now holds a lock this group needs. */
+    const free = ({ locks }: Group) => {
+      const held = new Set([...running].flatMap((group) => group.locks))
+      return !held.has(exclusive) && !(running.size && locks.includes(exclusive)) && !locks.some((lock) => held.has(lock))
+    }
     await Promise.all(slots.map(async (slot) => {
       let worker: Worker | undefined
       while (queue.length && !stopped) {
         // Stay with the project the worker already has open, when it has more to do.
-        let at = worker ? queue.findIndex((group) => group.project === worker!.project && hashOf(group) === worker!.hash) : -1
+        let at = worker ? queue.findIndex((group) => group.project === worker!.project && hashOf(group) === worker!.hash && free(group)) : -1
         // Unless something far longer is waiting: a new browser costs less than a late start.
         if (at > 0 && slots.length > 1 && (weights.get(queue[0]!) ?? 0) > (weights.get(queue[at]!) ?? 0) * 2 && (weights.get(queue[0]!) ?? 0) > 5000) at = -1
-        if (at < 0) at = queue.findIndex((group) => { const cap = config.projects[group.project]!.workers; return !cap || (perProject.get(group.project) ?? 0) < cap })
+        if (at < 0) at = queue.findIndex((group) => { const cap = config.projects[group.project]!.workers; return free(group) && (!cap || (perProject.get(group.project) ?? 0) < cap) })
         if (at < 0) { await new Promise((done) => setTimeout(done, 30)); continue }
         const group = queue.splice(at, 1)[0]!
+        running.add(group)
         perProject.set(group.project, (perProject.get(group.project) ?? 0) + 1)
         let left = group.jobs
         const again: Job[] = []
@@ -234,7 +242,11 @@ export async function runTests(options: Options, entry: string): Promise<number>
           left = await runOn(worker, group, left, again)
         }
         if (stopped) for (const job of left) if (!job.results.length) job.results.push(blank(job, 'interrupted'))
-        if (again.length) queue.unshift({ ...group, jobs: again })
+        running.delete(group)
+        if (again.length) {
+          if (config.retryStrategy === 'immediate') queue.unshift({ ...group, jobs: again })
+          else queue.push({ ...group, jobs: again, locks: config.retryStrategy === 'isolated' ? [...group.locks, exclusive] : group.locks })
+        }
         perProject.set(group.project, perProject.get(group.project)! - 1)
       }
       if (worker) { workers.delete(worker); await worker.end() }
@@ -338,6 +350,8 @@ export async function runTests(options: Options, entry: string): Promise<number>
   return stopped === 'signal' ? 130 : errors.length || bad.length || (config.failOnFlakyTests && jobs.some((job) => outcome(job) === 'flaky')) ? 1 : 0
 }
 
+/** The lock of a test that runs while nothing else does. */
+const exclusive = '-exclusive-'
 const covers = (test: TestCase, line: number) => test.location.line === line || test.parent.chain().some((suite) => suite.kind === 'describe' && suite.location.line === line)
 const strip = ({ files: _files, projects: _projects, grep: _grep, grepInvert: _invert, list: _list, ...rest }: Options): Overrides => rest
 const publicConfig = (config: FullConfig) => ({ ...config, webServer: config.webServers[0] ?? null })

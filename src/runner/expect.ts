@@ -138,12 +138,14 @@ const web: Record<string, Web> = {
     const timeout = timeoutOf(this, options)
     const base = page._baseURL()
     const wanted = typeof expected === 'string' ? resolveUrl(base, expected) : expected
+    if (this.isNot) await page.mainFrame()._arrived()
     const test = () => (typeof expected === 'string' ? (options?.ignoreCase ? page.url().toLowerCase() === (wanted as string).toLowerCase() || urlMatches(base, page.url(), expected) : page.url() === wanted || urlMatches(base, page.url(), expected)) : urlMatches(base, page.url(), options?.ignoreCase && isRegExp(expected) ? new RegExp(expected.source, `${expected.flags.replace('i', '')}i`) : expected))
     const pass = await page.mainFrame()._until(() => test() !== this.isNot, deadline(Math.max(1, timeout), 0), () => 'late').then(() => !this.isNot, (error) => { if (error.message !== 'late') throw error; return this.isNot })
     return { pass, message: () => `expect(page)${this.isNot ? '.not' : ''}.toHaveURL(expected) failed\n\nExpected: ${this.isNot ? 'not ' : ''}${show(typeof expected === 'string' ? wanted : expected)}\nReceived: ${show(page.url())}\nTimeout: ${timeout}ms` }
   },
   async toHaveTitle(page: Page, expected, options) {
     const timeout = timeoutOf(this, options)
+    if (this.isNot) await page.mainFrame()._arrived()
     const answer = await page.mainFrame()._ask<any>('expect', [], () => [{ kind: 'title', expected: pattern(expected), isNot: this.isNot, timeout: timeout || 0.001 }], { now: true })
     return { pass: answer.done ? !this.isNot : this.isNot, message: () => `expect(page)${this.isNot ? '.not' : ''}.toHaveTitle(expected) failed\n\nExpected: ${this.isNot ? 'not ' : ''}${show(expected)}\nReceived: ${show(answer.last?.received)}\nTimeout: ${timeout}ms` }
   },

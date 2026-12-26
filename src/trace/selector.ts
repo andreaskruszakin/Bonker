@@ -21,6 +21,7 @@ function one(step: Step): string {
   if ('has' in step) return `internal:has=${nested(step.has)}`
   if ('hasNot' in step) return `internal:has-not=${nested(step.hasNot)}`
   if ('visible' in step) return `visible=${step.visible}`
+  if ('inside' in step) return `internal:chain=${nested(step.inside)}`
   if ('and' in step) return `internal:and=${nested(step.and)}`
   if ('or' in step) return `internal:or=${nested(step.or)}`
   return 'ref' in step ? `aria-ref=${step.ref}` : 'css=:scope'
