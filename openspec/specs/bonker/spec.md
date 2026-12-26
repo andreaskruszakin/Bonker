@@ -157,6 +157,16 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** a test clicks a button that appears after 300 ms
 - **THEN** the click waits for it and lands once
 
+#### Scenario: A control that is still sliding in
+
+- **WHEN** a CSS transition or an animation with one start and one end carries the control, less than a second of it is left, and the page has nothing of its own due before it ends
+- **THEN** Bonker finishes the movement, the page hears that it ended, and the press lands where the control stays
+
+#### Scenario: A test that wants to see the movement
+
+- **WHEN** the context has `waitForAnimations: true`, the run has `--patient`, the browser has a window or the test records a video
+- **THEN** the click waits until the control stands still by itself
+
 #### Scenario: A control under something else
 
 - **WHEN** another element covers the button until the timeout

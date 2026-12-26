@@ -167,6 +167,28 @@ and looks for them in the four tests behind each.
 `isolation: 'strict'` in the config's `use` gives every test a new context, as Playwright does. WebKit and Firefox always
 work that way. Flashwright did this first, and we took the name of its option so that a config fits both.
 
+## A click takes a transition to its end, 26 December 2026
+
+A menu that slides in for 300 ms costs every test that clicks in it 300 ms, and a suite has hundreds of those. Playwright's
+advice is to turn animations off in the app. That needs a change to the app, and it hides a transition that ends in the wrong place.
+
+So a click on something that is on its way in finishes the movement with the browser's own `Animation.finish()`, lets the page answer
+`transitionend`, and presses where the element now is (`arrive` in `src/page/engine.ts`). Only what carries the element
+is finished. The rest of the page keeps moving.
+
+It has to be sure that the end of the movement is the end of the matter, so it watches like Playwright does when:
+
+- the movement has a stop on the way, repeats, or follows the scroll position. A message that slides in, waits and slides out again
+  can be one animation, and at its end the button is gone.
+- it has more than a second to go.
+- the page has a timer, a request or a frame of its own that is due before it ends. Such a page may be
+  counting on the time the movement takes.
+- somebody is watching: a window, a video, a browser Bonker didn't start.
+
+`waitForAnimations: true` in the config's `use` turns it off, and so does `--patient`. The switch has the name Flashwright gave
+it, so a config fits both. Flashwright clicks where the element is at that moment, and its README warns about apps that
+ignore input while they move. Here the movement is over by then. `tests/api/arrive.spec.ts` holds each of these cases.
+
 ## The whole Chrome is tested too, 26 December 2026
 
 Our own tests ran in the headless shell, the small Chromium that Playwright starts by default. In a race with nine other tools,

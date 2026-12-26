@@ -155,6 +155,18 @@ Both tools ran in the same browser build and took turns, 10 rounds each. A job r
 
 <!-- /bench -->
 
+## Where it differs from Playwright
+
+The names are the same. Three things happen differently underneath, and each has a switch:
+
+| | Playwright | Bonker | To get Playwright's way |
+| --- | --- | --- | --- |
+| Something slides in with a CSS transition, and a test clicks it | Watches until it stands still | Takes the movement to its end and clicks there. The page gets `transitionend` first | `waitForAnimations: true` |
+| A check on a page where nothing is left to happen | Waits until the timeout | Fails in about a tenth of a second | `--patient` |
+| The next test, in Chromium | New context | The last one, cleared of everything the test left. A new one when that can't be done for certain | `isolation: 'strict'` |
+
+`waitForAnimations` and `isolation` go into `use` in your config. The first two rows don't apply in a window you can see or in a browser Bonker didn't start.
+
 ## What it doesn't do
 
 Keep Playwright for these:
