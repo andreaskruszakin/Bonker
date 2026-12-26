@@ -79,10 +79,11 @@ test('storage can be read and written from the test', async ({ page }) => {
 test('dropping the routes can wait for the ones at work', async ({ page }) => {
   await page.goto(base)
   let ended = false
-  await page.route('**/late', async (route) => { await new Promise((done) => setTimeout(done, 300)); ended = true; await route.fulfill({ body: 'late' }) })
+  let begin = () => {}
+  const begun = new Promise<void>((done) => { begin = done })
+  await page.route('**/late', async (route) => { begin(); await new Promise((done) => setTimeout(done, 300)); ended = true; await route.fulfill({ body: 'late' }) })
   const call = page.evaluate(() => fetch('/late').then((answer) => answer.text()))
-  await expect.poll(() => page.evaluate(() => 1)).toBe(1)
-  await page.waitForTimeout(100)
+  await begun
   await page.unrouteAll({ behavior: 'wait' })
   expect(ended).toBe(true)
   expect(await call).toBe('late')

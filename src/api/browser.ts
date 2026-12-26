@@ -36,7 +36,7 @@ export class Browser extends Emitter {
     super()
     _driver.onclose = () => {
       this.connected = false
-      for (const context of this.all) for (const page of context.pages()) page.closed()
+      for (const context of this.all) for (const page of context._pages()) page.closed()
       this.emit('disconnected', this)
     }
   }
@@ -89,7 +89,7 @@ export class Browser extends Emitter {
     return trace
   }
   async close({ reason }: { reason?: string } = {}) {
-    if (reason) for (const context of this.all) for (const page of context.pages()) page._endWith(reason)
+    if (reason) for (const context of this.all) for (const page of context._pages()) page._endWith(reason)
     await Promise.all([...this.all].map((context) => (context._videos.size || context._recorders.size ? context.close() : undefined)))
     await going(this._driver.close())
   }

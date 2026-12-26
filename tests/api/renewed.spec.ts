@@ -1,7 +1,12 @@
 // Chromium passes a context on from one test to the next after clearing it, because its process has compiled
 // the site's scripts by then. Two contexts take turns, so what a test leaves behind would show up in the test
 // after the next. Each group here makes one kind of mess, and then looks for it in the four tests behind it.
+// A worker with few tests has one context for all of them, so the last tests here run the groups again in twos.
+import { execFile } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test as base, type BrowserContext, type Page } from 'bonker-browser/test'
 
 type Site = { url: string; other: string; asked: { path: string; headers: IncomingHttpHeaders }[]; slow: (() => void)[] }
@@ -29,6 +34,8 @@ const test = base.extend<{}, { site: Site }>({
   }, { scope: 'worker' }],
 })
 test.describe.configure({ mode: 'default' })
+/** How many contexts a worker is expected to use. The runs that the last tests start say so. */
+const contexts = Number(process.env.CONTEXTS ?? 2)
 test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium passes contexts on')
 
 /** Everything a page can find out about the tests before it. */
@@ -47,12 +54,13 @@ async function traces(page: Page, context: BrowserContext, site: Site) {
     })))
   }
   await page.goto('about:blank')
-  return { ...start, seen, headers: site.asked.slice(from).filter(({ headers }) => headers.cookie || headers.authorization || headers['x-before']).length }
+  // The browser may still fetch the icon of the page before.
+  return { ...start, seen, headers: site.asked.slice(from).filter(({ path, headers }) => path !== '/favicon.ico' && (headers.cookie || headers.authorization || headers['x-before'])).map(({ path }) => path) }
 }
 const nothing = {
   cookie: '', local: {}, session: {}, name: '', length: 'short', referrer: '', databases: [], caches: [], workers: 0, files: [], location: 'prompt', online: true, ours: ['undefined', 'undefined'], width: 1280, dark: false, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: true,
 }
-const first = { url: 'about:blank', pages: 1, workers: 0, cookies: [], seen: [nothing, { ...nothing, length: 'long' }], headers: 0 }
+const first = { url: 'about:blank', pages: 1, workers: 0, cookies: [], seen: [nothing, { ...nothing, length: 'long' }], headers: [] }
 
 const messes: Record<string, (page: Page, context: BrowserContext, site: Site) => Promise<unknown>> = {
   'fills every kind of storage on two sites': async (page, context, { url, other }) => {
@@ -123,7 +131,8 @@ for (const [name, make] of Object.entries(messes)) test.describe(`after a test t
 
 test.describe('a site that asks who it is', () => {
   test('signs in', async ({ page, site }) => { await page.goto(site.url.replace('//', '//me:secret@') + '/private'); await expect(page.locator('h1')).toHaveText('Welcome') })
-  for (const nth of [1, 2, 3]) test(`is asked again, ${nth}`, async ({ page, site }) => { expect((await page.goto(`${site.url}/private`))!.status()).toBe(401) })
+  // The whole Chrome shows no page at all when its login box goes unanswered.
+  for (const nth of [1, 2, 3]) test(`is asked again, ${nth}`, async ({ page, site }) => { expect(await page.goto(`${site.url}/private`).then((answer) => String(answer!.status()), (error) => error.message)).toMatch(/^401$|ERR_INVALID_AUTH_CREDENTIALS/) })
 })
 test.describe('a file the browser may keep', () => {
   for (const nth of [1, 2, 3, 4]) test(`is asked for in every test, ${nth}`, async ({ page, site }) => {
@@ -151,6 +160,26 @@ test.describe('six tests in a row', () => {
   const seen: string[] = []
   for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context }) => {
     seen.push((context as any)._driver.id)
-    if (nth === 6) expect(new Set(seen).size).toBe(2)
+    if (nth === 6) expect(new Set(seen).size).toBe(contexts)
   })
+})
+
+if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
+  test.describe.configure({ mode: 'parallel' })
+  test.skip(({ channel }) => Boolean(channel), 'these start the whole Chrome themselves')
+  const again = async (titles: string[], project = 'chromium') => {
+    const folder = mkdtempSync(join(tmpdir(), 'bonker-renewed-'))
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const args = ['dist/cli.js', 'test', 'tests/api/renewed.spec.ts', `--project=${project}`, '--workers=1', '--reporter=line', '--output', folder, '--grep', titles.join('|')]
+        execFile(process.execPath, args, { env: { ...process.env, CONTEXTS: '1' } }, (error, out, err) => { if (error) reject(new Error(out + err)); else resolve() })
+      })
+    } finally { rmSync(folder, { recursive: true, force: true }) }
+  }
+  const names = Object.keys(messes)
+  for (let at = 0; at < names.length; at += 2) {
+    const two = names.slice(at, at + 2)
+    test(`one context for a test that ${two.join(', and one that ')}`, () => again(two.map((name) => `after a test that ${name}`)))
+  }
+  for (const project of ['chromium', 'whole-chrome']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
 })
