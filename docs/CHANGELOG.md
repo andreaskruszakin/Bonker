@@ -2,6 +2,8 @@
 
 ## 26-12-2026
 
+- Version 0.4.2. One fix, for clicks into iframes, and the README installs from npm.
+- A click at a point waits for the iframe under it (`Page._reached` in `src/api/page.ts`). Chromium drops a press into an iframe from another site until that has drawn something. Bonker waited for the page and never for the iframe, so `page.mouse.click` and a click on the box around one were lost in 5 to 10 of 10 tries when the iframe needed 300 to 900 ms to draw. None of 240 are now. Playwright loses 3 to 6 of 10 there. The first such click into an iframe takes about 100 ms, from 50. GitHub's Mac found it, once in a whole run.
 - Bonker is on npm as `bonker-browser`, so the README installs it by name (`README.md`, Install). The file there is the one of the GitHub release, with the same checksum.
 - Version 0.4.1. It fixes what a harder look at 0.4.0 found, and nothing in a test or a command has to change for it.
 - A page whose script never ends no longer holds up every command after it. `bonker` says that the page has stopped answering after 10 seconds, and `open` and `close` work (`Session.run` in `src/agent/session.ts`). Each command used to queue behind a question the page never answered.

@@ -485,6 +485,15 @@ export class Page extends LocatorOwner implements PageHost {
     await this.main._shown(own)
     if (this._unseen) { this._unseen = false; await this.main._appeared(50) }
   }
+  /** A browser drops a press into a frame with a process of its own until that frame has drawn something, and a press
+   *  at a point doesn't say that it goes into one. So the frame under the point is waited for, once for each document.
+   * @internal */
+  async _reached(x: number, y: number) {
+    await Promise.all(this.frames().filter((frame) => frame._apart()).map(async (frame) => {
+      const box = await frame.frameElement().then((holder) => holder.boundingBox()).catch(() => null)
+      if (box && x >= box.x && y >= box.y && x <= box.x + box.width && y <= box.y + box.height) await frame._shown()
+    }))
+  }
   /** An assertion has just waited for something to appear, and that may not be on the screen yet. The next
    *  read or input waits for it, and a test that asserts something else or moves on doesn't.
    *  @internal */
