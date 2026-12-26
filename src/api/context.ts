@@ -160,6 +160,8 @@ export class BrowserContext implements ContextHost {
   private spoiled?: string
   /** @internal */ _spoil(why: string) { this.spoiled ??= why }
   private renewals = 0
+  /** Whether it has had a page. */
+  private used = false
   /** The cookies right after it was made ready, to see whether an answer that came late has added one. */
   private jar?: string
   /** Ends this context and passes on what the browser keeps for it: a new context with a new tab, where the site's
@@ -169,8 +171,8 @@ export class BrowserContext implements ContextHost {
    * @internal */
   async _renew(): Promise<{ context: BrowserContext; page: Page } | undefined> {
     this._left = true
-    const old = this.pages()
-    const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== 1 || old[0]!.isClosed() || old[0]!._dialogs ? 'tabs' : undefined)
+    const old = this._pages()
+    const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== (this.used ? 1 : 0) || old[0]?.isClosed() || old[0]?._dialogs ? 'tabs' : undefined)
     if (why) { await this.close(); return }
     let next: BrowserContext | undefined
     const work = async () => {
@@ -179,7 +181,7 @@ export class BrowserContext implements ContextHost {
       await next.prepare()
       // Opened while the old tab is still there, because the process ends with the last one in it.
       const page = await next.newPage()
-      await old[0]!.close()
+      await old[0]?.close()
       await next._driver.sweep!(page.driver, [...this.visited])
       if ((await next._driver.cookies()).length) throw new Error('A cookie came back')
       await next.furnish()
@@ -216,6 +218,7 @@ export class BrowserContext implements ContextHost {
   pageCreated(driver: PageDriver): PageHost {
     const page = new Page(driver, this)
     this.open.add(page)
+    this.used = true
     this.byDriver.set(driver, page)
     page._prepare()
     if (this.open.size > 1 && !this.behind) this._spoil('a second tab')
@@ -262,7 +265,7 @@ export class BrowserContext implements ContextHost {
     if (known >= 0) this.userScripts[known] = script
     else this.userScripts.push(script)
     await this.prepare()
-    await Promise.all(this.pages().map((page) => page._syncScripts()))
+    await Promise.all(this._pages().map((page) => page._syncScripts()))
   }
   /** What an action gets when nobody chose a limit. @internal */ _usual = 30_000
   /** @internal */ _timeout() { return this.timeout ?? this._usual }
@@ -272,7 +275,13 @@ export class BrowserContext implements ContextHost {
   // ---- the context
 
   browser(): Browser | null { return this._browser }
-  pages() { return [...this.open] }
+  pages() { return this._pages().filter((page) => page !== this.waiting?.page) }
+  /** The one opened ahead of time too, which gets every setting the others get. @internal */
+  _pages() { return [...this.open] }
+  /** A page nobody has asked for yet, and how many scripts there were when it opened. */
+  private waiting?: { page: Page; scripts: number }
+  /** Keeps a page back until the test asks for one. @internal */
+  _hold(page: Page) { this.waiting = { page, scripts: this.userScripts.length } }
 
   // ---- what sites keep
 
@@ -297,7 +306,7 @@ export class BrowserContext implements ContextHost {
     else if (this.seedScript) this.userScripts.unshift(this.seedScript)
     if (at >= 0 && !this.seedScript) this.seedScript = ''
     await this.prepare()
-    await Promise.all(this.pages().map((page) => page._syncScripts()))
+    await Promise.all(this._pages().map((page) => page._syncScripts()))
   }
   private async give(origins: StorageState['origins']) {
     const heavy = origins.filter(({ indexedDB, opfs }) => indexedDB?.length || opfs?.length)
@@ -324,7 +333,7 @@ export class BrowserContext implements ContextHost {
   async storageState({ path, indexedDB = false, opfs = false }: { path?: string; indexedDB?: boolean; opfs?: boolean } = {}): Promise<StorageState> {
     const found = new Map<string, Kept>([...this.seeds].map(([origin, localStorage]) => [origin, { localStorage }]))
     const collect = `(() => {${KEEP}; return __bonkerModule.collect(${indexedDB}, ${opfs})})()`
-    for (const page of this.pages()) for (const frame of page.frames()) {
+    for (const page of this._pages()) for (const frame of page.frames()) {
       const origin = originOf(frame.url())
       // A page that is busy or leaving is not worth waiting for: its site can be read backstage.
       if (origin && !found.has(origin)) await within(frame.evaluate(collect) as Promise<Kept>, deadline(1000, 1000), () => 'busy').then((kept) => { found.set(origin, kept) }, () => {})
@@ -381,9 +390,19 @@ export class BrowserContext implements ContextHost {
   newPage(): Promise<Page> { return going(this.addPage()) }
   private async addPage(): Promise<Page> {
     if (this.closed) throw new Error('browserContext.newPage: Target page, context or browser has been closed')
+    const { waiting } = this
+    this.waiting = undefined
+    if (waiting && !waiting.page.isClosed()) {
+      for (const script of this.userScripts.slice(waiting.scripts)) await waiting.page.evaluate(script).catch(() => {})
+      this.events.emit('page', waiting.page)
+      return waiting.page
+    }
     const driver = await this._driver.newPage()
     const page = this.byDriver.get(driver)!
     await page._start()
+    // Init scripts belong in the empty page a tab starts with too. They miss it in WebKit, and in the whole Chrome,
+    // where that page can be there before we are.
+    if (this._options.javaScriptEnabled !== false) await page.mainFrame()._catchUp(this._scripts)
     if (this._options.recordVideo) { const video = new Video(page, this._options.recordVideo); this._videos.set(page, video); await video._begin() }
     this.events.emit('page', page)
     return page
@@ -406,17 +425,17 @@ export class BrowserContext implements ContextHost {
   }
   setDefaultTimeout(timeout: number) { this.timeout = timeout }
   setDefaultNavigationTimeout(timeout: number) { this.navigationTimeout = timeout }
-  async addInitScript(script: string | Function | { path?: string; content?: string }, arg?: unknown) { this.userScripts.push(await initScript(script, arg)); await this.prepare(); await Promise.all(this.pages().map((page) => page._syncScripts())) }
-  async exposeBinding(name: string, handler: (source: any, ...args: any[]) => unknown) { this._bindings.set(name, handler); const before = this.userScripts; await Promise.all(this.pages().map((page) => page._bind(name, before))); if (!this.pages().length) await Page.prototype._bind.call({ _listenIn: async () => {}, _syncScripts: async () => {}, frames: () => [] } as any, name, before); await this.prepare() }
+  async addInitScript(script: string | Function | { path?: string; content?: string }, arg?: unknown) { this.userScripts.push(await initScript(script, arg)); await this.prepare(); await Promise.all(this._pages().map((page) => page._syncScripts())) }
+  async exposeBinding(name: string, handler: (source: any, ...args: any[]) => unknown) { this._bindings.set(name, handler); const before = this.userScripts; await Promise.all(this._pages().map((page) => page._bind(name, before))); if (!this._pages().length) await Page.prototype._bind.call({ _listenIn: async () => {}, _syncScripts: async () => {}, frames: () => [] } as any, name, before); await this.prepare() }
   async exposeFunction(name: string, handler: (...args: any[]) => unknown) { await this.exposeBinding(name, (_source, ...args) => handler(...args)) }
-  private async syncRoutes() { await this.prepare(); await Promise.all(this.pages().map((page) => page._syncRouting())) }
+  private async syncRoutes() { await this.prepare(); await Promise.all(this._pages().map((page) => page._syncRouting())) }
   async route(match: UrlMatch, handler: RouteHandler, { times }: { times?: number } = {}) { this._routes.push(routeEntry(match, handler, times)); await this.syncRoutes() }
   /** Puts the test between every page and its sockets. Counts for documents that load after this. */
   async routeWebSocket(match: UrlMatch, handler: SocketEntry['handler']) {
     this._socketRoutes.push({ match, handler })
     if (!this.userScripts.includes(socketScript)) this.userScripts.push(socketScript)
     await this.prepare()
-    await Promise.all(this.pages().map(async (page) => { await page._listenIn(); await page._syncScripts() }))
+    await Promise.all(this._pages().map(async (page) => { await page._listenIn(); await page._syncScripts() }))
   }
   async unroute(match: UrlMatch, handler?: RouteHandler) { for (const entry of [...this._routes]) if (String(entry.match) === String(match) && (!handler || entry.handler === handler)) this._routes.splice(this._routes.indexOf(entry), 1); await this.syncRoutes() }
   async unrouteAll({ behavior }: { behavior?: StopBehavior } = {}) { const ended = await stopRoutes(this._routes, behavior); await ended(); await this.syncRoutes() }
@@ -445,12 +464,12 @@ export class BrowserContext implements ContextHost {
   async clearPermissions() { this._spoil('permissions'); await this._driver.clearPermissions() }
   async setGeolocation(position: { latitude: number; longitude: number; accuracy?: number } | null) {
     await this._driver.setGeolocation(position ?? undefined)
-    if (this._browser.browserType().name() === 'chromium') { this.geolocation = position; await Promise.all(this.pages().map((page) => (page.driver as any).client.send('Emulation.setGeolocationOverride', position ? { accuracy: 0, ...position } : {}))) }
+    if (this._browser.browserType().name() === 'chromium') { this.geolocation = position; await Promise.all(this._pages().map((page) => (page.driver as any).client.send('Emulation.setGeolocationOverride', position ? { accuracy: 0, ...position } : {}))) }
   }
   /** @internal */ geolocation?: { latitude: number; longitude: number; accuracy?: number } | null
-  async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers }; await this.prepare(); await Promise.all(this.pages().map((page) => page.setExtraHTTPHeaders({}))) }
-  async setHTTPCredentials(given: Login | Login[] | null) { this._spoil('a login'); const credentials = given ? logins(given) : undefined; this._emulation = { ...this._emulation, credentials }; await Promise.all(this.pages().map((page) => { page._emulation = { ...page._emulation, credentials }; return page.driver.emulate(page._emulation, ['credentials']) })) }
-  async setOffline(offline: boolean) { this._spoil('offline'); this._emulation = { ...this._emulation, offline }; await Promise.all(this.pages().map((page) => page._setOffline(offline))) }
+  async setExtraHTTPHeaders(headers: Record<string, string>) { this._emulation = { ...this._emulation, headers }; await this.prepare(); await Promise.all(this._pages().map((page) => page.setExtraHTTPHeaders({}))) }
+  async setHTTPCredentials(given: Login | Login[] | null) { this._spoil('a login'); const credentials = given ? logins(given) : undefined; this._emulation = { ...this._emulation, credentials }; await Promise.all(this._pages().map((page) => { page._emulation = { ...page._emulation, credentials }; return page.driver.emulate(page._emulation, ['credentials']) })) }
+  async setOffline(offline: boolean) { this._spoil('offline'); this._emulation = { ...this._emulation, offline }; await Promise.all(this._pages().map((page) => page._setOffline(offline))) }
   async newCDPSession(target: Page | Frame): Promise<CDPSession> { this._spoil('a protocol session'); return new CDPSession(await (target instanceof Page ? target : target._page).driver.session()) }
   isClosed() { return this.closed }
   async close({ reason }: { reason?: string } = {}) {

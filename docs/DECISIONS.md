@@ -150,6 +150,13 @@ A new context means a new process in Chromium, and that one compiles the site's 
 most of what a test costs. So two contexts take turns: while a test runs in one, the other is
 cleared for the next test.
 
+The second one starts cold too, and that has to be earned back at 5 to 11 ms per test. We timed both ways on five test
+suites, and it pays from about 12 tests per worker. The runner knows how many each worker will get, so a worker with fewer keeps
+one context and clears it between two tests (`expectTests` in `src/runner/fixtures.ts`).
+
+The page of the next test is opened before that test starts. It stays out of `context.pages()` until the test asks for a
+page, and only then the `page` event goes out. `tests/api/context.parity.spec.ts` holds that against Playwright.
+
 The next test gets a new `context` object and a new tab. Routes, scripts, bindings and settings belong to the old object
 and end with it. Cookies, storage, databases, caches and service workers are cleared, and the browser is asked
 whether that worked. Permissions, a login the site asked for, a second tab, a dialog that is still open, a page stuck in a loop: whatever
@@ -159,6 +166,21 @@ and looks for them in the four tests behind each.
 
 `isolation: 'strict'` in the config's `use` gives every test a new context, as Playwright does. WebKit and Firefox always
 work that way. Flashwright did this first, and we took the name of its option so that a config fits both.
+
+## The whole Chrome is tested too, 26 December 2026
+
+Our own tests ran in the headless shell, the small Chromium that Playwright starts by default. In a race with nine other tools,
+all in the whole Chrome, Flashwright beat us, 4.5 s against 5.7. The cause was four things that only the whole Chrome does:
+
+- It has a page of its own behind the address bar. Bonker took that for something the test had opened, and so it never
+  passed a context on. Such pages are left alone now.
+- The first empty page of a tab can be there before our scripts are. Without them Bonker can't tell that a page
+  is at rest, and each click took 33 ms instead of 1. They now run in that page when they missed it, in WebKit as well.
+- It asks for `/favicon.ico` by itself. Playwright doesn't show that request, and neither do we now.
+- Its window has a frame, also when nobody sees it.
+
+`bonker.config.ts` has a project `whole-chrome` for the tests that touch any of this, and CI runs it on all three systems.
+Bonker also turns off what Chrome asks Google for as it starts: the time, a search page and a list of accounts.
 
 ## The next worker is made before it is needed
 

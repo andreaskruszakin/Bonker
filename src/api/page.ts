@@ -112,7 +112,7 @@ export class Page extends LocatorOwner implements PageHost {
   /** Whether a page like this one can be told to have nothing left to do. Not with a second tab, a frame, a worker or a
    *  socket, because each of those can change it from outside, and neither can what an owner of the window does be known.
    *  @internal */
-  _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context.pages().length === 1 && this.frameMap.size === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
+  _knowable() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && this._context._pages().length === 1 && this.frameMap.size === 1 && !this.crew.size && !this.live.size && !this.refreshes && !this._context.serviceWorkers().length }
   /** Whether a click may end the transition that carries its element. Not when somebody watches, in a window or a video.
    *  @internal */
   _arrives() { return patience.ms > 0 && Boolean(this._context.browser()?._ours) && !this._context._options.waitForAnimations && !this.video() }
