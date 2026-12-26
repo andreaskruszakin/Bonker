@@ -43,18 +43,42 @@ Waiting less than Playwright broke real tests, so these rules hold:
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
   Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
   a short animation right after the click, and WebKit missed it in 27% of the runs.
-- That look, and the next action on an element, first let the page take 20 turns, 100 ms at most. React applies a
+- That look, and the next action on an element, first let the page take 20 turns, half a second at most. React applies a
   slow change in slices, and our one message fell between two of them: a test that filtered a list and pressed
   the arrow got the old list in 13 of 24 runs on a development server. Playwright passed because it sends more
-  messages and arrives later. An idle page takes 20 turns in well under a millisecond.
+  messages and arrives later. An idle page takes 20 turns in well under a millisecond. The limit was 100 ms at
+  first. With an eighth of a processor each, half of our own runs reached it in WebKit and read the old list.
 - Tab, and the key after a Tab, wait a frame when the focus is on nothing or on something hidden. A dialog's
   focus trap has a hidden guard past its last field, and puts the focus back a frame after Tab got there. Bonker
   sent the next Tab a millisecond later, and the focus walked out of the dialog in 42 of 90 runs on a busy
   machine. Playwright takes a few milliseconds per key, so it fell into the same gap in 11 of 280. We tried a
   frame after every key first. A test with 230 arrow presses ran out of its 30 seconds.
+- Enter and Space wait until the page has answered the keys before them (`Page.answered`). A long menu draws only
+  the rows in view, so 25 arrows leave it highlighting a row that isn't on the page yet, and an Enter in the same
+  frame runs nothing. With a busy processor that test failed 18 times in 24 here and 11 times in 24 in Playwright.
+  It now fails in none. The arrows themselves still go out back to back, because a frame after every key made a
+  test with 230 of them time out.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.
+
+## An agent's command does nothing twice, 26 December 2026
+
+An agent types a command, reads the answer and thinks for a few seconds. `playwright cli` needs 540 ms per
+command. Bonker's took 170, and half of that was waste, which we only saw once we timed Vercel's
+`agent-browser`, a compiled program that needs 60. Now it is 80.
+
+- The command that is typed loads two small files and sends one line. The heavy part of the package loads
+  in the background process that holds the browser. Keep it that way: an import at the top of `src/cli.ts` is
+  paid for on every command.
+- That process gets ready for the next command while the agent thinks (`Session.ready`). It does the waiting
+  a new page needs before its first click.
+- It also keeps note of when the page last changed (`Engine.watch`). A picture used to watch each page for
+  100 ms to be sure that it was still, and so did the answer to `open`. Now only a page that moved a moment
+  ago is watched. A script that moves something changes its style, and that counts as a change.
+- For the same reason a wrong name fails at once. The agent has been thinking for seconds, so what isn't there by
+  now isn't coming. `bonker expect` and `bonker wait` still look for their full time, because a wrong "no" from
+  them would read as a fault in the app.
 
 ## Stop when nothing can change any more
 
@@ -65,11 +89,21 @@ error names what comes closest. A timer longer than 5 seconds that shows nothing
 this gets wrong, so a timeout in the test or the config is always kept in full, and `--patient` turns
 the early stop off.
 
+- An open WebSocket or event stream means that the server can still push something, so the wait gets its full
+  time. The one a development server keeps for reloading doesn't count (`reloads` in `src/api/page.ts`). Without
+  that, no page on Vite or Next would ever be still.
+- Changes inside web components count. The page's own observer doesn't hear them, and nothing announces a new
+  component, so `Changes.widen` looks for them before a wait ends.
+- A style written to the root element doesn't count. Our design system shifts a theme colour there twice a second,
+  and because of it no wait on that site ever ended early.
+
 ## Warm servers go away by themselves
 
 Starting the dev server was the longest part of a run with one test in it. `--warm` leaves it up, in a
-small process of its own that counts the quiet time and stops it after 10 minutes. It starts over when
-the config, `package.json`, the lockfile or an `.env` file changes. A command with `build` in it is
+small process of its own that counts the quiet time and stops it after 10 minutes. Quiet means that no
+run used it and nobody is connected to it. The first version counted only runs with `--warm`, and one
+night it stopped a server halfway through a run that had reused it without the flag. It starts over
+when the config, `package.json`, the lockfile or an `.env` file changes. A command with `build` in it is
 never kept, because its output would be old. It's a switch and not the default, since a server that
 outlives its command surprises people.
 

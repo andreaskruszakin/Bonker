@@ -54,6 +54,8 @@ export class FirefoxBrowser implements BrowserDriver {
     this.pipe.abandon(sessionId)
     page?.destroyed()
   }
+  /** Closes a page without waiting for it to say so. */
+  drop(page: FirefoxPage) { void page.close(false); this.detached(page.sessionId, page.id) }
   private downloadCreated({ uuid, pageTargetId, frameId, url, suggestedFileName }: Json) {
     const page = this.pages.get(pageTargetId)
     if (!page) return
@@ -142,8 +144,7 @@ class FirefoxContext implements ContextDriver {
   async newPage() {
     const { targetId } = await this.send('newPage')
     const page = this.browser.page(targetId)!
-    await page.ready
-    return page
+    try { await page.ready; return page } catch (error) { if (page.crashed) this.browser.drop(page); throw error }
   }
   async cookies() {
     const { cookies } = await this.send('getCookies')
@@ -228,6 +229,7 @@ class FirefoxPage implements PageDriver {
   readonly ready: Promise<void>
   /** The page is past its first document, so it counts as one. */
   started = false
+  crashed = false
   readonly events = new Hub()
   private settle!: { resolve: () => void; reject: (error: Error) => void }
   private mainFrameId = ''
@@ -245,7 +247,7 @@ class FirefoxPage implements PageDriver {
   private scripts: string[] = []
   private clockOffset?: number
 
-  constructor(readonly browser: FirefoxBrowser, readonly context: FirefoxContext, private readonly sessionId: string, readonly id: string, readonly openerId?: string) {
+  constructor(readonly browser: FirefoxBrowser, readonly context: FirefoxContext, readonly sessionId: string, readonly id: string, readonly openerId?: string) {
     this.ready = new Promise((resolve, reject) => { this.settle = { resolve, reject } })
     this.ready.catch(() => {})
     this.listen()
@@ -334,7 +336,7 @@ class FirefoxPage implements PageDriver {
       const realm = this.realms.get(executionContextId)
       if (realm) this.host.fileChooserOpened(realm.frameId, { objectId: toRemote(realm, element).objectId }, false)
     })
-    on('Page.crashed', () => this.host.crashed())
+    on('Page.crashed', () => { this.crashed = true; this.settle.reject(new Error('Page crashed')); this.host.crashed() })
     on('Page.screencastFrame', ({ data, timestamp }) => {
       this.post('Page.screencastFrameAck')
       // Firefox counts from its own start. The first frame ties that to the time of day.

@@ -5,7 +5,7 @@ import { stripVTControlCharacters } from 'node:util'
 import { sleep } from '../api/util.ts'
 import { runCommand } from '../engine/tree.ts'
 import type { WebServer } from './config.ts'
-import { canStay, warmServer } from './warm.ts'
+import { canStay, isKept, warmServer } from './warm.ts'
 
 const answers = (url: string, insecure?: boolean) => new Promise<boolean>((done) => {
   const request = (url.startsWith('https:') ? httpsGet : httpGet)(url, { headers: { accept: '*/*' }, ...(insecure && { rejectUnauthorized: false }) } as object, (response) => { response.resume(); const code = response.statusCode ?? 0; done((code >= 200 && code < 404)) })
@@ -22,7 +22,7 @@ export class ServerPool {
   private readonly running: ReturnType<typeof runCommand>[] = []
   private readonly kept: (() => void)[] = []
   /** With `warm`, servers stay up after the run and the next one finds them. */
-  constructor(private readonly log: (text: string) => void, private readonly warm: { configFile?: string } | undefined) {}
+  constructor(private readonly log: (text: string) => void, private readonly warm: boolean, private readonly configFile?: string) {}
   async start(servers: WebServer[]) {
     // Whatever stops the run also stops the servers it started, and only those.
     process.once('exit', () => { for (const { end } of this.running) end(true) })
@@ -30,10 +30,12 @@ export class ServerPool {
   }
   private async one(server: WebServer) {
     const where = server.url ?? `http://localhost:${server.port}`
-    if (this.warm && canStay(server)) return this.keep(server, where, this.warm.configFile)
+    if (this.warm && canStay(server)) return this.keep(server, where)
     const place = server.url !== undefined || server.port !== undefined
     if (place && (await isUp(server))) {
-      if (server.reuseExistingServer) return
+      const ours = isKept(server)
+      if (server.reuseExistingServer) return ours ? this.keep(server, where) : undefined
+      if (ours) throw new Error(`${where} is already used by the server that \`bonker test --warm\` left up. Run with --warm again, or stop it with \`bonker servers stop\`.`)
       throw new Error(`${where} is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.`)
     }
     const started = runCommand(server.command, { cwd: server.cwd, env: { ...process.env, PLAYWRIGHT_TEST: '1', ...server.env } as NodeJS.ProcessEnv })
@@ -68,9 +70,10 @@ export class ServerPool {
       await sleep(40)
     }
   }
-  private async keep(server: WebServer, where: string, configFile?: string) {
+  /** Uses a server that stays up between runs, and marks it as used for as long as this run lasts. */
+  private async keep(server: WebServer, where: string) {
     const start = performance.now()
-    const found = await warmServer(server, configFile, () => isUp(server))
+    const found = await warmServer(server, this.configFile, () => isUp(server))
     if (found === 'taken') { if (server.reuseExistingServer) return; throw new Error(`${where} is already used by something Bonker did not start. Stop it, or set reuseExistingServer: true in config.webServer.`) }
     const limit = server.timeout ?? 60_000
     while (!(await isUp(server))) {

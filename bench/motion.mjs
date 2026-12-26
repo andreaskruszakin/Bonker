@@ -54,6 +54,16 @@ async function open(lib, engine, context = {}) {
   await page.setContent(html)
   return { browser, owner, page, go: page.getByRole('button') }
 }
+async function video(engine, folder, fps) {
+  const { browser, owner, page, go } = await open(playwright, engine, { recordVideo: { dir: folder, size, fps } })
+  await page.waitForTimeout(300)
+  await go.click()
+  await page.waitForTimeout(900)
+  await owner.close()
+  const samples = edges(await page.video().path())
+  await browser.close()
+  return score(samples)
+}
 const ways = {
   async 'playwright boundingBox'(engine) {
     const { browser, page, go } = await open(playwright, engine)
@@ -74,16 +84,8 @@ const ways = {
     await browser.close()
     return score(samples)
   },
-  async 'playwright video'(engine, folder) {
-    const { browser, owner, page, go } = await open(playwright, engine, { recordVideo: { dir: folder, size } })
-    await page.waitForTimeout(300)
-    await go.click()
-    await page.waitForTimeout(900)
-    await owner.close()
-    const samples = edges(await page.video().path())
-    await browser.close()
-    return score(samples)
-  },
+  'playwright video': (engine, folder) => video(engine, folder),
+  'playwright video 60 fps': (engine, folder) => video(engine, folder, 60),
   async 'bonker track'(engine) {
     const { browser, page, go } = await open(bonker, engine)
     const { samples } = await page.track(page.locator('#box'), { during: () => go.click(), duration: 600 })

@@ -176,8 +176,9 @@ test('two tests with one lock never run at the same time', async () => {
   write('e2e/more.spec.ts', "import { test } from '@playwright/test'\nimport { work } from './diary'\ntest.describe.configure({ lock: 'mail' })\ntest('locks g', () => work('g'))\ntest('locks h', () => work('h'))\n")
   for (const tool of ['bonker', 'playwright'] as const) {
     process.env.DIARY = join(folder, `${tool}.txt`)
-    const { code } = await run(tool, folder, 'locks', 'more')
+    const { code, out } = await run(tool, folder, 'locks', 'more')
     expect([tool, code]).toEqual([tool, 0])
+    expect(out).toContain('Running 8 tests using 4 workers')
     const lines = read(`${tool}.txt`)
     expect([tool, lines.length]).toEqual([tool, 16])
     expect([tool, most(lines, ['a', 'b', 'c', 'g', 'h'])]).toEqual([tool, 1])

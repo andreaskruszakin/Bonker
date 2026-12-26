@@ -12,7 +12,10 @@ let heard: string[] = []
 const frame = (kind: number, body: Buffer) => Buffer.concat([Buffer.from([0x80 | kind, body.length]), body])
 
 test.beforeAll(async () => {
-  server = createServer((_request, response) => { response.writeHead(200, { 'content-type': 'text/html' }); response.end('<title>Chat</title><ul></ul>') })
+  server = createServer((request, response) => {
+    if (request.url === '/events') { response.writeHead(200, { 'content-type': 'text/event-stream' }); response.write(':\n\n'); setTimeout(() => response.write('data: Report ready\n\n'), 6500); return }
+    response.writeHead(200, { 'content-type': 'text/html' }); response.end('<title>Chat</title><ul></ul>')
+  })
   server.on('upgrade', (request, socket) => {
     open.add(socket)
     const key = createHash('sha1').update(`${request.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
@@ -34,6 +37,7 @@ test.beforeAll(async () => {
           const text = Buffer.from(body).toString()
           heard.push(text)
           if (text === 'leave') { leaving = true; socket.write(frame(8, Buffer.concat([Buffer.from([0x0f, 0xa1]), Buffer.from('bye')]))) }
+          else if (text === 'work') setTimeout(() => socket.write(frame(1, Buffer.from('Report ready'))), 6500)
           else socket.write(frame(1, Buffer.from(`server: ${text}`)))
         }
       }
@@ -196,4 +200,15 @@ test('wrong uses of a route say so', async ({ page }) => {
   await expect.poll(() => said).toHaveLength(2)
   expect(said[0]).toContain('Already connected to the server')
   expect(said[1]).toContain('connectToServer must be called on the page-side WebSocketRoute')
+})
+
+// Nothing on the page moves for longer than five seconds, and the server still has something to say. The address
+// has no http in front, which a test may leave out for a server on this machine.
+for (const [name, listen] of [
+  ['a WebSocket', `const socket = new WebSocket(location.origin.replace('http', 'ws')); socket.onopen = () => socket.send('work'); socket.onmessage = ({ data }) => show(data)`],
+  ['an event stream', `new EventSource('/events').onmessage = ({ data }) => show(data)`],
+]) test(`a click waits for what comes over ${name}`, async ({ page }) => {
+  await page.goto(base)
+  await page.evaluate(`const show = (text) => { document.body.innerHTML = '<button>' + text + '</button>' }; ${listen}; undefined`)
+  await page.getByRole('button', { name: 'Report ready' }).click()
 })

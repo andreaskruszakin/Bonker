@@ -37,7 +37,7 @@ const nameMatcher = (match: TextMatch): ((value: string) => boolean) => {
 }
 
 /** Every open shadow root under a node, outermost first. */
-function shadowRoots(root: Root): ShadowRoot[] {
+export function shadowRoots(root: Root): ShadowRoot[] {
   const found: ShadowRoot[] = []
   const scan = (node: Root) => {
     if ((node as Element).shadowRoot) { found.push((node as Element).shadowRoot!); scan((node as Element).shadowRoot!) }

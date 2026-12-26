@@ -52,8 +52,10 @@ export class Pipe {
   constructor(command: string, args: string[], env: NodeJS.ProcessEnv) {
     // First, or a signal that lands between the two leaves the browser behind.
     watchForTheEnd()
-    // Closing the browser takes its helpers with it.
-    this.process = spawn(command, args, { ...ownTree, stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
+    // Closing the browser takes its helpers with it. What it prints is read and thrown away here, because about
+    // one Firefox in 60 on Windows can't open a page when its output goes nowhere: 25 of 1,440, and 0 of 480 like this.
+    this.process = spawn(command, args, { ...ownTree, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'], env })
+    this.process.stdout!.resume()
     // One that says nothing for a second may be hanging, and then it won't see its pipe close either.
     // WebKit does that on a Mac when nobody is signed in on the screen. Windows ends it for us.
     if (!windows) this.silent = setTimeout(() => endWithUs(this.process), 1000).unref()

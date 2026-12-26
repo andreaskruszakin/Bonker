@@ -138,6 +138,11 @@ Bonker SHALL drive the Chromium, WebKit and Firefox builds that Playwright insta
 - **WHEN** someone runs `bonker doctor` or opens Firefox on a machine without that build
 - **THEN** the answer names Firefox and says `npx playwright install firefox`
 
+#### Scenario: A Firefox page dies while it starts
+
+- **WHEN** the process behind a new page crashes before anything has run in it
+- **THEN** `newPage` fails with "Page crashed", and nobody waits for the page
+
 #### Scenario: A picture without a background in Firefox
 
 - **WHEN** a test asks for a screenshot with `omitBackground` in Firefox
@@ -167,6 +172,11 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** the page replaces the button several times while it starts, and a test presses Enter on it
 - **THEN** Enter reaches the button that stays
 
+#### Scenario: Enter right after the arrow keys
+
+- **WHEN** a test presses an arrow 25 times in a menu that draws only the rows in view, and then Enter
+- **THEN** Enter goes out once the page has drawn the highlighted row
+
 #### Scenario: A page that builds itself in pieces
 
 - **WHEN** a test reads an element on the line after `goto` and the page still adds elements in slices or on a short timer
@@ -181,10 +191,35 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** a test looks for a button named "Save changes" and the page has one named "Save"
 - **THEN** the error gives the locator of that button
 
+#### Scenario: A button that was renamed
+
+- **WHEN** no name on the page is like the one a test looks for
+- **THEN** the error lists the elements with that role, the ones a person can click now before the ones that are inert or behind a dialog
+
+#### Scenario: A server that can still push
+
+- **WHEN** nothing on the page changes for longer than 5 seconds and the app holds a WebSocket or an event stream open
+- **THEN** the wait gets its full time, and the connection a development server uses for reloading doesn't count
+
+#### Scenario: An app inside a web component
+
+- **WHEN** only the inside of a web component changes
+- **THEN** the page doesn't count as still
+
+#### Scenario: A click that goes through the element
+
+- **WHEN** the element is inside something `inert`, or has `pointer-events: none`
+- **THEN** the error names the element that carries it
+
+#### Scenario: The same failure in another browser
+
+- **WHEN** a test fails in WebKit with the same message as in Chromium
+- **THEN** the second one takes one line that points to the first
+
 #### Scenario: A page where nothing happens
 
 - **WHEN** a locator finds nothing, no timeout was chosen, and the page has been still for 5 seconds without a request, an animation or a busy region
-- **THEN** the test fails then, and says that the wait was cut short
+- **THEN** the test fails then, and says how long it waited, out of how long, and why it stopped
 
 #### Scenario: A timeout somebody chose
 
@@ -202,8 +237,18 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 #### Scenario: Nobody comes back
 
-- **WHEN** 10 minutes pass without a run
+- **WHEN** 10 minutes pass without a run on the server and without a connection to it
 - **THEN** the kept servers stop
+
+#### Scenario: Somebody else uses the server
+
+- **WHEN** a run without `--warm` reuses the server, or a page is open on it
+- **THEN** it stays up until 10 minutes after they are done
+
+#### Scenario: A test that fails by itself
+
+- **WHEN** `bonker flaky` sees the test fail with nothing around it
+- **THEN** it stops there, names a line of the test that waits for a length of time if there is one, and leaves the list for `--last-failed` as it was
 
 #### Scenario: Looking at a failure
 
@@ -266,6 +311,16 @@ A command that acts SHALL answer with what changed on the page, console errors a
 - **WHEN** a click makes the page log an error
 - **THEN** the answer to that click has a line that starts with `!` and holds the error
 
+#### Scenario: A name that isn't there
+
+- **WHEN** nothing on the page has changed for 2 seconds, nothing is loading, and an agent clicks a name that isn't on it
+- **THEN** the command fails at once and lists what is on the page
+
+#### Scenario: A button that a request will bring
+
+- **WHEN** the page is still waiting for a request and the button isn't there yet
+- **THEN** the click waits for it, up to its limit
+
 #### Scenario: A link that scrolls the page
 
 - **WHEN** a click makes the page scroll by more than half a window
@@ -288,6 +343,16 @@ A command that acts SHALL answer with what changed on the page, console errors a
 
 - **WHEN** a command opens a panel that takes 300 ms and the next one is `bonker shot`
 - **THEN** the picture shows the panel at rest
+
+#### Scenario: A page that has been still since the last command
+
+- **WHEN** nothing on the page has changed, scrolled or loaded for 100 ms before `bonker shot` arrives
+- **THEN** the picture is taken after two frames that look the same, without watching the page any longer
+
+#### Scenario: A script that moves something
+
+- **WHEN** a click makes a script move a box for 600 ms and the next command is `bonker shot`
+- **THEN** the picture shows the box where it ends up
 
 #### Scenario: The file cannot be written
 

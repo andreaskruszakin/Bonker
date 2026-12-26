@@ -4,119 +4,131 @@ const results = {
   "checkout": {
    "chromium": {
     "bonker": {
-     "ms": 362,
-     "cpu": 436,
-     "memory": 155
+     "ms": 359,
+     "cpu": 393,
+     "memory": 145
     },
     "playwright": {
-     "ms": 598,
-     "cpu": 849,
-     "memory": 238
+     "ms": 562,
+     "cpu": 725,
+     "memory": 209
     },
     "less": {
-     "ms": 39,
-     "cpu": 49,
-     "memory": 35
+     "ms": 36,
+     "cpu": 46,
+     "memory": 31
     },
-    "won": 15,
-    "of": 15
+    "won": 10,
+    "of": 10
    },
    "webkit": {
     "bonker": {
-     "ms": 606,
-     "cpu": 1056,
-     "memory": 292
+     "ms": 573,
+     "cpu": 1000,
+     "memory": 278
     },
     "playwright": {
-     "ms": 845,
-     "cpu": 1448,
-     "memory": 376
+     "ms": 783,
+     "cpu": 1300,
+     "memory": 344
     },
     "less": {
-     "ms": 28,
-     "cpu": 27,
-     "memory": 22
+     "ms": 27,
+     "cpu": 23,
+     "memory": 19
     },
-    "won": 15,
-    "of": 15
+    "won": 10,
+    "of": 10
    }
   },
   "counter": {
    "chromium": {
     "bonker": {
-     "ms": 1554,
-     "cpu": 1281,
-     "memory": 152
+     "ms": 1504,
+     "cpu": 1206,
+     "memory": 144
     },
     "playwright": {
-     "ms": 1870,
-     "cpu": 1992,
-     "memory": 238
+     "ms": 1700,
+     "cpu": 1753,
+     "memory": 214
     },
     "less": {
-     "ms": 17,
-     "cpu": 36,
-     "memory": 36
+     "ms": 12,
+     "cpu": 31,
+     "memory": 33
     },
-    "won": 15,
-    "of": 15
+    "won": 10,
+    "of": 10
    },
    "webkit": {
     "bonker": {
-     "ms": 2054,
-     "cpu": 2801,
-     "memory": 282
+     "ms": 1884,
+     "cpu": 2394,
+     "memory": 266
     },
     "playwright": {
-     "ms": 2146,
-     "cpu": 2444,
-     "memory": 371
+     "ms": 2070,
+     "cpu": 2193,
+     "memory": 338
     },
     "less": {
-     "ms": 4,
-     "cpu": -15,
-     "memory": 24
+     "ms": 9,
+     "cpu": -9,
+     "memory": 21
     },
-    "won": 14,
-    "of": 15
+    "won": 10,
+    "of": 10
    }
   }
  },
  "motion": {
   "playwright boundingBox": {
    "chromium": {
-    "px": 44.746,
-    "worst": 45.935,
+    "px": 49.269,
+    "worst": 50.016,
     "positions": 19
    },
    "webkit": {
-    "px": 2.937,
-    "worst": 9.079,
-    "positions": 113
+    "px": 3.109,
+    "worst": 579.492,
+    "positions": 220
    }
   },
   "playwright script": {
    "chromium": {
-    "px": 0.006,
-    "worst": 0.241,
+    "px": 0.012,
+    "worst": 0.102,
     "positions": 19
    },
    "webkit": {
-    "px": 0.23,
-    "worst": 3.03,
+    "px": 0,
+    "worst": 1.188,
     "positions": 20
    }
   },
   "playwright video": {
    "chromium": {
-    "px": 66.255,
-    "worst": 108.589,
+    "px": 108.679,
+    "worst": 108.679,
     "positions": 9
    },
    "webkit": {
-    "px": 99.902,
-    "worst": 123.009,
+    "px": 95,
+    "worst": 103,
     "positions": 10
+   }
+  },
+  "playwright video 60 fps": {
+   "chromium": {
+    "px": 1.621,
+    "worst": 1.934,
+    "positions": 19
+   },
+   "webkit": {
+    "px": 77.021,
+    "worst": 86.784,
+    "positions": 20
    }
   },
   "bonker track": {
@@ -144,24 +156,43 @@ const results = {
    }
   }
  },
+ "steps": {
+  "seconds": {
+   "bonker": 0.486,
+   "playwright": 3.262
+  },
+  "read": {
+   "bonker": 613,
+   "playwright": 1733
+  },
+  "less": 85
+ },
+ "mistakes": {
+  "tests": 12,
+  "seconds": {
+   "bonker": 16,
+   "playwright": 92
+  },
+  "less": 82
+ },
  "suites": [
   {
    "name": "A design system's own suite",
    "tests": 700,
    "seconds": {
-    "bonker": 387,
-    "playwright": 520
+    "bonker": 501,
+    "playwright": 540
    },
-   "less": 26
+   "less": 7
   },
   {
-   "name": "Our parity file",
-   "tests": 54,
+   "name": "Our own parity file",
+   "tests": 58,
    "seconds": {
-    "bonker": 7,
-    "playwright": 16
+    "bonker": 5,
+    "playwright": 8
    },
-   "less": 54
+   "less": 40
   }
  ]
 };

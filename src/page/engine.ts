@@ -3,7 +3,7 @@
 import {
   cached, checkedState, descriptionOf, isAriaHidden, isDisabled, isReadOnly, isVisible, nameOf, parentOf, roleOf, squash, styleOf, textOf,
 } from './dom.ts'
-import { query, refOf, toRegExp, type Step } from './select.ts'
+import { query, refOf, shadowRoots, toRegExp, type Step } from './select.ts'
 import { snapshot, type SnapshotOptions } from './snapshot.ts'
 import { filmControl, track } from './motion.ts'
 import { Values } from './values.ts'
@@ -34,9 +34,12 @@ type Failure = { failed: string; log?: string }
 const oneLine = (text: string, max = 100) => { const flat = text.replace(/\s+/g, ' ').trim(); return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat }
 
 /** `<button id="go" class="big">Go</button>`, short enough to read in an error. */
-export function describe(element: Element) {
+const opening = (element: Element) => {
   const attributes = [...element.attributes].filter(({ name }) => name !== 'style').map(({ name, value }) => (value === '' ? name : `${name}="${oneLine(value, 60)}"`)).sort((a, b) => a.length - b.length)
-  const open = oneLine(`${element.localName}${attributes.length ? ` ${attributes.join(' ')}` : ''}`, 200)
+  return oneLine(`${element.localName}${attributes.length ? ` ${attributes.join(' ')}` : ''}`, 200)
+}
+export function describe(element: Element) {
+  const open = opening(element)
   const text = oneLine(element.textContent ?? '', 50)
   return element.childElementCount || text ? `<${open}>${element.childElementCount && !text ? '…' : text}</${element.localName}>` : `<${open}/>`
 }
@@ -47,24 +50,50 @@ type Check<T> = () => { done: T } | { wait: string }
 export type Limit = number | { most: number; still: number }
 const most = (limit: Limit) => (typeof limit === 'number' ? limit : limit.most)
 const less = (limit: Limit, left: number): Limit => (typeof limit === 'number' ? left : { ...limit, most: left })
+const arriving = () => document.readyState !== 'complete' || [document, ...shadowRoots(document)].some((root) => root.querySelector('[aria-busy=true]') || root.getAnimations().some((animation) => animation.playState === 'running'))
+/** Hears of every change in the page, inside its web components too. */
+class Changes {
+  private readonly heard = new WeakSet<ShadowRoot>()
+  private readonly observer: MutationObserver
+  private readonly every = { subtree: true, childList: true, attributes: true, characterData: true }
+  constructor(note: (records: MutationRecord[]) => void) { this.observer = new MutationObserver(note); this.observer.observe(document, this.every) }
+  /** Starts on the web components that have come since the last time. True when there were any: nothing
+   *  announces them, so nobody knows yet whether they are still. */
+  widen(): boolean {
+    const found = shadowRoots(document).filter((root) => !this.heard.has(root))
+    for (const root of found) { this.heard.add(root); this.observer.observe(root, this.every) }
+    return found.length > 0
+  }
+  end() { this.observer.disconnect() }
+}
+/** Whether a change can be a sign that something is on its way. Pages that shift a theme's colours write to the
+ *  style of the root for as long as they are open, and that never brings an element. */
+const stirs = (records: MutationRecord[]) => records.some(({ type, attributeName, target }) => type !== 'attributes' || attributeName !== 'style' || (target !== document.documentElement && target !== document.body))
+/** When the page last changed, once `Engine.watch` keeps note of it, and when it last did so in a way that counts for `stirs`. */
+let changed: number | undefined
+let stirred: number | undefined
+let changes: Changes | undefined
 class Stillness {
-  private moved = real().now()
-  private readonly observer?: MutationObserver
+  private moved = stirred ?? real().now()
+  private readonly changes?: Changes
+  private wide = false
   readonly ms: number
   constructor(limit: Limit) {
     this.ms = typeof limit === 'number' ? 0 : limit.still
-    if (!this.ms) return
-    this.observer = new MutationObserver(() => { this.moved = real().now() })
-    this.observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+    if (this.ms) this.changes = new Changes((records) => { if (stirs(records)) this.moved = real().now() })
   }
   /** A spinner, a moving element or a half-loaded page all mean that something is still coming. */
   over(): boolean {
-    if (!this.ms || real().now() - this.moved < this.ms) return false
-    const busy = document.readyState !== 'complete' || document.querySelector('[aria-busy=true]') || document.getAnimations().some((animation) => animation.playState === 'running')
+    if (!this.ms) return false
+    // Not in the constructor, because most waits are over at the first look.
+    if (!this.wide) { this.wide = true; this.changes!.widen() }
+    if (real().now() - this.moved < this.ms) return false
+    if (this.changes!.widen()) { this.moved = real().now(); return false }
+    const busy = arriving()
     if (busy) this.moved = real().now() - this.ms + 500
     return !busy
   }
-  end() { this.observer?.disconnect() }
+  end() { this.changes?.end() }
 }
 /**
  * Runs `check` until it is done. A change in the page wakes it at once; a slow timer covers what
@@ -166,7 +195,14 @@ function hits(target: Element, hit: Element | null | undefined): true | string {
   // Name the outermost layer that is not also around the target: that is the overlay in the way.
   let layer = hit
   for (const element of chain) if (!element.contains(target)) layer = element
-  return layer === hit ? `${describe(hit)} intercepts pointer events` : `${describe(hit)} from ${describe(layer)} subtree intercepts pointer events`
+  const what = layer === hit ? `${describe(hit)} intercepts pointer events` : `${describe(hit)} from ${describe(layer)} subtree intercepts pointer events`
+  // Nothing lies on top in these two cases. The click goes through the target, and what gets it is not to blame.
+  const inert = target.closest('[inert]')
+  if (inert) return `${what}, because ${inert === target ? 'the element' : `<${opening(inert)}>`} is inert`
+  if (getComputedStyle(target).pointerEvents !== 'none') return what
+  let source = target
+  for (let above = parentOf(source); above && getComputedStyle(above).pointerEvents === 'none'; above = parentOf(above)) source = above
+  return `${what}, because ${source === target ? 'the element' : `<${opening(source)}>`} has pointer-events: none`
 }
 
 function clickablePoint(element: Element, position?: { x: number; y: number }): { x: number; y: number } | string {
@@ -371,7 +407,7 @@ class Engine extends Values {
         })
         if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
+        if (options.stable !== false && !options.force && !this.atRest() && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         if (options.scroll !== 'none') scrollTo(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
@@ -458,6 +494,13 @@ class Engine extends Values {
     if (!at || at === document.body || at === document.documentElement || at.getAttribute('aria-hidden') === 'true' || !isVisible(at)) await this.drawn(most)
     return true
   }
+  /** Resolves once the page has drawn a frame after the last input and done the work that frame set off,
+   *  such as a list that draws more rows when it scrolls. */
+  async answered(most: number) {
+    await this.inFrame(() => {}, most)
+    await this.turns(20)
+    return true
+  }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
   drawn(most = 50) { return new Promise<boolean>((resolve) => { const clock = real(); clock.requestAnimationFrame(() => clock.setTimeout(() => resolve(true), 0)); clock.setTimeout(() => resolve(false), most) }) }
   /** Runs `work` in the next frame, or after `most` milliseconds without one: after everything the page does
@@ -465,11 +508,8 @@ class Engine extends Values {
    *  because a browser reports sizes last, once every animation callback of the frame has run. */
   async inFrame<T>(work: () => T, most: number): Promise<T> {
     const clock = real()
-    // What the input set off in slices comes first: a list that React filters a little at a time, say. An idle
-    // page takes these turns in well under a millisecond.
-    const late = clock.now() + 100
-    await this.turns(20, () => clock.now() > late)
-    await new Promise<void>((resolve) => {
+    // Asked for before the turns below, or the look would just miss this frame and wait for the one after.
+    const frame = new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
       clock.requestAnimationFrame(() => {
         const last = new ResizeObserver(() => { last.disconnect(); clock.clearTimeout(late); resolve() })
@@ -477,6 +517,12 @@ class Engine extends Values {
         clock.setTimeout(resolve, 0)
       })
     })
+    // What the input set off in slices comes first: a list that React filters a little at a time, say. An idle
+    // page takes these turns in well under a millisecond. The limit is for a page that never rests: a starved
+    // machine needs 300 ms for work that takes 40 on a quiet one.
+    const late = clock.now() + 500
+    await this.turns(20, () => clock.now() > late)
+    await frame
     return work()
   }
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
@@ -730,6 +776,28 @@ class Engine extends Values {
   finishMotion() { let count = 0; for (const animation of document.getAnimations()) if (animation.playState === 'running' && animation.playbackRate && Number.isFinite(animation.effect?.getComputedTiming().endTime as number)) { try { animation.finish(); count++ } catch {} } return count }
   /** The engine draws a fresh frame for a picture by itself, so only fonts are worth a wait. */
   async painted() { await document.fonts?.ready; return true }
+  /** Keeps note of when the page last changed or scrolled, so that a picture asked for a while later doesn't
+   *  have to watch a page that has been still all along. For a session that stays open between commands. */
+  watch() {
+    if (changes) { if (changes.widen()) changed = stirred = real().now(); return }
+    const clock = real()
+    const note = () => { changed = stirred = clock.now() }
+    note()
+    changes = new Changes((records) => { if (stirs(records)) note(); else changed = clock.now() })
+    changes.widen()
+    for (const event of ['load', 'scroll', 'transitionend', 'animationend']) document.addEventListener(event, note, { capture: true, passive: true })
+    addEventListener('resize', note)
+    document.fonts?.addEventListener('loadingdone', note)
+  }
+  /** Nothing has changed for `ms` milliseconds and nothing is about to, as far as `watch` can tell. */
+  atRest(ms = 100) { return this.restingSince(changed, ms) }
+  /** The same for something that isn't there: nothing is on its way. */
+  idle(ms: number) { return this.restingSince(stirred, ms) }
+  private restingSince(last: number | undefined, ms: number) {
+    if (last === undefined || real().now() - last < ms) return false
+    if (changes!.widen()) { changed = stirred = real().now(); return false }
+    return !arriving()
+  }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {
     let before = ''
@@ -743,8 +811,8 @@ class Engine extends Values {
       if (images.length) return { wait: `${images.length} image(s) loading` }
       const now = [...document.querySelectorAll('body *')].slice(0, 4000).map((element) => { const rect = element.getBoundingClientRect(); return `${rect.x | 0},${rect.y | 0},${rect.width | 0},${rect.height | 0}` }).join()
       // A smooth scroll hardly moves in its first frames, so two frames alike don't mean it is over.
-      if (now !== before) { before = now; since = clock.now(); return { wait: 'layout is moving' } }
-      return clock.now() - since >= 100 ? { done: true } : { wait: 'layout is moving' }
+      if (now !== before) { since = before ? clock.now() : changed ?? clock.now(); before = now; return { wait: 'layout is moving' } }
+      return clock.now() - Math.max(since, changed ?? 0) >= 100 ? { done: true } : { wait: 'layout is moving' }
     }))
   }
   /** Where the page is scrolled to, in the window or in the one large box that scrolls instead of it. */
@@ -755,10 +823,18 @@ class Engine extends Values {
     for (const element of document.querySelectorAll('body *')) if (element.clientHeight > innerHeight / 2 && element.scrollHeight > Math.max(element.clientHeight + 1, best === root ? 0 : best.scrollHeight) && /auto|scroll/.test(getComputedStyle(element).overflowY)) best = element
     return best
   }
+  /** What keeps a person from using the page, or a large part of it. An outline lists the controls all the same. */
+  private blocked(): string | undefined {
+    const open = [...document.querySelectorAll('dialog:modal')].at(-1)
+    if (open) return `only the ${nameOf(open) ? `dialog "${nameOf(open)}"` : 'open dialog'} can be used now, not the page behind it`
+    const inert = [...document.querySelectorAll('[inert]')].find((element) => isVisible(element) && element.querySelector('a[href],button,input,select,textarea,[tabindex]'))
+    return inert && `nothing in <${opening(inert)}> can be used now, because it is inert`
+  }
   /** Waits for a scroll that is under way, then says how far down the page is and which heading is on
    *  top. `jumped` is for a click on a link to a place on this page. A smooth scroll there starts on a
    *  later frame, and a busy machine can pause it half-way, so while the place is still far away the
-   *  scroll gets half a second to go on. */
+   *  scroll gets half a second to go on. A page that nobody has looked at yet, and that is at its top,
+   *  isn't scrolling. */
   async view(from: number | undefined, jumped = false, most = 2000) {
     const clock = real()
     const box = this.scroller()
@@ -766,12 +842,12 @@ class Engine extends Values {
     const away = () => place && Math.abs(place.getBoundingClientRect().top) > innerHeight / 2
     if (away()) for (const start = clock.now(); box.scrollTop === from && clock.now() - start < 500;) await new Promise((resolve) => clock.setTimeout(resolve, 16))
     const end = clock.now() + most
-    for (let last = box.scrollTop, since = clock.now(); box.scrollTop !== from && clock.now() < end;) {
+    for (let last = box.scrollTop, since = changed ?? clock.now(); box.scrollTop !== (from ?? 0) && clock.now() < end;) {
       await new Promise((resolve) => clock.setTimeout(resolve, 16))
       if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= (away() ? 500 : 100)) break
     }
     const heading = [...document.querySelectorAll('h1,h2,h3,h4,[role=heading]')].find((element) => { const { top, height } = element.getBoundingClientRect(); return height > 0 && top > -height / 2 && top < innerHeight && isVisible(element) })
-    return { top: Math.round(box.scrollTop), height: innerHeight, heading: heading && squash(textOf(heading).full).slice(0, 80) }
+    return { top: Math.round(box.scrollTop), height: innerHeight, heading: heading && squash(textOf(heading).full).slice(0, 80), blocked: this.blocked() }
   }
   track = (steps: Step[], handles: Element[], options: any) => track(() => query(steps, document, handles), options)
   film = filmControl

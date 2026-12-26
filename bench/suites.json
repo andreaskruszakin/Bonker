@@ -1,32 +1,32 @@
 [
-  {
-    "name": "A design system's own suite",
-    "tests": 700,
-    "bonker": [
-      355,
-      387,
-      459
-    ],
-    "playwright": [
-      463,
-      520,
-      599
-    ],
-    "note": "Its files import `@playwright/test`, and not one line changed. Three runs each, all of them listed in `bench/suites.json`."
-  },
-  {
-    "name": "Our parity file",
-    "tests": 54,
-    "bonker": [
-      7.2,
-      5.4,
-      7.7
-    ],
-    "playwright": [
-      17.0,
-      13.7,
-      15.6
-    ],
-    "note": "Two workers each. You can [run this one yourself](bench/README.md#real-test-suites)."
-  }
+ {
+  "name": "A design system's own suite",
+  "tests": 700,
+  "bonker": [
+   501,
+   538,
+   489
+  ],
+  "playwright": [
+   540,
+   575,
+   525
+  ],
+  "note": "Its files import `@playwright/test`, and not one line changed. Both tools ran at the same moment with the same share of the processor, three times."
+ },
+ {
+  "name": "Our own parity file",
+  "tests": 58,
+  "bonker": [
+   5.1,
+   4.8,
+   4.6
+  ],
+  "playwright": [
+   8.0,
+   8.0,
+   7.8
+  ],
+  "note": "Chromium and WebKit, two workers each. You can [run this one yourself](bench/README.md#real-test-suites)."
+ }
 ]

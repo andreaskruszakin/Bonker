@@ -92,6 +92,25 @@ test('Tab waits until the page has dealt with the last one', async ({ page }) =>
     expect(await page.evaluate(() => document.activeElement!.id)).toBe('first')
   }
 })
+test('Enter waits until the page has drawn the row that the arrows before it highlighted', async ({ page }) => {
+  // A long list draws only the rows in view: an arrow scrolls it, and the next rows arrive a frame later.
+  await page.setContent(`<!doctype html><input id="search"><div id="list" style="height:100px;overflow:auto"><div style="height:4000px;position:relative" id="rows"></div></div><p id="ran"></p><script>
+    let active = 0
+    const draw = () => { rows.innerHTML = ''; const first = Math.floor(list.scrollTop / 20); for (let i = first; i < first + 5; i++) { const row = document.createElement('div'); row.id = 'row' + i; row.style.cssText = 'position:absolute;top:' + i * 20 + 'px'; row.textContent = 'Row ' + i; row.onclick = () => { ran.textContent = row.textContent }; rows.append(row) } }
+    draw()
+    list.onscroll = () => setTimeout(draw)
+    search.onkeydown = ({ key }) => {
+      if (key === 'ArrowDown') list.scrollTop = Math.max(0, ++active - 4) * 20
+      if (key === 'Enter') document.getElementById('row' + active)?.click()
+    }
+  </script>`)
+  await page.locator('#search').focus()
+  for (let lap = 1; lap <= 5; lap++) {
+    for (let step = 0; step < 12; step++) await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    expect(await page.locator('#ran').textContent()).toBe(`Row ${lap * 12}`)
+  }
+})
 test('the next key comes after what the last input set off, also when the page does that in slices', async ({ page }) => {
   // React renders a slow list this way: a few milliseconds at a time, one message to itself per slice.
   await page.setContent(`<!doctype html><input id="search"><p id="list">all</p><p id="chosen"></p><script>

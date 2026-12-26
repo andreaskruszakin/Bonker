@@ -27,12 +27,18 @@ const errorText = (error: TestError, folder: string) => {
   const trace = (error.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 6).map((line) => line.replace(`${pathToFileURL(folder).href}/`, '').replace('file://', '').replace(`${folder}${sep}`, ''))
   return [error.message, error.snippet, trace.join('\n')].filter(Boolean).join('\n\n')
 }
-function failureText(job: Job, config: FullConfig, folder: string): string {
+/** What went wrong in a test, without the lengths of time and the names that differ per browser. */
+const samenessOf = (job: Job) => JSON.stringify([job.test.id, job.results.map(({ errors, status }) => [status, errors.map(({ message, location }) => [message.replace(/\d+(\.\d+)? ?m?s\b/g, 'N'), location?.line])])])
+/** `like` is the number of a failure that reads the same, in another browser. */
+function failureText(job: Job, config: FullConfig, folder: string, like?: number): string {
   const parts = [`${red(`${nameOf(job, config)}`)}`]
+  if (like) parts.push(`Fails the same way as ${like}.`)
   for (const result of job.results.filter((entry) => !isGood(job, entry))) {
-    if (result.retry) parts.push(dim(`Retry #${result.retry}`))
-    if (!result.errors.length) parts.push(result.status === 'passed' ? 'Expected to fail, but passed.' : `Test ${result.status}.`)
-    for (const error of result.errors) parts.push(errorText(error, folder))
+    if (result.retry && !like) parts.push(dim(`Retry #${result.retry}`))
+    if (!like) {
+      if (!result.errors.length) parts.push(result.status === 'passed' ? 'Expected to fail, but passed.' : `Test ${result.status}.`)
+      for (const error of result.errors) parts.push(errorText(error, folder))
+    }
     const context = result.attachments.find((entry) => entry.name === 'error-context.md')
     if (context?.path) parts.push(`Page, console and requests at the moment it failed: ${relative(folder, context.path)}`)
     for (const entry of result.attachments) if (entry !== context && entry.path) parts.push(`${entry.name}: ${relative(folder, entry.path)}`)
@@ -46,7 +52,12 @@ export function summary({ jobs, errors, duration, config, folder }: Run, withFai
   const lines: string[] = []
   const bad = jobs.filter((job) => outcome(job) === 'unexpected')
   const flaky = jobs.filter((job) => outcome(job) === 'flaky')
-  if (withFailures) for (const [index, job] of [...bad, ...flaky].entries()) lines.push(`  ${index + 1}) ${failureText(job, config, folder).trimStart()}`, '')
+  const told = new Map<string, number>()
+  if (withFailures) for (const [index, job] of [...bad, ...flaky].entries()) {
+    const same = samenessOf(job)
+    lines.push(`  ${index + 1}) ${failureText(job, config, folder, told.get(same)).trimStart()}`, '')
+    if (!told.has(same)) told.set(same, index + 1)
+  }
   for (const error of errors) lines.push(red(error.stack ?? error.message), '')
   if (bad.length) lines.push(red(`  ${bad.length} failed`), ...bad.map((job) => `    ${nameOf(job, config)}`))
   if (interrupted) lines.push(yellow(`  ${interrupted} interrupted`))
@@ -55,10 +66,7 @@ export function summary({ jobs, errors, duration, config, folder }: Run, withFai
   if (count.expected) lines.push(green(`  ${count.expected} passed`) + dim(` (${time(duration)})`))
   return lines.join('\n')
 }
-const greeting = ({ jobs, config }: Run) => {
-  const workers = Math.min(config.workers, Math.max(1, new Set(jobs.map((job) => `${job.project.name}\0${job.file}`)).size))
-  return `\nRunning ${jobs.length} test${jobs.length === 1 ? '' : 's'} using ${workers} worker${workers === 1 ? '' : 's'}\n\n`
-}
+const greeting = ({ jobs, workers }: Run) => `\nRunning ${jobs.length} test${jobs.length === 1 ? '' : 's'} using ${workers} worker${workers === 1 ? '' : 's'}\n\n`
 
 function listReporter(): Reporter {
   let run: Run

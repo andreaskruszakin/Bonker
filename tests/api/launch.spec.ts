@@ -62,3 +62,25 @@ test('killed', async ({ page }) => { await page.setContent('<h1>Hi</h1>'); proce
   expect(await run(entry('cli'), 'test', '--browser', browserName)).toBe(1)
   await expect.poll(left).toEqual([])
 })
+
+// Here the real browser's own words are held back after a page is there, and the crash is ours.
+test('a Firefox page that dies while it starts fails at once, and nobody waits for it', async ({ browserName, playwright }) => {
+  test.skip(browserName !== 'firefox', 'only Firefox says so in this way')
+  const browser = await playwright.firefox.launch()
+  try {
+    const { pipe } = (browser as any)._driver
+    const { onmessage } = pipe
+    let dead: string | undefined
+    pipe.onmessage = (message: any) => {
+      if (dead && message.sessionId === dead) return
+      onmessage(message)
+      if (dead || message.method !== 'Browser.attachedToTarget') return
+      const sessionId = dead = message.params.sessionId
+      setTimeout(() => onmessage({ method: 'Page.crashed', params: {}, sessionId }), 50)
+    }
+    const context = await browser.newContext()
+    await expect(context.newPage()).rejects.toThrow('Page crashed')
+    const page = await context.newPage()
+    expect(context.pages()).toEqual([page])
+  } finally { await browser.close() }
+})

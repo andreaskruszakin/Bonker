@@ -233,7 +233,7 @@ export class Locator extends LocatorOwner {
   private async fail(action: string, limit: Deadline, log = '', still = false): Promise<Error> {
     const lines = [`waiting for ${this._text}`, ...log.split('\n').filter(Boolean)]
     const near = log || limit.limit < 1000 ? '' : await this._nearest()
-    const why = still ? `Timeout ${limit.limit}ms cut short after ${(limit.spent() / 1000).toFixed(1)} s. The page had stopped changing and nothing was loading.` : `Timeout ${limit.limit}ms exceeded.`
+    const why = still && limit.spent() < 100 ? 'There was nothing to wait for. The page had been still for a while and nothing was loading.' : still ? `Timeout after ${(limit.spent() / 1000).toFixed(1)} s of ${Math.round(limit.limit / 1000)} s, because the page had stopped changing and nothing was loading.` : `Timeout ${limit.limit}ms exceeded.`
     return new TimeoutError(`${action}: ${why}\nCall log:\n${lines.map((line) => `  - ${line}`).join('\n')}\n${near && `\n${near}\n`}`)
   }
   /** What to say when nothing matched: where the page is, which part of the locator fails and what comes closest.

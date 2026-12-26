@@ -20,10 +20,23 @@ const app = `<div id="root"></div><script>setTimeout(() => {
 }, 400)</script>`
 // A page that scrolls inside a box of its own, as many apps do.
 const long = `<body style="margin:0"><div style="height:100vh;overflow:auto;scroll-behavior:smooth"><h1>Top</h1><a href="#end">Go to prices</a><div style="height:6000px"></div><section id="end" style="height:100vh;background:#0a0"><h2>Prices</h2></section></div>`
+// A script moves the box for 600 ms, so the browser knows of no animation. The page has been still for a while before.
+const slide = `<body style="margin:0"><button style="margin-top:200px">Slide</button><div id="box" style="position:absolute;left:0;top:0;width:100px;height:100px;background:#0a0"></div><script>
+  document.querySelector('button').onclick = () => { const from = performance.now(); const step = (now) => { const t = Math.min(1, (now - from) / 600); box.style.left = 300 * t + 'px'; if (t < 1) requestAnimationFrame(step) }; requestAnimationFrame(step) }</script>`
+// Its theme shifts a colour on the root for as long as the page is open, which brings nothing.
+const late = `<script>setInterval(() => { document.documentElement.style.setProperty('--mix', Math.random()) }, 300)</script><button onclick="fetch('/slow').then((answer) => answer.text()).then((text) => { document.querySelector('#more').innerHTML = '<button>' + text + '</button>' })">Load</button><button disabled>Pay</button><div id="more"></div>`
+// An app inside a web component, which arrives a moment after the page: it counts down, and then there is a button.
+const component = `<h1>Files</h1><script>setTimeout(() => customElements.define('file-list', class extends HTMLElement {
+  connectedCallback() {
+    const inside = this.attachShadow({ mode: 'open' })
+    let left = 12
+    const count = setInterval(() => { inside.innerHTML = left ? '<p>' + left + ' left</p>' : '<button>Download</button>'; if (!left--) clearInterval(count) }, 400)
+  }
+}), 1000)</script><file-list></file-list>`
 let server: Server
 let home = ''
 test.beforeAll(async () => {
-  server = createServer((request, response) => { response.setHeader('content-type', 'text/html'); response.end(request.url === '/blank' ? '<div></div>' : request.url === '/long' ? long : `<body style="background:${colour}">${app}`) })
+  server = createServer((request, response) => { if (request.url === '/slow') { setTimeout(() => response.end('Next'), 3000); return } response.setHeader('content-type', 'text/html'); response.end(request.url === '/blank' ? '<div></div>' : request.url === '/long' ? long : request.url === '/slide' ? slide : request.url === '/late' ? late : request.url === '/component' ? component : `<body style="background:${colour}">${app}`) })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   home = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
 })
@@ -56,6 +69,57 @@ test('a click that scrolls says where to, and the picture waits for it', async (
     expect(width).toBe(2880)
     const at = (400 * width + 400) * 4
     expect([...data.slice(at, at + 3)]).toEqual([0, 170, 0])
+  } finally { await bonker('close') }
+})
+
+test('a picture of a still page is taken at once, and one of a moving page waits', async ({}, info) => {
+  const bonker = shell(info.outputDir, `slide-${process.pid}`)
+  await writeFile(info.outputPath('.keep'), '')
+  const greenAt = async (file: string, x: number) => { const { width, data } = decodePng(await readFile(info.outputPath(file))); const at = (50 * width + x) * 4; return data[at] === 0 && data[at + 1] === 0xaa }
+  try {
+    await bonker('open', `${home}slide`)
+    await bonker('shot', 'before.png', '--scale', '1')
+    expect(await greenAt('before.png', 50)).toBe(true)
+    await bonker('click', 'Slide')
+    await bonker('shot', 'after.png', '--scale', '1')
+    expect(await greenAt('after.png', 305)).toBe(true)
+    expect(await greenAt('after.png', 395)).toBe(true)
+  } finally { await bonker('close') }
+})
+
+test('a wrong name or a disabled button fails at once on a page that has been still, and never on one that is busy', async ({}, info) => {
+  const bonker = shell(info.outputDir, `still-${process.pid}`)
+  await writeFile(info.outputPath('.keep'), '')
+  const timed = async (...args: string[]) => { const from = performance.now(); const { code, text } = await bonker(...args); return { code, text, ms: performance.now() - from } }
+  try {
+    await bonker('open', `${home}late`)
+    await new Promise((resolve) => setTimeout(resolve, 2500))
+    const wrong = await timed('click', 'Checkout')
+    expect(wrong.text).toContain('Nothing on the page is called "Checkout"')
+    expect(wrong.text).toContain('button "Pay" [disabled]')
+    expect(wrong.ms).toBeLessThan(1500)
+    const disabled = await timed('click', 'Pay')
+    expect(disabled.text).toContain('element is not enabled')
+    expect(disabled.ms).toBeLessThan(1500)
+    // The answer to this one takes three seconds, and the open request says that something is still coming.
+    await bonker('click', 'Load')
+    expect((await timed('click', 'Next')).text).toContain('clicked button "Next"')
+    // A limit that was asked for counts in full.
+    expect((await timed('click', 'Checkout', '--timeout', '2500')).ms).toBeGreaterThan(2500)
+  } finally { await bonker('close') }
+})
+
+test('a page is not still while a web component in it changes', async ({}, info) => {
+  const bonker = shell(info.outputDir, `component-${process.pid}`)
+  await writeFile(info.outputPath('.keep'), '')
+  try {
+    await bonker('open', `${home}component`)
+    await new Promise((resolve) => setTimeout(resolve, 2200))
+    expect((await bonker('click', 'Download')).text).toContain('clicked button "Download"')
+    await new Promise((resolve) => setTimeout(resolve, 2200))
+    const from = performance.now()
+    expect((await bonker('click', 'Upload')).text).toContain('Nothing on the page is called "Upload"')
+    expect(performance.now() - from).toBeLessThan(1500)
   } finally { await bonker('close') }
 })
 
