@@ -316,11 +316,12 @@ type Reading = { pass: boolean; received?: any; missing?: boolean }
 class Engine extends Values {
   private guard?: { hit?: true | string; end: () => void }
 
-  /** Waits for the element, then runs the caller's function on it, in one trip. */
-  async evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], timeout: Limit, count: number) {
-    const waited = await this.settle(() => until(timeout, () => { const element = one(steps, handles.slice(count), true); return element ? { done: element } : { wait: '' } }))
-    if (!('done' in waited)) return waited
-    return this.packed(() => fn(waited.done, this.parse(arg, handles)))
+  /** Runs the caller's function on the element in one trip when it is there. When it isn't, nobody waits here:
+   *  a page that is replaced during the wait couldn't tell whether the function had run. */
+  evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], count: number) {
+    let element: Element | undefined
+    try { element = cached(() => one(steps, handles.slice(count), true)) } catch (error) { return { failed: error instanceof Strict ? 'strict' : 'error', log: error instanceof Error ? error.message : String(error) } }
+    return element ? this.packed(() => fn(element, this.parse(arg, handles))) : { failed: 'absent' }
   }
   evaluateAll(steps: Step[], fn: any, arg: any, handles: any[], count: number) { return this.packed(() => fn(query(steps, document, handles.slice(count)), this.parse(arg, handles))) }
   private async settle<T>(work: () => Promise<{ done: T } | Failure>): Promise<{ done: T } | Failure> {

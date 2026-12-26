@@ -172,7 +172,7 @@ export class Frame extends LocatorOwner implements Realm {
       const body = functionText(fn as Function)
       const { value } = before.all
         ? await this._call(around(body, 's, a, c, ...h', 'this.evaluateAll(s, f, a, h, c)'), [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
-        : await within(this._call(around(body, 's, a, c, t, ...h', 'this.evaluateOn(s, f, a, h, t, c)'), [{ value: before.steps }, { value: packed }, { value: count }, { value: limit.page() }, ...handles], true, limit), limit, () => 'hung', 1000)
+        : await this._call(around(body, 's, a, c, ...h', 'this.evaluateOn(s, f, a, h, c)'), [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
       return value.failed ? value : unwrap(value)
     }
     const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'this.evaluate(f, a, h)'), [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)

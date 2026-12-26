@@ -6,7 +6,7 @@ import { scratch } from '../engine/scratch.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
-import { deadline, functionText, isGone, isRegExp, packMatch, patience, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
+import { deadline, functionText, isGone, isRegExp, packMatch, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
 import { payloadOf, type FilePayload } from './network.ts'
 import type { ElementHandle, JSHandle } from './handle.ts'
 import type { Frame } from './frame.ts'
@@ -295,16 +295,18 @@ export class Locator extends LocatorOwner {
   }
   private async evaluateSteps(fn: any, arg: any, all: boolean, limit: Deadline) {
     if (typeof fn === 'string') fn = new Function('element', `const value = (${fn}); return typeof value === 'function' ? value(element) : value`)
+    // A frame gets a new document more often than a page does, and a function sent to one that is about to go may
+    // or may not run. So in a frame the element is there before the function leaves.
+    let found = all || !(this._path.length || this._frame._parent)
     for (;;) {
+      if (!found) { await this.must('locator.evaluate', 'waitFor', (left) => ['attached', left, true], limit); found = true }
       const frame = await this._enter(limit)
       try {
         const result = await frame._evaluate(fn, arg, false, { steps: this._wanted, all, limit, handles: this._handles })
-        if (result?.failed === 'still' && this.page()._loading(patience.ms) && !limit.over()) continue
-        if (result?.failed === 'timeout' || result?.failed === 'still') throw await this.fail('locator.evaluate', limit, '', result.failed === 'still')
+        if (result?.failed === 'absent') { found = false; continue }
         if (result?.failed) throw new Error(`locator.evaluate: ${result.failed === 'strict' ? 'Error: ' : ''}${String(result.log).replace('%LOCATOR%', this._text)}`)
         return result
       } catch (error) {
-        if (error instanceof TimeoutError && error.message === 'hung') throw await this.fail('locator.evaluate', limit, 'the page did not answer')
         // Nothing ran yet when the document was already gone, so asking again is safe.
         if (isGone(error) && !this.page().isClosed() && !limit.over() && /Cannot find context|Missing injected|Could not find object|Cannot find object/.test((error as Error).message)) { await sleep(1); continue }
         throw error
@@ -317,12 +319,16 @@ export class Locator extends LocatorOwner {
   async elementHandle(options: { timeout?: number } = {}): Promise<ElementHandle> {
     await this.page().beforeRead()
     const limit = this.limit(options.timeout)
-    const frame = await this._enter(limit)
-    const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._wanted }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch(async (error) => {
-      if (/__bonker_timeout__/.test(error.message)) throw await this.fail('locator.elementHandle', limit)
-      throw new Error(`locator.elementHandle: ${error.message.replace('%LOCATOR%', this._text)}`)
-    })
-    return frame._handle(remote) as ElementHandle
+    for (;;) {
+      const frame = await this._enter(limit)
+      const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._wanted }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch(async (error) => {
+        if (/__bonker_timeout__/.test(error.message)) throw await this.fail('locator.elementHandle', limit)
+        // Looking changes nothing, so a page that was replaced meanwhile is asked again.
+        if (isGone(error) && !this.page().isClosed() && !this._handles.length && !limit.over()) return sleep(1)
+        throw new Error(`locator.elementHandle: ${error.message.replace('%LOCATOR%', this._text)}`)
+      })
+      if (remote) return frame._handle(remote) as ElementHandle
+    }
   }
   async elementHandles(): Promise<ElementHandle[]> {
     await this._frame._arrived()
