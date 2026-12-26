@@ -552,7 +552,7 @@ class Engine extends Values {
 
   // ---- expectations
 
-  async expect(steps: Step[], handles: Element[], options: Expectation): Promise<{ done: Reading } | (Failure & { last?: Reading })> {
+  async expect(steps: Step[], handles: Element[], options: Expectation): Promise<{ done: Reading; waited?: boolean } | (Failure & { last?: Reading })> {
     let last: Reading | undefined
     let looks = 0
     if (options.kind === 'inViewport') return this.expectInView(steps, handles, options)
@@ -561,9 +561,7 @@ class Engine extends Values {
       last = this.check(steps, handles, options)
       return last.pass !== options.isNot ? { done: last } : { wait: '' }
     }))
-    // What just changed may not be on screen yet. Whatever the test reads next should be.
-    if ('done' in result && looks > 1) await this.drawn()
-    return 'done' in result ? result : { ...result, last }
+    return 'done' in result ? { ...result, waited: looks > 1 } : { ...result, last }
   }
   private async expectInView(steps: Step[], handles: Element[], options: Expectation) {
     const clock = real()

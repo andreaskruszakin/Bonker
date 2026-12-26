@@ -32,7 +32,7 @@ export class World {
   destroy(reason: string) { this.dead = true; this.end(new WorldGone(reason)) }
 }
 
-type RunOptions = { handles?: JSHandle[]; limit?: Deadline; /** Look at once, and not after the frame that answers the last input. For a look that repeats by itself. */ now?: boolean }
+type RunOptions = { handles?: JSHandle[]; limit?: Deadline; /** Look at once, and not after the frame that answers the last input. For a look that repeats by itself. */ now?: boolean; early?: boolean }
 
 export class Frame extends LocatorOwner implements Realm {
   /** @internal */ _url = ''
@@ -136,7 +136,8 @@ export class Frame extends LocatorOwner implements Realm {
   async _now(script: string) { return unwrap((await this._send('function(t) { return this.evaluateText(t, null, []) }', [{ value: script }], true, deadline(0, 0))).value) }
   /** Calls an engine method that takes (steps, handles, ...rest). Survives navigations by asking again.
    * @internal */
-  async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0), now = false }: RunOptions = {}): Promise<T> {
+  async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0), now = false, early = now }: RunOptions = {}): Promise<T> {
+    if (!early) await this._arrived()
     for (;;) {
       const args = [{ value: steps }, { value: rest(limit.page()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
@@ -152,6 +153,7 @@ export class Frame extends LocatorOwner implements Realm {
     }
   }
   /** @internal */ async _evaluate(fn: Function | string, arg: unknown, asHandle: boolean, before: { steps?: Step[]; all?: boolean; limit?: Deadline; handles?: JSHandle[] } = {}): Promise<any> {
+    await this._arrived()
     const limit = before.limit ?? deadline(0, 0)
     const used: JSHandle[] = []
     const packed = pack(arg, used, (value) => value instanceof JSHandle)
@@ -221,6 +223,8 @@ export class Frame extends LocatorOwner implements Realm {
     const until = options.waitUntil ?? 'load'
     const late = () => `page.goto: Timeout ${limit.limit}ms exceeded.\nCall log:\n  - navigating to "${target}", waiting until "${until}"\n`
     this._failures = []
+    this.trip = this.arriving = undefined
+    page._unseen = false
     if (!this._parent) page._goingTo = true
     const { loaderId, error } = await within(Promise.race([page.driver.navigate(this._id, target, options.referer), page._gone.promise]), limit, late)
     const moved = () => (loaderId ? page._moved.get(loaderId) : undefined)
@@ -237,16 +241,28 @@ export class Frame extends LocatorOwner implements Realm {
       }, limit, late)
     }
     await this._until(() => until === 'commit' || this._events.has(until), limit, late)
-    if (until === 'load' && loaderId) await this._calm()
+    if (until === 'load' && loaderId) this._arrive()
     return loaderId ? page._documents.get(moved()?.loaderId ?? loaderId)?.request._response ?? null : null
   }
-  /** `load` fires before lazy code has arrived and run. This waits for that code and gives it 20 turns
-   * to put itself on the page, 300 ms at most, so what follows sees the page a person would.
+  private arriving?: Promise<void>
+  /** `load` fires before lazy code has arrived and run. A look that gets one chance, such as an evaluate
+   * or a count, waits for that code. An assertion that waits anyway starts right away, and a test that
+   * goes straight on to another page never pays for it.
    * @internal */
-  async _calm(most = 300) {
+  _arrive() {
+    const trip = this.trip = {}
+    const wait = this._calm(300, () => this.trip !== trip).then(() => { if (this.trip === trip) this.arriving = undefined })
+    this.arriving = wait
+  }
+  private trip?: object
+  /** @internal */ async _arrived() { await this._page.mainFrame().arriving; await this.arriving }
+  /** Waits for lazy code and gives it 20 turns to put itself on the page, 300 ms at most, so what
+   * follows sees the page a person would.
+   * @internal */
+  async _calm(most = 300, left = () => false) {
     const limit = deadline(most, most)
     try {
-      for (let turn = 0; turn < 6 && !limit.over(); turn++) {
+      for (let turn = 0; turn < 6 && !limit.over() && !left(); turn++) {
         await this._until(() => !this._code.size, limit, () => '')
         await within(this._call('function() { return this.turns(20) }', [], true, limit), limit, () => '')
         if (!this._code.size) return

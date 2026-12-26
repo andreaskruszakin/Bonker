@@ -221,10 +221,10 @@ export class Locator extends LocatorOwner {
   }
   /** One question to the page about this locator. Follows it into frames that get replaced.
    * @internal */
-  async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline, now = false): Promise<{ value: T; frame: Frame }> {
+  async _ask<T>(method: string, rest: (left: any) => any[], limit: Deadline, now = false, early = now): Promise<{ value: T; frame: Frame }> {
     for (;;) {
       const frame = await this._enter(limit)
-      try { return { value: await frame._ask<T>(method, this._wanted, rest, { handles: this._handles, limit, now }), frame } } catch (error) {
+      try { return { value: await frame._ask<T>(method, this._wanted, rest, { handles: this._handles, limit, now, early }), frame } } catch (error) {
         if (this._path.length && isGone(error) && !this.page().isClosed() && !limit.over()) { await sleep(5); continue }
         throw error
       }
@@ -250,9 +250,9 @@ export class Locator extends LocatorOwner {
     } catch { return '' }
   }
   /** Asks, and turns a refusal into the error a test author can act on. */
-  private async must<T>(action: string, method: string, rest: (left: any) => any[], limit: Deadline): Promise<{ done: T; frame: Frame }> {
+  private async must<T>(action: string, method: string, rest: (left: any) => any[], limit: Deadline, early = false): Promise<{ done: T; frame: Frame }> {
     try {
-      const { value, frame } = await this._ask<any>(method, rest, limit)
+      const { value, frame } = await this._ask<any>(method, rest, limit, false, early)
       if ('done' in value) return { done: value.done, frame }
       if (value.failed === 'timeout' || value.failed === 'still') throw await this.fail(action, limit, value.log, value.failed === 'still')
       throw new Error(`${action}: ${value.failed === 'strict' ? 'Error: ' : ''}${String(value.log).replace('%LOCATOR%', this._text)}`)
@@ -325,6 +325,7 @@ export class Locator extends LocatorOwner {
     return frame._handle(remote) as ElementHandle
   }
   async elementHandles(): Promise<ElementHandle[]> {
+    await this._frame._arrived()
     const limit = deadline(0, 0)
     const frame = await this._enter(limit)
     const list = await frame._call('function(s, ...h) { return this.find(s, h) }', [{ value: this._wanted }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit)
@@ -352,7 +353,7 @@ export class Locator extends LocatorOwner {
   async waitFor({ state = 'visible', timeout }: { state?: 'attached' | 'detached' | 'visible' | 'hidden'; timeout?: number } = {}) {
     const limit = this.limit(timeout)
     const absent = state === 'hidden' || state === 'detached'
-    try { await this.must('locator.waitFor', 'waitFor', (left) => [state, left, true], limit) } catch (error) {
+    try { await this.must('locator.waitFor', 'waitFor', (left) => [state, left, true], limit, !absent) } catch (error) {
       // A frame that went away took the element with it.
       if (absent && this._path.length && !this.page().isClosed() && !(error instanceof TimeoutError)) return
       throw error
@@ -363,7 +364,10 @@ export class Locator extends LocatorOwner {
     const limit = deadline(timeout, timeout)
     // Zero means "look once" to an assertion, where it means "no limit" to an action.
     const once = timeout <= 0
+    // What is not there yet and what will never be there look the same while a page is still arriving.
+    if (once || options.isNot || ['hidden', 'detached', 'empty', 'unchecked', 'readonly'].includes(options.kind) || (options.kind === 'count' && !options.expected)) await this._frame._arrived()
     const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit, true)
+    if (value.waited) this.page()._unseen = true
     return value as { done?: { pass: boolean; received: any; missing?: boolean }; failed?: string; log?: string; last?: { pass: boolean; received: any; missing?: boolean } }
   }
 
