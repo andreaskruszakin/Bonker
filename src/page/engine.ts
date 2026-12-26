@@ -518,8 +518,9 @@ class Engine extends Values {
       })
     })
     // What the input set off in slices comes first: a list that React filters a little at a time, say. An idle
-    // page takes these turns in well under a millisecond.
-    const late = clock.now() + 100
+    // page takes these turns in well under a millisecond. The limit is for a page that never rests: a starved
+    // machine needs 300 ms for work that takes 40 on a quiet one.
+    const late = clock.now() + 500
     await this.turns(20, () => clock.now() > late)
     await frame
     return work()

@@ -43,10 +43,11 @@ Waiting less than Playwright broke real tests, so these rules hold:
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
   Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
   a short animation right after the click, and WebKit missed it in 27% of the runs.
-- That look, and the next action on an element, first let the page take 20 turns, 100 ms at most. React applies a
+- That look, and the next action on an element, first let the page take 20 turns, half a second at most. React applies a
   slow change in slices, and our one message fell between two of them: a test that filtered a list and pressed
   the arrow got the old list in 13 of 24 runs on a development server. Playwright passed because it sends more
-  messages and arrives later. An idle page takes 20 turns in well under a millisecond.
+  messages and arrives later. An idle page takes 20 turns in well under a millisecond. The limit was 100 ms at
+  first. With an eighth of a processor each, half of our own runs reached it in WebKit and read the old list.
 - Tab, and the key after a Tab, wait a frame when the focus is on nothing or on something hidden. A dialog's
   focus trap has a hidden guard past its last field, and puts the focus back a frame after Tab got there. Bonker
   sent the next Tab a millisecond later, and the focus walked out of the dialog in 42 of 90 runs on a busy
