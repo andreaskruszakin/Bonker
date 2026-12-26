@@ -46,7 +46,7 @@ async function main() {
     const { runTests } = await import('./runner/run.ts')
     return runTests(parseTest(rest), new URL('./shim.js', import.meta.url).href)
   }
-  if (!command || ['help', '--help', '-h'].includes(command) || rest.includes('--help')) { const { help, helpFor } = await import('./help.ts'); process.stdout.write((command && helpFor(command)) ?? help); return 0 }
+  if (!command || ['help', '--help', '-h'].includes(command) || rest.includes('--help')) { const { help, helpFor } = await import('./help.ts'); const about = command === 'help' ? rest[0] : command; process.stdout.write((about && helpFor(about)) ?? help); return 0 }
   if (command === '--version' || command === '-v') { process.stdout.write(`${await version()}\n`); return 0 }
   if (command === 'mcp') { const { mcp } = await import('./agent/mcp.ts'); await mcp(await version()); return 0 }
   if (command === 'doctor') return (await import('./doctor.ts')).doctor()

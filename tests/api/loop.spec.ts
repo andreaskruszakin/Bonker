@@ -224,6 +224,7 @@ test('differs', async ({}, info) => { expect(info.project.name).toBe('three') })
     } finally { await bonker(folder, 'close') }
     expect((await bonker(folder, 'flaky', '--help')).text).toMatch(/^ {2}bonker flaky <file:line>.*\n +--times 30/)
     expect((await bonker(folder, 'dblclick', '--help')).text).toContain('also dblclick')
+    expect((await bonker(folder, 'help', 'dblclick')).text).toBe((await bonker(folder, 'dblclick', '--help')).text)
   })
 
   test('a repeated test runs beside its neighbours, however long it takes', async ({}, info) => {

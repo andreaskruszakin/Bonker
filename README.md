@@ -142,7 +142,7 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 Both tools ran in the same browser build and took turns, 10 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **Six commands an agent types: 1.1 s against 3.2 s, 67% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733.
+- **Six commands an agent types: 0.5 s against 3.3 s, 85% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) takes 0.4 s for the same job in seven commands, with 211 characters. It has no test runner.
 - **As a script, the checkout takes 36% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take 12% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses 46% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 9% more CPU than Playwright's.

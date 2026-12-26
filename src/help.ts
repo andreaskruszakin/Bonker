@@ -12,12 +12,13 @@ Open a page, act on it, prove it. The browser stays open between commands.
   bonker click <target>             also dblclick, tap, hover, focus, check, uncheck
       --accept ["text"]             say OK to the confirm or prompt it opens
       --right  --with Shift
+      --timeout 10s             for one that is still on its way. A still page fails at once without it
   bonker fill <target> <text>       also select <target> <option>, upload <target> <file>
   bonker press <key...>             Enter, Control+K. Also type <text>
   bonker drag <target> <target>     or --by 120,0
   bonker scroll [down|up|top|bottom|pixels|target]
   bonker goto <url>                 also back, reload, tabs, tab <n>, size 768x900, dark, light
-  bonker wait <text|time>
+  bonker wait <text|time>           up to 10 s for a text to appear
   bonker text [target]              what it says, as plain text
   bonker eval <js>
 

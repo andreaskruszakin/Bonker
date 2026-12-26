@@ -157,14 +157,14 @@
  },
  "steps": {
   "seconds": {
-   "bonker": 1.078,
-   "playwright": 3.242
+   "bonker": 0.486,
+   "playwright": 3.262
   },
   "read": {
    "bonker": 613,
    "playwright": 1733
   },
-  "less": 67
+  "less": 85
  },
  "mistakes": {
   "tests": 12,

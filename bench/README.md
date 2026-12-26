@@ -6,7 +6,7 @@ The charts, the README and the film read these files. To draw them again, run `n
 
 ## Single commands
 
-`node bench/steps.mjs 8` writes `steps.jsonl`. An agent in a shell types one command, reads the answer and
+`node bench/steps.mjs 10` writes `steps.jsonl`. An agent in a shell types one command, reads the answer and
 types the next. The six steps are open, fill, click, check, picture and close, on
 [checkout.html](../examples/checkout.html), with `bonker` and with `playwright cli`. Each command is a process of
 its own, and `npx` is left out on both sides because it costs both the same.

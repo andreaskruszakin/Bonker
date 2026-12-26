@@ -63,9 +63,9 @@ Waiting less than Playwright broke real tests, so these rules hold:
 
 ## An agent's command does nothing twice, 26 December 2026
 
-An agent types a command, reads the answer and thinks for a few seconds. `playwright cli` needs half a second per
-command. Bonker's took a fifth, and most of that was waste, which we only saw once we timed Vercel's
-`agent-browser`, a compiled program that needs a tenth.
+An agent types a command, reads the answer and thinks for a few seconds. `playwright cli` needs 540 ms per
+command. Bonker's took 180, and half of that was waste, which we only saw once we timed Vercel's
+`agent-browser`, a compiled program that needs 60. Now it is 80.
 
 - The command that is typed loads two small files and sends one line. The heavy part of the package loads
   in the background process that holds the browser. Keep it that way: an import at the top of `src/cli.ts` is

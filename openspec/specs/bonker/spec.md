@@ -167,6 +167,11 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** the page replaces the button several times while it starts, and a test presses Enter on it
 - **THEN** Enter reaches the button that stays
 
+#### Scenario: Enter right after the arrow keys
+
+- **WHEN** a test presses an arrow 25 times in a menu that draws only the rows in view, and then Enter
+- **THEN** Enter goes out once the page has drawn the highlighted row
+
 #### Scenario: A page that builds itself in pieces
 
 - **WHEN** a test reads an element on the line after `goto` and the page still adds elements in slices or on a short timer
