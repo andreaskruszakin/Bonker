@@ -62,3 +62,29 @@ test('killed', async ({ page }) => { await page.setContent('<h1>Hi</h1>'); proce
   expect(await run(entry('cli'), 'test', '--browser', browserName)).toBe(1)
   await expect.poll(left).toEqual([])
 })
+
+// It does so on Windows about once in 60 starts, with a crash and not a word after it. Here the real browser's
+// own words are held back after the page is there, and the crash is ours.
+for (const times of [1, 3]) test(`a Firefox page that dies while it starts ${times === 1 ? 'is replaced' : 'three times over fails, and never waits'}`, async ({ browserName, playwright }) => {
+  test.skip(browserName !== 'firefox', 'only Firefox does this')
+  const browser = await playwright.firefox.launch()
+  try {
+    const { pipe } = (browser as any)._driver
+    const { onmessage } = pipe
+    const dead = new Set<string>()
+    pipe.onmessage = (message: any) => {
+      if (dead.has(message.sessionId)) return
+      onmessage(message)
+      if (message.method !== 'Browser.attachedToTarget' || dead.size === times) return
+      const { sessionId } = message.params
+      dead.add(sessionId)
+      setTimeout(() => onmessage({ method: 'Page.crashed', params: {}, sessionId }), 50)
+    }
+    const context = await browser.newContext()
+    if (times === 3) { await expect(context.newPage()).rejects.toThrow('Page crashed'); return }
+    const page = await context.newPage()
+    await page.setContent('<h1>Here</h1>')
+    await expect(page.getByRole('heading')).toHaveText('Here')
+    expect(context.pages()).toEqual([page])
+  } finally { await browser.close() }
+})

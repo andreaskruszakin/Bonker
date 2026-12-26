@@ -138,6 +138,11 @@ Bonker SHALL drive the Chromium, WebKit and Firefox builds that Playwright insta
 - **WHEN** someone runs `bonker doctor` or opens Firefox on a machine without that build
 - **THEN** the answer names Firefox and says `npx playwright install firefox`
 
+#### Scenario: A Firefox page dies while it starts
+
+- **WHEN** the process behind a new page crashes before anything has run in it, as happens on Windows
+- **THEN** that page is closed, another one is opened, and nobody waits for the first
+
 #### Scenario: A picture without a background in Firefox
 
 - **WHEN** a test asks for a screenshot with `omitBackground` in Firefox
