@@ -15,4 +15,11 @@ used under the Apache License 2.0, with Bonker added and the runners changed. Ev
 The two example apps in bench/suites/apps, todomvc and svgomg, carry their own licenses and a list of where every file
 comes from. None of this is in the package on npm.
 
+assets/geist.woff2, which the README's charts and the film use, is a part of Geist
+(https://github.com/vercel/geist-font), copyright 2024 The Geist Project Authors, under the SIL Open Font License 1.1
+(https://openfontlicense.org). It is not in the package on npm either.
+
+The logos in assets/logos belong to the projects they stand for and only mark each tool's row in a chart. Six of them come
+from Simple Icons (https://simpleicons.org, CC0), the other three from Playwright, Flashwright and Nightwatch themselves.
+
 The browsers themselves are not part of this package.

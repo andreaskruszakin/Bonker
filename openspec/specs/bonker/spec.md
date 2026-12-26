@@ -544,7 +544,12 @@ A command that acts SHALL answer with what changed on the page, console errors a
 
 ### Requirement: A film holds every frame
 
-`page.film` SHALL draw each frame at its exact time and write H.264, however long a frame takes to draw.
+`page.film` SHALL draw each frame at its exact time and in the page's own colours, and write H.264, however long a frame takes to draw.
+
+#### Scenario: A white page
+
+- **WHEN** a page that is white and light grey is filmed
+- **THEN** both play back without a colour cast, and white as the brightest value a video has
 
 #### Scenario: A slow machine
 

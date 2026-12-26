@@ -146,7 +146,7 @@ Playwright's TodoMVC example, written for each tool the way that tool wants it, 
 
 ![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
 
-These are Playwright test files, and all three tools run them without a change. Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker.
+These are Playwright test files, and all three tools run them without a change. Each bar is drawn as a share of Playwright's time. Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker.
 
 The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, 15 times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
 
