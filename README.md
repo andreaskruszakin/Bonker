@@ -140,11 +140,23 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 <!-- bench/report.mjs writes everything between these two lines -->
 
+![The same 24 tests in 10 tools, with 1 and with 4 workers](assets/tools.svg)
+
+Playwright's TodoMVC example, written for each tool the way that tool wants it, in the same Chromium. Bonker takes 5.67 s with one worker, behind Flashwright with 4.50 s. It takes 6.15 s with four, behind Flashwright with 5.23 s.
+
+![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
+
+These are Playwright test files, and all three tools run them without a change. Over all 28 rows Bonker is 2.5× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 26 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker and "A shop with a login and a slow API" with 1 worker.
+
+The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), the fastest one we know besides ours, so nobody can say we picked tests we are good at. They ran on GitHub's machines, 3 times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
+
+### What an agent does
+
 ![Time for a whole job on both tools](assets/jobs.svg)
 
-Both tools ran in the same browser build and took turns, 10 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
+These ran on our own machine. Both tools had the same browser build and took turns, 10 rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **Six commands an agent types: 0.4 s against 3.5 s, 89% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and 0.44 s, where Bonker takes 0.40 s, and prints 211 characters. With a second between commands, the way an agent works, it's 0.26 s for Bonker and 0.43 s for agent-browser. agent-browser has no test runner.
+- **Six commands an agent types: 0.4 s against 3.5 s, 89% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to `playwright cli`. The agent has 613 characters to read, where Playwright gives it 1,733. Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) needs seven commands and 0.44 s, where Bonker takes 0.40 s, and prints 211 characters. With a second between commands, the way an agent works, it's 0.26 s for Bonker and 0.43 s for agent-browser. It has no test runner.
 - **As a script, the checkout takes 36% less time in Chromium and 27% less in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take 12% less time in Chromium and 9% less in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses 46% less CPU and 31% less memory.** WebKit needs 19% less memory. Its ten-click job costs 9% more CPU than Playwright's.
