@@ -89,10 +89,10 @@ export class Session {
     const { use, code, engine } = settings(flags, cwd)
     const attach = typeof flags.attach === 'string' ? flags.attach : undefined
     if (flags.attach && (!attach || engine !== chromium || code.length > (flags.size ? 1 : 0))) throw new Error(attach ? '--attach uses the browser as it is. Only --size goes with it' : '--attach needs the browser\'s address, such as http://127.0.0.1:9222')
-    if (attach || this.attached || !this.browser || this.browser.browserType() !== engine) { await this.close(); this.browser = await (attach ? chromium.connectOverCDP(attach) : engine.launch({ headless: !flags.headed })) } else await this.context?.close()
+    if (attach || this.attached || !this.browser || this.browser.browserType() !== engine) { await this.close(); this.browser = await (attach ? chromium.connectOverCDP(attach) : engine.launch({ headless: !flags.headed })); ;(globalThis as any).__step?.('launched') } else await this.context?.close()
     this.attached = Boolean(attach)
     this.context = attach ? this.browser.contexts()[0]! : await this.browser.newContext(use)
-    this.context._usual = 10_000
+    ;(globalThis as any).__step?.('context'); this.context._usual = 10_000
     this.useCode = code
     this.pages = []
     this.script = []
@@ -104,10 +104,10 @@ export class Session {
     // In somebody's own browser only our tab and what it opens are ours.
     this.context.on('page', async (page: Page) => { if (attach && !page.driver.ours && !this.pages.includes((await page.opener())!)) return; this.adopt(page); if (this.opened && this.pages.length > 1) this.notes.push(`a new tab opened: ${page.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
     this.opened = false
-    this.page = await this.context.newPage()
+    this.page = await this.context.newPage(); ;(globalThis as any).__step?.('page')
     if (!this.pages.includes(this.page)) this.adopt(this.page)
     if (attach) await this.page.setViewportSize(use.viewport!)
-    await armMotion(this.page)
+    await armMotion(this.page); ;(globalThis as any).__step?.('armed')
     this.opened = true
     return this.travel(args[0], cwd, flags)
   }
@@ -149,8 +149,8 @@ export class Session {
     let waited = false
     const response = await (async () => { for (;;) try { return await go() } catch (error) { if (!own || !/CONNECTION_REFUSED|Could not connect|Connection refused/i.test((error as Error).message) || Date.now() - from > patience) throw error; waited = true; await sleep(100) } })().catch((error: Error) => { throw new Error(`Could not open ${url}: ${error.message.split('\n')[0]!.replace(/^page\.goto: /, '')}`) })
     if (waited) this.notes.push(`waited ${((Date.now() - from) / 1000).toFixed(1)} s for the server to answer`)
-    this.write(`await page.goto(${js(url)})`)
-    await this.quiet()
+    ;(globalThis as any).__step?.('went'); this.write(`await page.goto(${js(url)})`)
+    await this.quiet(); ;(globalThis as any).__step?.('quiet')
     const status = response && response.status() >= 400 ? ` (answered ${response.status()})` : ''
     return this.report(`opened ${this.page.url()}${status}`, flags, true)
   }
