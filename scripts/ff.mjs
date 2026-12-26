@@ -1,13 +1,14 @@
 const tool = process.argv[3]
 const { firefox } = await import(tool === 'playwright' ? '@playwright/test' : '../wire/browsers.mjs')
-if (tool === 'pause') globalThis.__pause = 1500
+if (tool === 'gently') globalThis.__gently = true
+if (tool === 'stdout') globalThis.__stdout = true
 let hung = 0, died = 0; const n = Number(process.argv[2]); const later = {}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const attempt = (context) => Promise.race([context.newPage().then(() => 'page', (error) => `error ${error.message.split('\n')[0]}`), wait(15000).then(() => 'hung')])
 for (let i = 0; i < n; i++) {
   const log = []; const from = performance.now()
   globalThis.__wire = (way, text) => log.push(`${(performance.now() - from).toFixed(0)} ${way} ${text.slice(0, 220)}`)
-  const browser = await firefox.launch({ timeout: 60000, ...(tool === 'env' && { env: { ...process.env, MOZ_DISABLE_SAFE_MODE_KEY: '1', MOZ_REMOTE_SETTINGS_DISABLED: '1', MOZ_REMOTE_SETTINGS_DEVTOOLS: '1' } }) })
+  const browser = await firefox.launch({ timeout: 60000, ...(false && { env: { ...process.env, MOZ_DISABLE_SAFE_MODE_KEY: '1', MOZ_REMOTE_SETTINGS_DISABLED: '1', MOZ_REMOTE_SETTINGS_DEVTOOLS: '1' } }) })
   const context = await browser.newContext()
   const got = await attempt(context)
   if (got === 'hung') hung++
@@ -17,6 +18,7 @@ for (let i = 0; i < n; i++) {
     const fresh = await browser.newContext(); console.log(`  another context: ${await attempt(fresh)}`)
   }
   await Promise.race([browser.close(), wait(5000)])
+  if (tool === 'rest') await wait(1500)
 }
 console.log(tool, n, 'starts,', died, 'died,', hung, 'of them hung', JSON.stringify(later))
 process.exit(0)

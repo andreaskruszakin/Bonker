@@ -8666,7 +8666,7 @@ var Pipe = class {
   silent;
   constructor(command, args, env) {
     watchForTheEnd();
-    this.process = spawn2(command, args, { ...ownTree, stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"], env });
+    this.process = spawn2(command, args, { ...ownTree, stdio: ["ignore", globalThis.__stdout ? "pipe" : "ignore", "pipe", "pipe", "pipe"], env });
     if (!windows) this.silent = setTimeout(() => endWithUs(this.process), 1e3).unref();
     live.add(this);
     this.out = this.process.stdio[3];
@@ -8676,6 +8676,7 @@ var Pipe = class {
     });
     input.on("error", () => {
     });
+    this.process.stdout?.resume();
     this.process.stderr.on("data", (data) => {
       this.stderr = (this.stderr + data).slice(-4e3);
     });
@@ -8753,7 +8754,7 @@ ${detail}` : ""}`;
   }
   /** Ends the browser and its helpers. Browsers keep no state we need, so there is nothing to flush. */
   kill() {
-    endTree(this.process);
+    if (globalThis.__gently) this.send('Browser.close').catch(() => {}); else endTree(this.process);
     return this.exited;
   }
 };
