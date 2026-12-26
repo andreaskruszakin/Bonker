@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, dirname, extname, join, parse, relative } from 'node:path'
+import { clearLimit, limitTimer } from '../engine/alone.ts'
 import type { FullConfig, FullProject } from './config.ts'
 import type { TestCase } from './suite.ts'
 import type { TestTrace } from '../trace/test.ts'
@@ -24,9 +25,9 @@ export class Slot {
   left() { return this.limit > 0 ? this.limit - (performance.now() - this.start) : Infinity }
   set(limit: number) { this.limit = limit; this.arm() }
   private arm() {
-    clearTimeout(this.timer)
+    clearLimit(this.timer)
     if (!this.late || this.limit <= 0) return
-    this.timer = setTimeout(() => this.late?.(), Math.max(0, this.left()))
+    this.timer = limitTimer(() => this.late?.(), Math.max(0, this.left()))
   }
   async run<T>(work: () => Promise<T> | T): Promise<T> {
     let end: (() => void) | undefined

@@ -142,12 +142,16 @@ export class Frame extends LocatorOwner implements Realm {
    * @internal */
   async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0), now = false, early = now }: RunOptions = {}): Promise<T> {
     if (!early) await this._arrived()
+    // How long the page has to be quiet before it may say that nothing can change it any more.
+    let sure = this._page._knowable() ? 50 : 0
     for (;;) {
-      const args = [{ value: steps }, { value: rest(limit.page()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
+      const args = [{ value: steps }, { value: rest(limit.page(sure)) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
         // The page answers by itself. The extra second only covers a page that has stopped running.
         const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit, true), limit, () => 'hung', 1000)
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
+        // Something outside may still change it. Asked again, the page takes twice as long to say so, and after a few times it waits as if it didn't know.
+        if (value?.failed === 'idle' && !this._page._alone()) { sure = sure < 1600 ? sure * 2 : 0; continue }
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error

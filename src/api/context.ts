@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ConsoleInfo, ContextDriver, ContextDriverOptions, ContextHost, Cookie, Emulation, Login, PageDriver, PageHost, Size, WorkerDriver } from '../engine/driver.ts'
 import type { LaunchOptions } from '../engine/launch.ts'
+import { going } from '../engine/alone.ts'
 import { scratch } from '../engine/scratch.ts'
 import { Emitter, deadline, resolveUrl, within, type EventOptions, type UrlMatch } from './util.ts'
 import { APIRequestContext, logins, routeEntry, stopRoutes, type RouteEntry, type RouteHandler, type StopBehavior } from './network.ts'
@@ -344,6 +345,8 @@ export class BrowserContext implements ContextHost {
     for (const origin of next.keys()) this.visited.add(origin)
   }
 
+  /** Whether a handler of the test is still at work. @internal */
+  _busy() { return this.events.busy() }
   /** Only Chromium shows them, so the list is empty in WebKit. */
   serviceWorkers(): Worker[] {
     if (this.theirs) throw new Error("browserContext.serviceWorkers: not in a browser you joined, because watching the person's service workers would keep them from going to sleep")
@@ -373,7 +376,8 @@ export class BrowserContext implements ContextHost {
     this.events.emit('console', message)
   }
   backgroundPages() { return [] }
-  async newPage(): Promise<Page> {
+  newPage(): Promise<Page> { return going(this.addPage()) }
+  private async addPage(): Promise<Page> {
     if (this.closed) throw new Error('browserContext.newPage: Target page, context or browser has been closed')
     const driver = await this._driver.newPage()
     const page = this.byDriver.get(driver)!
@@ -450,7 +454,7 @@ export class BrowserContext implements ContextHost {
   async close({ reason }: { reason?: string } = {}) {
     if (this.closed) return
     if (reason) for (const page of this.open) page._endWith(reason)
-    await this.end(() => this._driver.close())
+    await going(this.end(() => this._driver.close()))
   }
   private async end(letGo: () => Promise<void>) {
     this.closed = true

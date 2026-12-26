@@ -1,4 +1,5 @@
 // A line to a browser somebody else started. It only ever hangs up: ending the browser is not ours to do.
+import { counted, gotAnswer, reading, uncounted } from './alone.ts'
 import { ProtocolError, type Json, type Pipe } from './pipe.ts'
 
 /** What a driver needs from its connection, whether that is a pipe to our own browser or a socket to someone's. */
@@ -11,16 +12,18 @@ export class Line implements Wire {
   onclose: () => void = () => {}
   private nextId = 0
   private closed = false
-  private readonly waiting = new Map<number, Waiting>()
+  private readonly waiting = counted(new Map<number, Waiting>())
   private readonly ended: Promise<void>
 
   private constructor(private readonly socket: WebSocket) {
     this.ended = new Promise((resolve) => socket.addEventListener('close', () => { this.end(); resolve() }))
     socket.addEventListener('message', ({ data }) => {
+      reading()
       const message = JSON.parse(String(data)) as Json
       const asked = message.id === undefined ? undefined : this.waiting.get(message.id)
       if (!asked) return this.onmessage(message)
       this.waiting.delete(message.id)
+      gotAnswer()
       if (message.error) asked.reject(new ProtocolError(asked.method, message.error.message))
       else { asked.now?.(message.result); asked.resolve(message.result) }
     })
@@ -53,6 +56,7 @@ export class Line implements Wire {
     this.closed = true
     for (const { reject, method } of this.waiting.values()) reject(new ProtocolError(method, gone))
     this.waiting.clear()
+    uncounted(this.waiting)
     this.onclose()
   }
   /** Hangs up. The browser drops our settings and keeps running. */

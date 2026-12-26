@@ -77,8 +77,9 @@ export function describe(element: Element) {
 
 type Check<T> = () => { done: T } | { wait: string }
 /** How long a wait may take. With `still`, a wait nobody chose a limit for, it also ends once the page
- *  has done nothing for that long: whatever is missing by then is not on its way. */
-export type Limit = number | { most: number; still: number }
+ *  has done nothing for that long: whatever is missing by then is not on its way. With `sure`, any wait ends
+ *  once nothing in the page can change it before its limit and the page has been quiet for that long. */
+export type Limit = number | { most: number; still: number; sure: number }
 const most = (limit: Limit) => (typeof limit === 'number' ? limit : limit.most)
 const less = (limit: Limit, left: number): Limit => (typeof limit === 'number' ? left : { ...limit, most: left })
 const arriving = () => document.readyState !== 'complete' || [document, ...shadowRoots(document)].some((root) => root.querySelector('[aria-busy=true]') || root.getAnimations().some((animation) => animation.playState === 'running'))
@@ -97,6 +98,17 @@ class Changes {
   }
   end() { this.observer.disconnect() }
 }
+/** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
+ *  in slices posts its next slice the same way, so its slices run in between. */
+async function turns(count: number, enough: () => boolean = () => false) {
+  if (scriptless) return
+  const { port1, port2 } = new MessageChannel()
+  for (let i = 0; i < count && !enough(); i++) await new Promise<void>((resolve) => { port1.onmessage = () => resolve(); if (work) work.post(port2); else port2.postMessage(0) })
+  port1.close()
+}
+/** What brings about a change with no script of the page: a picture or a font on its way, something that plays, a page that reloads itself. */
+const busy = () => arriving() || document.fonts?.status === 'loading' || document.querySelector('animate,animateTransform,animateMotion,set,meta[http-equiv=refresh i],marquee') !== null
+  || [...document.images].some((image) => !image.complete && image.loading !== 'lazy') || [...document.querySelectorAll<HTMLMediaElement>('video,audio')].some((media) => (!media.paused && !media.ended) || media.networkState === media.NETWORK_LOADING)
 /** Whether a change can be a sign that something is on its way. Pages that shift a theme's colours write to the
  *  style of the root for as long as they are open, and that never brings an element. */
 const stirs = (records: MutationRecord[]) => records.some(({ type, attributeName, target }) => type !== 'attributes' || attributeName !== 'style' || (target !== document.documentElement && target !== document.body))
@@ -109,9 +121,37 @@ class Stillness {
   private readonly changes?: Changes
   private wide = false
   readonly ms: number
+  private readonly sure: number
+  private readonly from = real().now()
+  private count = 0
   constructor(limit: Limit) {
     this.ms = typeof limit === 'number' ? 0 : limit.still
-    if (this.ms) this.changes = new Changes((records) => { if (stirs(records)) this.moved = real().now() })
+    this.sure = typeof limit === 'number' ? 0 : limit.sure
+    if (this.ms || this.sure) this.changes = new Changes((records) => { this.count++; if (stirs(records)) this.moved = real().now() })
+  }
+  private proof?: { marks: string; done: boolean }
+  /**
+   * Whether nothing can change the page in the next `left` milliseconds. It has no timer due by then, no frame,
+   * request or animation, and no way in from outside. That is asked twice, with everything the page may still
+   * have been told in between: two frames, the browser having time to spare and 40 turns. So a slow machine takes
+   * longer to be sure. `again` hears when there is something to ask for the second time.
+   */
+  settled(left: number, again: () => void): boolean {
+    if (!this.sure || !work || window !== window.parent || (window as any).__bonkerClock || !work.shut() || !work.over(left) || busy() || this.changes!.widen()) { this.proof = undefined; return false }
+    const marks = `${work.marks} ${this.count}`
+    if (this.proof?.marks === marks) return this.proof.done && real().now() - this.from >= this.sure
+    const proof: { marks: string; done: boolean } = { marks, done: false }
+    this.proof = proof
+    void (async () => {
+      for (let round = 0; round < 2; round++) {
+        await new Promise((resolve) => own.requestAnimationFrame(resolve))
+        await new Promise<void>((resolve) => work!.spare(resolve))
+        await turns(20)
+      }
+      proof.done = true
+      again()
+    })()
+    return false
   }
   /** A spinner, a moving element or a half-loaded page all mean that something is still coming. */
   over(): boolean {
@@ -145,9 +185,11 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
   return new Promise((resolve, reject) => {
     let timer = 0 as any
     let queued = false
+    let ended = false
     let pause = 16
     const events = ['transitionend', 'transitionstart', 'animationend', 'animationstart', 'focusin', 'focusout', 'input', 'change', 'scroll', 'load', 'toggle', 'resize']
     const finish = (settle: () => void) => {
+      ended = true
       clock.clearTimeout(timer)
       observer.disconnect()
       stillness.end()
@@ -163,12 +205,13 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
       const left = end - clock.now()
       if (left <= 0) return finish(() => resolve({ failed: 'timeout', log: reason }))
       if (stillness.over()) return finish(() => resolve({ failed: 'still', log: reason }))
+      if (stillness.settled(left, wake)) return finish(() => resolve({ failed: 'idle', log: reason }))
       clock.clearTimeout(timer)
       timer = clock.setTimeout(run, Math.min(pause, left))
       pause = Math.min(pause * 1.5, 100)
     }
     // Many mutations in one task cause one check, after the page has finished its own work.
-    const wake = () => { if (!queued) { queued = true; clock.clearTimeout(timer); timer = clock.setTimeout(run, 0) } }
+    const wake = () => { if (!queued && !ended) { queued = true; clock.clearTimeout(timer); timer = clock.setTimeout(run, 0) } }
     const observer = new MutationObserver(wake)
     observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
     for (const host of document.querySelectorAll('*')) if (host.shadowRoot) observer.observe(host.shadowRoot, { subtree: true, childList: true, attributes: true, characterData: true })
@@ -432,7 +475,7 @@ class Engine extends Values {
     const clock = real()
     const end = most(options.timeout) > 0 ? clock.now() + most(options.timeout) : Infinity
     const stillness = new Stillness(options.timeout)
-    const over = () => (clock.now() >= end ? 'timeout' : stillness.over() ? 'still' : undefined)
+    const over = () => (clock.now() >= end ? 'timeout' : stillness.over() ? 'still' : stillness.settled(end - clock.now(), () => {}) ? 'idle' : undefined)
     let log = ''
     try {
       for (let attempt = 0; ; attempt++) {
@@ -503,15 +546,7 @@ class Engine extends Values {
   }
   /** Notes the page's work from here on, in an empty page that no script of ours has run in. */
   adopt(script: string) { this.evaluateText(script, null, []); work = (window as any).__bonkerWork }
-  /** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
-   *  in slices posts its next slice the same way, so its slices run in between. */
-  async turns(count: number, enough = () => false) {
-    if (scriptless) return true
-    const { port1, port2 } = new MessageChannel()
-    for (let i = 0; i < count && !enough(); i++) await new Promise<void>((resolve) => { port1.onmessage = () => resolve(); port2.postMessage(0) })
-    port1.close()
-    return true
-  }
+  async turns(count: number, enough?: () => boolean) { await turns(count, enough); return true }
   /** How often the page added or removed something, and when it last did, from the moment the engine arrives. */
   private growth = { count: 0, at: real().now() }
   private readonly growing = new MutationObserver(() => { this.growth = { count: this.growth.count + 1, at: real().now() } })

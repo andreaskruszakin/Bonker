@@ -1,4 +1,5 @@
 import type { Size } from '../engine/driver.ts'
+import { going } from '../engine/alone.ts'
 import { ambient } from './ambient.ts'
 
 export class TimeoutError extends Error { constructor(message: string) { super(message); this.name = 'TimeoutError' } }
@@ -17,17 +18,17 @@ export const deadline = (timeout: number | undefined, fallback: number, chosen =
   const left = () => (end === Infinity ? 0 : Math.max(1, end - performance.now()))
   const still = timeout === undefined && !chosen ? patience.ms : 0
   const start = performance.now()
-  return { limit, end, left, over: () => performance.now() >= end, spent: () => performance.now() - start, /** The limit as the page understands it. */ page: () => (still ? { most: left(), still } : left()) }
+  return { limit, end, left, over: () => performance.now() >= end, spent: () => performance.now() - start, /** The limit as the page understands it. With `sure`, see `Limit` there. */ page: (sure = 0) => (still || sure ? { most: left(), still, sure } : left()) }
 }
 export type Deadline = ReturnType<typeof deadline>
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** Rejects with a TimeoutError when `work` outlives the deadline. The work itself is left to end. */
 export async function within<T>(work: Promise<T>, limit: Deadline, message: () => string, grace = 0): Promise<T> {
-  if (limit.end === Infinity) return work
+  if (limit.end === Infinity) return going(work)
   let timer: NodeJS.Timeout
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new TimeoutError(message())), limit.left() + grace) })
-  try { return await Promise.race([work, late]) } finally { clearTimeout(timer!) }
+  try { return await going(Promise.race([work, late])) } finally { clearTimeout(timer!) }
 }
 
 /** What to wait for: a test on the event, a limit, or both. */
@@ -59,6 +60,8 @@ export class Emitter {
     const entry = { quiet: false, work: promise.then(() => { all.delete(entry) }, (error) => { all.delete(entry); if (!entry.quiet) throw error }) }
     all.add(entry)
   }
+  /** Whether a handler is still at work. */
+  busy() { return [...this.running.values()].some((all) => all.size > 0) }
   listenerCount(name: string) { return this.listeners.get(name)?.length ?? 0 }
   emit(name: string, ...args: any[]): boolean {
     const list = this.listeners.get(name)
