@@ -36,6 +36,11 @@ for an agent typing commands and for a suite of test files.
 - **WHEN** a change removes a method or an option that `docs/PLAYWRIGHT.md` says Bonker has
 - **THEN** a test in Bonker's own suite fails
 
+#### Scenario: A message into a frame
+
+- **WHEN** a page or `page.evaluate` posts a message into a frame of that page
+- **THEN** the frame hears it from the page, with the page as `event.source`
+
 ### Requirement: Traffic can be recorded and played back
 
 `recordHar` SHALL write the requests of a context to a `.har` or `.zip` file, and `routeFromHAR` SHALL answer a page or a context from one.
@@ -182,10 +187,25 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** the page replaces the button several times while it starts, and a test presses Enter on it
 - **THEN** Enter reaches the button that stays
 
+#### Scenario: A button that a timer moves
+
+- **WHEN** a page moves a button in steps with timers, and the machine is so slow that it draws several frames between two of them
+- **THEN** the click waits until the page has taken its last step
+
+#### Scenario: Enter right after typing
+
+- **WHEN** a page draws its list on a timer a few milliseconds after a key, and the test presses Enter
+- **THEN** Enter goes out once the list is there
+
 #### Scenario: Enter right after the arrow keys
 
 - **WHEN** a test presses an arrow 25 times in a menu that draws only the rows in view, and then Enter
 - **THEN** Enter goes out once the page has drawn the highlighted row
+
+#### Scenario: A script that has come and not run yet
+
+- **WHEN** a test reads an element while a script behind an `import()` has just arrived
+- **THEN** the read waits until that script has run
 
 #### Scenario: A page that builds itself in pieces
 

@@ -26,6 +26,8 @@ export type Work = {
   framed(): boolean
   /** Whether the page has asked to be called once the browser has time. */
   idling(): boolean
+  /** Whether a timer of the page is about to run, within `ms` milliseconds. */
+  due(ms: number): boolean
   /** Runs a scroll of ours, which counts only when it says that it moved something. */
   scroll(run: () => boolean): void
 }
@@ -98,7 +100,11 @@ if (!w.__bonkerWork && w.Proxy) {
   addEventListener('scroll', ({ target }) => { if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) { stir(); marks++ } }, { capture: true, passive: true })
 
   // From here on, only what `shut` asks about. A renderer that works in slices posts itself a message for the next one.
-  for (const owner of [w.MessagePort?.prototype, w]) wrap(owner, 'postMessage', () => { posted = true })
+  wrap(w.MessagePort?.prototype, 'postMessage', () => { posted = true })
+  // The browser takes the window whose code calls this for the sender. A function of ours in between would make a
+  // message into a frame come from the frame itself, so the page gets the browser's own, and reading it is what counts.
+  const send = w.postMessage
+  Object.defineProperty(w, 'postMessage', { configurable: true, enumerable: true, get: () => { posted = true; marks++; return send }, set: (value) => { Object.defineProperty(w, 'postMessage', { configurable: true, enumerable: true, writable: true, value }) } })
   for (const [owner, names] of [[w.AbortSignal, ['timeout']], [w.Scheduler?.prototype, ['postTask']]] as const) for (const name of names) wrap(owner, name, (args) => {
     const ms = Math.max(0, Number(name === 'timeout' ? args[0] : args[1]?.delay) || 0)
     const id = {} as number
@@ -139,6 +145,7 @@ if (!w.__bonkerWork && w.Proxy) {
     get posted() { return posted },
     framed: () => frames > 0 || work.watching,
     idling: () => idles > 0,
+    due: (ms) => { const limit = now() + ms; return [...timers.values()].some(({ due, every }) => !every && due <= limit) },
     scroll(run) {
       ours = true
       let moved = true

@@ -354,7 +354,7 @@ export class Page extends LocatorOwner implements PageHost {
     request._settle()
     const frame = this.frameMap.get(request._info.frameId ?? '')
     if (frame?._inflight.delete(id)) frame._idle()
-    if (frame?._code.delete(id) && !frame._code.size) frame._changed()
+    if (frame?._code.delete(id)) frame._codeCame()
     // An answer without content (204, a download) ends a navigation that never commits.
     if (frame?._leaving && request.isNavigationRequest() && [204, 205].includes(request._response?.status() ?? 0)) { frame._leaving = undefined; frame._changed() }
   }
