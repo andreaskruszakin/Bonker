@@ -319,12 +319,12 @@ A command that acts SHALL answer with what changed on the page, console errors a
 
 ### Requirement: The same on Linux, macOS and Windows
 
-Bonker SHALL drive Chromium and WebKit on Linux, macOS and Windows, with the same commands and the same test files.
+Bonker SHALL drive Chromium, WebKit and Firefox on Linux, macOS and Windows, with the same commands and the same test files.
 
 #### Scenario: A machine that has Playwright's browsers
 
-- **WHEN** `npx playwright install chromium webkit` has run and someone types `bonker doctor`
-- **THEN** both engines open a page, from the folder Playwright uses on that system
+- **WHEN** `npx playwright install chromium webkit firefox` has run and someone types `bonker doctor`
+- **THEN** all three engines open a page, from the folder Playwright uses on that system
 
 #### Scenario: Test files named with forward slashes
 
