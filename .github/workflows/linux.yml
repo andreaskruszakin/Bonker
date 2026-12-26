@@ -34,7 +34,9 @@ jobs:
       - name: The same parity file on Playwright
         run: pnpm exec playwright test -c tests/playwright.config.ts
       - name: Install the package in an empty project and use it
-        run: bash scripts/try-package.sh
+        run: node scripts/try-package.mjs
+      - name: Nothing is left running
+        run: node scripts/processes.mjs
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

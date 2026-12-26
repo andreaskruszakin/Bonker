@@ -8,4 +8,6 @@ export const ambient: {
   opened?: (context: BrowserContext) => void
   /** Milliseconds until the test's own limit. A wait with no limit of its own ends with the test, so it can say what it was waiting for. */
   left?: () => number
+  /** Hears the address of everything a page asks for, so a run knows which source files each test loaded. */
+  asked?: (context: BrowserContext, url: string) => void
 } = {}

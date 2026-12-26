@@ -432,18 +432,30 @@ class Engine extends Values {
   /** Resolves once the page has stopped building itself: 30 of its turns in a row changed no element,
    *  and nothing changed one in the last 20 ms either. The turns are what counts on a slow machine,
    *  because they count the page's work and never the clock. A page that never stops gets `most`
-   *  milliseconds. */
-  async calm(most: number) {
+   *  milliseconds. Time in which it was frozen is given back, up to `limit` in all: a new page in WebKit
+   *  on a Mac can stop for over a second and then carry on building. */
+  async calm(most: number, limit = most) {
     const clock = real()
-    const end = clock.now() + most
+    const last = clock.now() + limit
+    let end = clock.now() + most
     for (let seen = -1; seen !== this.growth.count && clock.now() < end;) {
+      const from = clock.now()
       seen = this.growth.count
       const grew = () => seen !== this.growth.count
       await this.turns(30, grew)
-      const rest = 20 - (clock.now() - this.growth.at)
-      if (!grew() && rest > 0) await new Promise((resolve) => clock.setTimeout(resolve, rest))
+      // Asked for even when the 20 ms are over. Timers run in the order they are due, so one the page set
+      // earlier and a slow machine is late with still runs before this one.
+      if (!grew()) await new Promise((resolve) => clock.setTimeout(resolve, Math.max(0, 20 - (clock.now() - this.growth.at))))
+      // One round takes about 20 ms. What is far over that is the page standing still.
+      end = Math.min(last, end + Math.max(0, clock.now() - from - 100))
     }
     this.growing.disconnect()
+    return true
+  }
+  /** Waits a frame when the focus is on nothing, or on something hidden that is about to pass it on. */
+  async focusLanded(most: number) {
+    const at = document.activeElement
+    if (!at || at === document.body || at === document.documentElement || at.getAttribute('aria-hidden') === 'true' || !isVisible(at)) await this.drawn(most)
     return true
   }
   /** Resolves once the page has drawn a frame. A page that isn't drawing gets `most` milliseconds. */
@@ -453,6 +465,10 @@ class Engine extends Values {
    *  because a browser reports sizes last, once every animation callback of the frame has run. */
   async inFrame<T>(work: () => T, most: number): Promise<T> {
     const clock = real()
+    // What the input set off in slices comes first: a list that React filters a little at a time, say. An idle
+    // page takes these turns in well under a millisecond.
+    const late = clock.now() + 100
+    await this.turns(20, () => clock.now() > late)
     await new Promise<void>((resolve) => {
       const late = clock.setTimeout(resolve, most)
       clock.requestAnimationFrame(() => {
@@ -739,14 +755,20 @@ class Engine extends Values {
     for (const element of document.querySelectorAll('body *')) if (element.clientHeight > innerHeight / 2 && element.scrollHeight > Math.max(element.clientHeight + 1, best === root ? 0 : best.scrollHeight) && /auto|scroll/.test(getComputedStyle(element).overflowY)) best = element
     return best
   }
-  /** Waits for a scroll that is under way, then says how far down the page is and which heading is on top. */
-  async view(from: number | undefined, most = 2000) {
+  /** Waits for a scroll that is under way, then says how far down the page is and which heading is on
+   *  top. `jumped` is for a click on a link to a place on this page. A smooth scroll there starts on a
+   *  later frame, and a busy machine can pause it half-way, so while the place is still far away the
+   *  scroll gets half a second to go on. */
+  async view(from: number | undefined, jumped = false, most = 2000) {
     const clock = real()
     const box = this.scroller()
+    const place = jumped && document.querySelector(':target')
+    const away = () => place && Math.abs(place.getBoundingClientRect().top) > innerHeight / 2
+    if (away()) for (const start = clock.now(); box.scrollTop === from && clock.now() - start < 500;) await new Promise((resolve) => clock.setTimeout(resolve, 16))
     const end = clock.now() + most
     for (let last = box.scrollTop, since = clock.now(); box.scrollTop !== from && clock.now() < end;) {
       await new Promise((resolve) => clock.setTimeout(resolve, 16))
-      if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= 100) break
+      if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= (away() ? 500 : 100)) break
     }
     const heading = [...document.querySelectorAll('h1,h2,h3,h4,[role=heading]')].find((element) => { const { top, height } = element.getBoundingClientRect(); return height > 0 && top > -height / 2 && top < innerHeight && isVisible(element) })
     return { top: Math.round(box.scrollTop), height: innerHeight, heading: heading && squash(textOf(heading).full).slice(0, 80) }

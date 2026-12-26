@@ -119,7 +119,7 @@ export function installLoader(entry: string) {
     resolve(specifier, context, next) {
       if (ours.has(specifier)) return { url: entry, shortCircuit: true }
       const from = context.parentURL?.startsWith('file:') ? fileURLToPath(context.parentURL.replace(/\?.*$/, '')) : undefined
-      if (from && !from.includes('/node_modules/')) {
+      if (from && !context.parentURL!.includes('/node_modules/')) {
         const relative = specifier.startsWith('./') || specifier.startsWith('../') || specifier === '.' || specifier === '..'
         const [path, query] = specifier.split('?') as [string, string | undefined]
         const found = relative ? complete(resolve(dirname(from), path)) : isAbsolute(path) ? complete(path) : specifier.startsWith('file:') || specifier.startsWith('node:') ? undefined : mapped(path, from)

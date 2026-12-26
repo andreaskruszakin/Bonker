@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runtimeFolder } from '../agent/folder.ts'
 import { sleep } from '../api/util.ts'
+import { runCommand, windows } from '../engine/tree.ts'
 import type { WebServer } from './config.ts'
 
 const quiet = 10 * 60_000
@@ -44,7 +45,7 @@ export async function warmServer(server: WebServer, configFile: string | undefin
   if (await isUp()) return 'taken'
   const note: Note = { command: server.command, cwd: cwdOf(server), where: where(server), print, started: new Date().toISOString() }
   writeFileSync(path, JSON.stringify(note), { mode: 0o600 })
-  spawn(process.execPath, [fileURLToPath(new URL('./cli.js', import.meta.url)), '__keep', path, log], { detached: true, stdio: 'ignore', cwd: note.cwd, env: { ...process.env, PLAYWRIGHT_TEST: '1', ...server.env } as NodeJS.ProcessEnv }).unref()
+  spawn(process.execPath, [fileURLToPath(new URL('./cli.js', import.meta.url)), '__keep', path, log], { detached: true, windowsHide: true, stdio: 'ignore', cwd: note.cwd, env: { ...process.env, PLAYWRIGHT_TEST: '1', ...server.env } as NodeJS.ProcessEnv }).unref()
   return handle
 }
 async function stopServer(path: string, note: Note) {
@@ -57,13 +58,12 @@ export async function keep(path: string, log: string) {
   const note = read(path)
   if (!note) return
   const out = openSync(log, 'w', 0o600)
-  const child = spawn(note.command, { shell: true, detached: true, cwd: note.cwd, stdio: ['ignore', out, out] })
+  const { child, end } = runCommand(note.command, { cwd: note.cwd, out })
   closeSync(out)
   let ended = false
   child.once('exit', (code) => { ended = true; if (read(path)?.pid === process.pid) writeFileSync(path, JSON.stringify({ ...note, ended: code ?? 1 }), { mode: 0o600 }) })
   const mine = { ...note, pid: process.pid, server: child.pid }
   writeFileSync(path, JSON.stringify(mine), { mode: 0o600 })
-  const signal = (name: NodeJS.Signals) => { try { process.kill(-child.pid!, name) } catch { /* it ended by itself */ } }
   let stopping = false
   process.on('SIGTERM', () => { stopping = true })
   for (;;) {
@@ -73,9 +73,10 @@ export async function keep(path: string, log: string) {
     try { left = Date.now() - statSync(path).mtimeMs > quiet || read(path)?.pid !== process.pid } catch { left = true }
     if (left || stopping) break
   }
-  signal('SIGTERM')
-  for (let i = 0; i < 20 && !ended; i++) await sleep(100)
-  signal('SIGKILL')
+  // Windows has no polite way to end a program without a window, so only the others are asked first.
+  const patience = async () => { for (let i = 0; i < 20 && !ended; i++) await sleep(100) }
+  if (!windows) { try { process.kill(-child.pid!, 'SIGTERM') } catch { /* it ended by itself */ } await patience() }
+  if (!ended) { end(true); await patience() }
   if (read(path)?.pid === process.pid) rmSync(path, { force: true })
 }
 

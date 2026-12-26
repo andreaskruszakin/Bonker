@@ -175,18 +175,25 @@ test('listens to the console and to errors', async ({ page }) => {
   await page.setContent('<script>console.log("one", 2); console.warn("careful"); setTimeout(() => { throw new Error("broke") }, 0)</script>')
   await expect.poll(() => heard).toEqual(['log:one 2', 'warning:careful', 'error:broke'])
 })
-test('keyboard: shortcuts, selection and typing', async ({ page }) => {
+test('keyboard: shortcuts, selection and typing', async ({ page, browserName }) => {
+  // In Firefox on a Mac, End does nothing in a text field and Shift+Home swallows what is typed next.
+  const [end, backToStart] = browserName === 'firefox' && process.platform === 'darwin' ? ['Meta+ArrowRight', 'Meta+Shift+ArrowLeft'] : ['End', 'Shift+Home']
   await page.setContent('<input value="hello world"><p></p><script>addEventListener("keydown", (event) => { if (event.key !== "Shift" && event.key !== "Control") document.querySelector("p").textContent += [event.ctrlKey && "ctrl", event.shiftKey && "shift", event.key].filter(Boolean).join("+") + " " })</script>')
   const input = page.getByRole('textbox')
   await input.focus()
-  await page.keyboard.press('End')
-  await page.keyboard.press('Shift+Home')
+  await page.keyboard.press(end)
+  await page.keyboard.press(backToStart)
   await page.keyboard.type('Hi!')
   await expect(input).toHaveValue('Hi!')
   await page.keyboard.press('Control+Shift+K')
   await expect(page.locator('p')).toContainText('ctrl+shift+K')
   await input.pressSequentially('é日')
   await expect(input).toHaveValue('Hi!é日')
+  await input.press('ControlOrMeta+A')
+  await page.keyboard.type('Bye')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Backspace')
+  await expect(input).toHaveValue('Be')
   await input.clear()
   await expect(input).toBeEmpty()
 })

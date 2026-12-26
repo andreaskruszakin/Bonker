@@ -11,7 +11,7 @@ and Firefox over a private pipe, runs Playwright test files unchanged, and has c
   What those files expect has to be true there first, so a new Playwright feature starts as a test in one.
 - `node scripts/compare-playwright.mjs` after a change to the API. It rewrites [the list of what is
   missing](docs/PLAYWRIGHT.md), which a test checks against the code. Build again after it.
-- `bash scripts/try-package.sh` packs Bonker, installs it in an empty folder and follows the README.
+- `node scripts/try-package.mjs` packs Bonker, installs it in an empty folder and follows the README.
 - The [spec](openspec/specs/bonker/spec.md) passes
   `npx --yes @fission-ai/openspec@1.14.3 validate --specs --strict`.
 

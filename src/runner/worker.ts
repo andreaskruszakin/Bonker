@@ -14,6 +14,7 @@ import { installLoader } from './loader.ts'
 import type { FromWorker, ToWorker } from './run.ts'
 import { state } from './state.ts'
 import { readTrace, records } from '../trace/modes.ts'
+import { sourcePaths } from './loads.ts'
 import { own, readFile, Suite, type Hook, type TestCase } from './suite.ts'
 
 const send = (message: FromWorker) => new Promise<void>((done) => { process.send!(message, undefined, undefined, () => done()) })
@@ -28,10 +29,11 @@ const brokenSuites = new Map<Suite, TestError>()
 
 function where(stack: string): TestError['location'] {
   for (const line of stack.split('\n')) {
-    const match = /\(?((?:file:\/\/)?\/[^()]*?):(\d+):(\d+)\)?$/.exec(line.trim())
+    const match = /\(?((?:file:\/\/)?\/[^()]*?|[A-Z]:\\[^()]*?):(\d+):(\d+)\)?$/i.exec(line.trim())
     if (!line.trim().startsWith('at ') || !match) continue
     const file = match[1]!.startsWith('file:') ? fileURLToPath(match[1]!.replace(/\?.*$/, '')) : match[1]!
-    if (file.includes('/node_modules/') || pathToFileURL(file).href.startsWith(own)) continue
+    const { href } = pathToFileURL(file)
+    if (href.includes('/node_modules/') || href.startsWith(own)) continue
     return { file, line: Number(match[2]), column: Number(match[3]) }
   }
 }
@@ -60,6 +62,17 @@ const load = (file: string) => {
   return ready
 }
 
+/** What pages asked for: since this test began, in a suite's `beforeAll`, and in a context that outlives the test that opened it. */
+let asked = new Set<string>()
+const askedBySuite = new Map<Suite, Set<string>>()
+const askedByContext = new Map<BrowserContext, Set<string>>()
+ambient.asked = (context, url) => {
+  asked.add(url)
+  let mine = askedByContext.get(context)
+  if (!mine) askedByContext.set(context, mine = new Set())
+  mine.add(url)
+}
+
 /** Runs a hook, as a step of its own when the test is being recorded. */
 async function inHook(hook: Hook, info: TestInfoImpl, work: () => unknown) {
   const step = info._trace?.open(hook.title ?? `${hook.kind} hook`, 'hook', [hook.location])
@@ -83,6 +96,7 @@ async function leaveSuites(keep: Suite[], info: TestInfoImpl): Promise<TestError
   const problems: TestError[] = []
   while (active.length && !keep.includes(active.at(-1)!)) {
     const suite = active.pop()!
+    askedBySuite.delete(suite)
     for (const hook of suite.hooks.filter((entry) => entry.kind === 'afterAll')) try { await suiteHook(hook, suite, info) } catch (error) { if (!(error instanceof SkipSignal)) problems.push(serialize(error)) }
   }
   return problems
@@ -126,6 +140,9 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
   if (project.expect?.timeout !== undefined) state.expect.timeout = project.expect.timeout
   await send({ kind: 'begin', id: test.id, startTime: info.startTime })
   const suites = test.parent.chain()
+  asked = new Set()
+  for (const context of askedByContext.keys()) if (context.isClosed()) askedByContext.delete(context)
+  const carried = [...askedByContext.values()]
   const pool = poolFor(test.type, project.use, suites.flatMap((suite) => suite.use))
   const opened: BrowserContext[] = []
   ambient.left = () => info._slot.left()
@@ -166,9 +183,13 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
         if (broken) { info.errors.push(broken); info.status = 'failed'; break }
         if (active.includes(suite)) continue
         active.push(suite)
-        for (const hook of suite.hooks.filter((entry) => entry.kind === 'beforeAll')) {
-          try { await suiteHook(hook, suite, info) } catch (error) { if (!(error instanceof SkipSignal)) brokenSuites.set(suite, serialize(error)); throw error }
-        }
+        const outside = asked
+        askedBySuite.set(suite, asked = new Set())
+        try {
+          for (const hook of suite.hooks.filter((entry) => entry.kind === 'beforeAll')) {
+            try { await suiteHook(hook, suite, info) } catch (error) { if (!(error instanceof SkipSignal)) brokenSuites.set(suite, serialize(error)); throw error }
+          }
+        } finally { asked = outside }
         ambient.contextOptions = lent.options
         ambient.opened = lent.opened
       }
@@ -205,6 +226,7 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
     soft()
     if (keepOpen) holding = opened
   }
+  const loaded = sourcePaths([asked, ...carried, ...suites.flatMap((suite) => askedBySuite.get(suite) ?? [])])
   // Leave the groups the next test is not part of, while this test can still carry their errors.
   const problems = holding ? [] : await leaveSuites(next ? next.parent.chain() : [], info)
   if (problems.length) { info.errors.push(...problems); if (info.status === 'passed' || info.status === 'skipped') info.status = 'failed' }
@@ -218,7 +240,7 @@ async function runTest(test: TestCase, retry: number, repeat: number, next: Test
   state.info = undefined
   await send({
     kind: 'end', id: test.id, status: info.status, expectedStatus: info.expectedStatus, duration: Math.round(info._elapsed), errors: info.errors, annotations: info.annotations, timeout: info.timeout,
-    attachments: info.attachments.map(({ body, ...rest }) => ({ ...rest, ...(body && { body: body.toString('base64') }) })), steps: info._steps,
+    attachments: info.attachments.map(({ body, ...rest }) => ({ ...rest, ...(body && { body: body.toString('base64') }) })), steps: info._steps, loaded,
   })
   if (holding) await hold(holding).catch(() => {})
   return info.status === info.expectedStatus || info.status === 'skipped'

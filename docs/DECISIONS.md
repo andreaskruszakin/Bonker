@@ -43,6 +43,15 @@ Waiting less than Playwright broke real tests, so these rules hold:
   callbacks have run and before the frame is painted. When no frame comes within 20 ms it reads anyway.
   Ten key presses in a row wait once. Waiting for a finished frame was too late: two of our tests read
   a short animation right after the click, and WebKit missed it in 27% of the runs.
+- That look, and the next action on an element, first let the page take 20 turns, 100 ms at most. React applies a
+  slow change in slices, and our one message fell between two of them: a test that filtered a list and pressed
+  the arrow got the old list in 13 of 24 runs on a development server. Playwright passed because it sends more
+  messages and arrives later. An idle page takes 20 turns in well under a millisecond.
+- Tab, and the key after a Tab, wait a frame when the focus is on nothing or on something hidden. A dialog's
+  focus trap has a hidden guard past its last field, and puts the focus back a frame after Tab got there. Bonker
+  sent the next Tab a millisecond later, and the focus walked out of the dialog in 42 of 90 runs on a busy
+  machine. Playwright takes a few milliseconds per key, so it fell into the same gap in 11 of 280. We tried a
+  frame after every key first. A test with 230 arrow presses ran out of its 30 seconds.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.
@@ -95,12 +104,28 @@ people run Bonker without it.
 Bonker uses the Chromium, WebKit and Firefox builds that `npx playwright install` puts on the machine. They are
 patched, tested builds, and most people who try Bonker already have them.
 
+## Nothing outlives the command that started it
+
+Agents get killed halfway, and a browser or a dev server left behind holds memory and a port until
+someone finds it. A program can clean up after Ctrl+C, but not after `kill -9`, so something else has to
+notice that it is gone.
+
+- On Linux and macOS a small shell reads from a pipe that only Bonker holds. When Bonker goes, the pipe
+  closes and the shell ends the web server's process group. A browser gets one only when it has said
+  nothing for a second: a running browser sees its own pipe close and leaves by itself.
+- Windows ends a direct child with its parent, but not that child's children, and `npm run dev` is always
+  a child of a shell. So there a second Node sits between Bonker and the web server.
+- `tests/api/stop.spec.ts` reads the system's own process list to check it, on all three systems.
+
 ## Firefox speaks Juggler, 26 December 2026
 
 Playwright's Firefox build has Juggler compiled in, and Playwright itself drives Firefox that way. It uses
 the same two descriptors and the same zero-terminated JSON as our other engines, so `src/engine/firefox.ts`
 meets `driver.ts` without a second transport. The cost is that Bonker can't drive the Firefox a person
 installed themselves, because that one has no Juggler inside.
+
+On a Mac this Firefox does nothing with End in a text field, and loses letters typed right after Shift+Home.
+Playwright gets the same from it. Command with an arrow and Command+A work, so a test there uses those.
 
 ## The cache stays on while a test routes
 
@@ -155,3 +180,16 @@ it opens no tab of its own and reads the sites that are open.
 `scripts/compare-playwright.mjs` reads Playwright's type files and writes `docs/PLAYWRIGHT.md`. A test
 fails when the list and the code disagree. Using something on the list throws one sentence that names it,
 because an option that is ignored without a word turns a test into one that proves less than it says.
+
+## A change to the app picks its tests, 26 December 2026
+
+Playwright's `--only-changed` follows imports, and no browser test imports the app it opens. Change a
+button and it runs nothing. Vite's development server sends every source file on its own, so the address a page
+asks for names the file. Bonker writes down what each test's pages asked a local server for, in
+`test-results/.loaded.json`, and reads it back on the next run. The addresses were there already, because the
+engine reports every request.
+
+A changed file belongs to an address when its path ends with it. In a repo with two apps that can pick the tests of
+both. What it can't see: code a bundler has joined into one file, code that runs only on the
+server, and a login that one test does for the others. The first two are named in the output. So this is for
+the loop while you work, and the whole suite still runs before a merge.

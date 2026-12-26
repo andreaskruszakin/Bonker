@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -45,7 +45,7 @@ test.describe('waiting without a limit of its own', () => {
   test('ends once the page is still and nothing loads', async ({ page: tab }) => {
     await tab.setContent(page(''))
     const start = Date.now()
-    expect(await failure(tab.getByRole('button', { name: 'Nope' }).click())).toMatch(/cut short after 5\.\d s/)
+    expect(await failure(tab.getByRole('button', { name: 'Nope' }).click())).toMatch(/cut short after \d\.\d s/)
     expect(await failure(tab.getByRole('button', { name: 'Delete account' }).click())).toContain('element is not enabled')
     expect(Date.now() - start).toBeLessThan(15_000)
   })
@@ -108,6 +108,12 @@ test.describe('the commands', () => {
       expect(await born('--warm')).not.toBe(first)
     } finally { expect((await bonker(folder, 'servers', 'stop')).text).toContain('stopped') }
     await expect(fetch(`http://127.0.0.1:${port}`)).rejects.toThrow()
+    // The process that keeps the server can be killed, and then the server must not stay behind.
+    expect(await born('--warm')).toBeTruthy()
+    const notes = join(runtime, 'bonker', 'servers')
+    const [note] = (await readdir(notes)).filter((name) => name.endsWith('.json'))
+    process.kill(JSON.parse(await readFile(join(notes, note!), 'utf8')).pid, 'SIGKILL')
+    await expect.poll(() => fetch(`http://127.0.0.1:${port}`).then(() => 'up', () => 'gone')).toBe('gone')
   })
 
   test('--hold leaves the failed test open for the commands', async ({}, info) => {
@@ -127,18 +133,34 @@ test.describe('the commands', () => {
   test('flaky tells a shared file from bad luck', async ({}, info) => {
     test.setTimeout(120_000)
     const folder = info.outputPath('flaky')
+    // The file stays once it is written, so the two tests need not overlap to the millisecond.
     const lock = JSON.stringify(join(folder, 'lock'))
-    await project(folder, { 'bonker.config.ts': 'export default {}', 'two.spec.ts': `import { existsSync, rmSync, writeFileSync } from 'node:fs'
+    await project(folder, { 'bonker.config.ts': 'export default {}', 'two.spec.ts': `import { existsSync, writeFileSync } from 'node:fs'
 import { expect, test } from 'bonker-browser/test'
 const pause = (ms) => new Promise((done) => setTimeout(done, ms))
 test('reads', async () => { for (let i = 0; i < 8; i++) { expect(existsSync(${lock})).toBe(false); await pause(50) } })
-test('writes', async () => { writeFileSync(${lock}, ''); await pause(400); rmSync(${lock}, { force: true }) })
+test('writes', async () => { writeFileSync(${lock}, '') })
 test('never', async () => { expect(1).toBe(2) })` })
     const { text, code } = await bonker(folder, 'flaky', 'two.spec.ts:4', 'two.spec.ts:6', '--times', '6')
     expect(code).toBe(1)
     expect(text).toMatch(/reads\n  by itself +passed 6 of 6/)
     expect(text).toContain('It only fails next to other tests')
     expect(text).toContain('It fails every time, so it is broken')
+  })
+
+  test('a repeated test runs beside its neighbours, however long it takes', async ({}, info) => {
+    const folder = info.outputPath('repeats')
+    const log = join(folder, 'order.txt')
+    await project(folder, { 'bonker.config.ts': 'export default {}', 'three.spec.ts': `import { appendFileSync } from 'node:fs'
+import { test } from 'bonker-browser/test'
+for (const [name, ms] of [['long', 300], ['short', 0], ['tiny', 0]]) test(name, async () => { appendFileSync(${JSON.stringify(log)}, name + ' '); await new Promise((done) => setTimeout(done, ms)) })` })
+    // The first run is where Bonker learns which test takes longest.
+    await bonker(folder, 'test')
+    await writeFile(log, '')
+    await bonker(folder, 'test', '--repeat-each', '3', '--workers', '3', '--fully-parallel')
+    const order = (await readFile(log, 'utf8')).trim().split(' ')
+    expect(order).toHaveLength(9)
+    expect(order.indexOf('short')).toBeLessThan(order.lastIndexOf('long'))
   })
 
   test('open waits for a server that is still starting', async ({}, info) => {

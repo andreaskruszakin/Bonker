@@ -1,5 +1,6 @@
 // WebKit over the inspector protocol of Playwright's WebKit builds.
 import { Hub, ProtocolError, type Json, type Pipe } from './pipe.ts'
+import { macCommands } from './mac.ts'
 import { lower, preview } from './chromium.ts'
 import { ownWorld } from './driver.ts'
 import type {
@@ -419,9 +420,10 @@ class WebKitPage implements PageDriver {
     const { requestHeaders } = response
     if (requestHeaders && Object.keys(requestHeaders).length) this.host.rawHeaders(id, 'request', [...Object.entries(requestHeaders).map(([name, value]) => ({ name, value: String(value) })), ...('host' in lower(requestHeaders) ? [] : [{ name: 'Host', value: new URL(response.url).host }])])
     if (response.security?.certificate) this.certificates.set(id, response.security.certificate)
-    // Several cookies arrive as one value with this word between them.
+    // Several cookies arrive as one value with this word between them, on a Mac with a comma. A date has
+    // a comma too, so there only one that comes before the next cookie's name counts.
     const headers = lower(response.headers)
-    if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replaceAll('playwright-set-cookie-separator', '\n')
+    if (headers['set-cookie']) headers['set-cookie'] = headers['set-cookie'].replace(process.platform === 'darwin' ? /,\s*(?=[^\s=;,]+=)/g : /playwright-set-cookie-separator/g, '\n')
     this.host.responseReceived({ id, url: response.url, status: response.status, statusText: response.statusText, headers, fromCache: response.source === 'memory-cache' || response.source === 'disk-cache', timing: response.timing && timingOf(response.timing) })
   }
   private interrupted?: { loaderId: string; timer: NodeJS.Timeout }
@@ -503,15 +505,19 @@ class WebKitPage implements PageDriver {
   async key({ type, key, code, keyCode, location, text, modifiers, repeat }: KeyStroke) {
     await this.proxy('Input.dispatchKeyEvent', type === 'up'
       ? { type: 'keyUp', modifiers: keyModifiers(modifiers), key, windowsVirtualKeyCode: keyCode, code, isKeypad: location === 3 }
-      : { type: 'keyDown', modifiers: keyModifiers(modifiers), windowsVirtualKeyCode: keyCode, code, key, text, unmodifiedText: text, autoRepeat: repeat, macCommands: [], isKeypad: location === 3 })
+      : { type: 'keyDown', modifiers: keyModifiers(modifiers), windowsVirtualKeyCode: keyCode, code, key, text, unmodifiedText: text, autoRepeat: repeat, macCommands: macCommands(code, modifiers).map((name) => `${name}:`), isKeypad: location === 3 })
   }
   async insertText(text: string) { await this.target.send('Page.insertText', { text }) }
 
   async screenshot({ rect, type, quality, wholePage, transparent, cssScale }: ShotOptions) {
     if (transparent) await this.target.send('Page.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } })
+    // macOS has no WebP writer. An older WebKit answers with nothing at all there, a newer one refuses.
     const { dataURL } = await this.target.send('Page.snapshotRect', { ...rect, coordinateSystem: wholePage ? 'Page' : 'Viewport', omitDeviceScaleFactor: cssScale, ...(type !== 'png' && { format: type, quality: quality ?? 80 }) })
+      .catch((error: Error) => { if (/Image format is not supported/.test(error.message)) return { dataURL: '' }; throw error })
     if (transparent) await this.target.send('Page.setDefaultBackgroundColorOverride', {})
-    return Buffer.from(dataURL.slice(dataURL.indexOf(',') + 1), 'base64')
+    const picture = Buffer.from(dataURL.slice(dataURL.indexOf(',') + 1), 'base64')
+    if (!picture.length) throw new Error(`WebKit can't write a ${type} picture on this system. Take a png or a jpeg, or use Chromium.`)
+    return picture
   }
   private generation = 0
   async startScreencast(size: Size, quality: number) { this.generation = (await this.proxy('Screencast.startScreencast', { ...size, toolbarHeight: 0, quality })).generation }
