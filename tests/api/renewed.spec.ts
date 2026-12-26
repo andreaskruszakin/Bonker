@@ -1,0 +1,156 @@
+// Chromium passes a context on from one test to the next after clearing it, because its process has compiled
+// the site's scripts by then. Two contexts take turns, so what a test leaves behind would show up in the test
+// after the next. Each group here makes one kind of mess, and then looks for it in the four tests behind it.
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
+import { expect, test as base, type BrowserContext, type Page } from 'bonker-browser/test'
+
+type Site = { url: string; other: string; asked: { path: string; headers: IncomingHttpHeaders }[]; slow: (() => void)[] }
+const test = base.extend<{}, { site: Site }>({
+  site: [async ({}, use) => {
+    const asked: Site['asked'] = []
+    const slow: Site['slow'] = []
+    const server: Server = createServer((request, response) => {
+      const path = request.url!
+      asked.push({ path, headers: request.headers })
+      if (path === '/late-cookie') { slow.push(() => { response.setHeader('set-cookie', 'late=beacon; path=/; max-age=3600'); response.end('ok') }); return }
+      if (path === '/private') { if (!request.headers.authorization) { response.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }); response.end('no'); return } response.end('<h1>Welcome</h1>'); return }
+      if (path === '/kept.css') { response.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'max-age=3600' }); response.end('body { color: rgb(1, 2, 3) }'); return }
+      if (path === '/sw.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('self.addEventListener("activate", (event) => event.waitUntil(clients.claim())); self.addEventListener("fetch", (event) => { if (event.request.url.endsWith("/from-worker")) event.respondWith(new Response("worker")) })'); return }
+      if (path === '/shared.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('let n = 0; onconnect = ({ ports: [port] }) => port.postMessage(++n)'); return }
+      if (path === '/file') { response.writeHead(200, { 'content-disposition': 'attachment; filename=a.txt' }); response.end('a'); return }
+      response.writeHead(200, { 'content-type': 'text/html' })
+      response.end(path === '/styled' ? '<link rel="stylesheet" href="/kept.css"><p>Styled</p>' : '<!doctype html><title>Site</title><p>Here</p><a href="/visited">Been there</a>')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as { port: number }
+    await use({ url: `http://127.0.0.1:${port}`, other: `http://localhost:${port}`, asked, slow })
+    server.closeAllConnections()
+    server.close()
+  }, { scope: 'worker' }],
+})
+test.describe.configure({ mode: 'default' })
+test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium passes contexts on')
+
+/** Everything a page can find out about the tests before it. */
+async function traces(page: Page, context: BrowserContext, site: Site) {
+  const start = { url: page.url(), pages: context.pages().length, workers: context.serviceWorkers().length, cookies: await context.cookies() }
+  const from = site.asked.length
+  const seen: unknown[] = []
+  for (const url of [site.url, site.other]) {
+    await page.goto(`${url}/look`)
+    seen.push(await page.evaluate(async () => ({
+      cookie: document.cookie, local: { ...localStorage }, session: { ...sessionStorage }, name: window.name, length: history.length > 2 ? 'long' : 'short', referrer: document.referrer,
+      databases: (await indexedDB.databases()).map(({ name }) => name), caches: await caches.keys(), workers: (await navigator.serviceWorker.getRegistrations()).length,
+      files: await (async () => { const names: string[] = []; for await (const name of (await navigator.storage.getDirectory() as any).keys()) names.push(name); return names })(),
+      location: (await navigator.permissions.query({ name: 'geolocation' })).state, online: navigator.onLine, ours: [typeof (window as any).fromBefore, typeof (window as any).bound],
+      width: innerWidth, dark: matchMedia('(prefers-color-scheme: dark)').matches, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: new Date().getFullYear() > 2020,
+    })))
+  }
+  await page.goto('about:blank')
+  return { ...start, seen, headers: site.asked.slice(from).filter(({ headers }) => headers.cookie || headers.authorization || headers['x-before']).length }
+}
+const nothing = {
+  cookie: '', local: {}, session: {}, name: '', length: 'short', referrer: '', databases: [], caches: [], workers: 0, files: [], location: 'prompt', online: true, ours: ['undefined', 'undefined'], width: 1280, dark: false, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: true,
+}
+const first = { url: 'about:blank', pages: 1, workers: 0, cookies: [], seen: [nothing, { ...nothing, length: 'long' }], headers: 0 }
+
+const messes: Record<string, (page: Page, context: BrowserContext, site: Site) => Promise<unknown>> = {
+  'fills every kind of storage on two sites': async (page, context, { url, other }) => {
+    for (const site of [url, other]) {
+      await page.goto(site)
+      await page.evaluate(async () => {
+        document.cookie = 'fromPage=1; max-age=3600'
+        localStorage.setItem('local', '1'); sessionStorage.setItem('session', '1'); window.name = 'before'
+        history.pushState({}, '', '#one'); history.pushState({}, '', '#two')
+        await new Promise<void>((resolve) => { const open = indexedDB.open('before', 1); open.onupgradeneeded = () => open.result.createObjectStore('store'); open.onsuccess = () => { open.result.close(); resolve() } })
+        await (await caches.open('before')).put('/x', new Response('x'))
+        await (await navigator.storage.getDirectory()).getFileHandle('before.txt', { create: true })
+      })
+    }
+    await context.addCookies([{ name: 'fromTest', value: '1', url }])
+  },
+  'changes every setting of its context': async (page, context, { url }) => {
+    await context.addInitScript(() => { (window as any).fromBefore = 1 })
+    await context.exposeFunction('bound', () => 1)
+    await context.setExtraHTTPHeaders({ 'x-before': '1' })
+    await context.route('**/look', (route) => route.fulfill({ body: 'routed' }))
+    await context.setGeolocation({ latitude: 1, longitude: 1 })
+    await page.setViewportSize({ width: 400, height: 400 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.clock.install({ time: new Date('2001-01-01') })
+    await page.goto(url)
+  },
+  'grants a permission and goes offline': async (page, context, { url }) => { await context.grantPermissions(['geolocation']); await page.goto(url); await context.setOffline(true) },
+  'keeps writing until the very end': async (page, _, { url }) => {
+    await page.goto(url)
+    await page.evaluate(() => {
+      const write = (key: string) => { localStorage.setItem(key, 'late'); document.cookie = `${key}=late; max-age=3600`; const open = indexedDB.open('late', 1); open.onupgradeneeded = () => open.result.createObjectStore('store') }
+      setInterval(() => write('interval'), 0)
+      const loop = () => { write('frame'); requestAnimationFrame(loop) }
+      loop()
+      for (const name of ['pagehide', 'unload', 'beforeunload']) window.addEventListener(name, () => write(name))
+      document.addEventListener('visibilitychange', () => write('visibility'))
+      void (async () => { for (;;) { write('promise'); await new Promise((go) => setTimeout(go)) } })()
+    })
+    await page.waitForFunction(() => localStorage.promise === 'late')
+  },
+  'asks for a cookie that comes after it has ended': async (page, _, { url, slow }) => {
+    await page.goto(url)
+    await page.evaluate(() => { navigator.sendBeacon('/late-cookie'); void fetch('/late-cookie', { keepalive: true, method: 'POST' }) })
+    await expect.poll(() => slow.length).toBe(2)
+    setTimeout(() => { for (const answer of slow.splice(0)) answer() }, 60)
+  },
+  'starts a worker that answers for the site': async (page, _, { url }) => {
+    await page.goto(url)
+    await page.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready })
+    await expect.poll(() => page.evaluate(() => fetch('/from-worker').then((answer) => answer.text()))).toBe('worker')
+  },
+  'shares a worker between tabs': async (page, context, { url }) => {
+    for (const tab of [page, await context.newPage()]) { await tab.goto(url); expect(await tab.evaluate(() => new Promise((resolve) => { new SharedWorker('/shared.js').port.onmessage = ({ data }) => resolve(data) }))).toBeGreaterThan(0) }
+  },
+  'opens windows and leaves them': async (page, _, { url }) => { await page.goto(url); const opened = page.waitForEvent('popup'); await page.evaluate(() => { window.open('/look') }); await opened },
+  'leaves a dialog open': async (page, _, { url }) => { page.on('dialog', () => {}); await page.goto(url); const opened = page.waitForEvent('dialog'); await page.evaluate(() => { setTimeout(() => alert('open')) }); await opened },
+  'leaves the page in an endless loop': async (page, _, { url }) => { await page.goto(url); await page.evaluate(() => { localStorage.left = '1'; setTimeout(() => { for (;;); }, 20) }) },
+  'closes its page': async (page, _, { url }) => { await page.goto(url); await page.evaluate(() => { localStorage.left = '1' }); await page.close() },
+  'closes its context': async (_, context) => { await context.close() },
+  'downloads a file': async (page, _, { url }) => { await page.goto(url); const download = page.waitForEvent('download'); await page.evaluate(() => { location.href = '/file' }); await (await download).path() },
+  'asks the browser not to leave': async (page, _, { url }) => { await page.goto(url); await page.evaluate(() => { addEventListener('beforeunload', (event) => event.preventDefault()) }); await page.locator('p').click() },
+}
+for (const [name, make] of Object.entries(messes)) test.describe(`after a test that ${name}`, () => {
+  test('the mess', async ({ page, context, site }) => { await make(page, context, site) })
+  for (const nth of [1, 2, 3, 4]) test(`test ${nth} sees a new context`, async ({ page, context, site }) => { expect(await traces(page, context, site)).toEqual(first) })
+})
+
+test.describe('a site that asks who it is', () => {
+  test('signs in', async ({ page, site }) => { await page.goto(site.url.replace('//', '//me:secret@') + '/private'); await expect(page.locator('h1')).toHaveText('Welcome') })
+  for (const nth of [1, 2, 3]) test(`is asked again, ${nth}`, async ({ page, site }) => { expect((await page.goto(`${site.url}/private`))!.status()).toBe(401) })
+})
+test.describe('a file the browser may keep', () => {
+  for (const nth of [1, 2, 3, 4]) test(`is asked for in every test, ${nth}`, async ({ page, site }) => {
+    const from = site.asked.length
+    await page.goto(`${site.url}/styled`)
+    await expect(page.locator('p')).toHaveCSS('color', 'rgb(1, 2, 3)')
+    expect(site.asked.slice(from).filter(({ path }) => path === '/kept.css')).toHaveLength(1)
+  })
+})
+test('a context is passed on, and one with doubts about it is not', async ({ page, context, browser, site }) => {
+  const id = (one: BrowserContext) => (one as any)._driver.id as string
+  const own = await browser.newContext()
+  await (await own.newPage()).goto(site.url)
+  const next = await (own as any)._renew()
+  expect(id(next.context)).toBe(id(own))
+  expect(own.isClosed()).toBe(true)
+  await next.context.grantPermissions(['geolocation'])
+  expect(await next.context._renew()).toBeUndefined()
+  expect(next.context.isClosed()).toBe(true)
+  await page.goto(site.url)
+  expect(context.pages()).toEqual([page])
+})
+
+test.describe('six tests in a row', () => {
+  const seen: string[] = []
+  for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context }) => {
+    seen.push((context as any)._driver.id)
+    if (nth === 6) expect(new Set(seen).size).toBe(2)
+  })
+})

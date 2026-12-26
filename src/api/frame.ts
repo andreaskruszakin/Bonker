@@ -6,6 +6,7 @@ import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
 import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
 import type { Response } from './network.ts'
+import { workScript } from './work.ts'
 
 export type WaitUntil = 'load' | 'domcontentloaded' | 'networkidle' | 'commit'
 export type NavigateOptions = { timeout?: number; waitUntil?: WaitUntil; referer?: string }
@@ -109,21 +110,24 @@ export class Frame extends LocatorOwner implements Realm {
     await this._until(() => { if (this._detached) throw new Error('Frame was detached'); return Boolean(this.world && !this.world.dead) }, limit, () => `Timeout ${limit.limit}ms exceeded waiting for the frame to load.`)
     return this.world!
   }
-  /** Calls the in-page engine once, in whatever document is there now.
+  /** Calls the in-page engine once, in whatever document is there now. A test's own code can read anything,
+   * the colour halfway through a fade included, so it gets the page's next frame while an animation runs.
+   * Our own reads need that only while something moves.
    * @internal */
-  async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+  async _call(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline, own = false): Promise<Remote> {
     const answer = this._page._answering()
     if (!answer) return this._send(declaration, args, byValue, limit)
-    try { return await this._send(`function(...a) { return this.inFrame(() => (${declaration}).apply(this, a), ${answer.most}) }`, args, byValue, limit) } catch (error) {
+    try { return await this._send(`function(...a) { return this.inFrame(() => (${declaration}).apply(this, a), ${answer.most}, ${own}) }`, args, byValue, limit) } catch (error) {
       // The input led to another page. That is the page to look at.
       if (!isGone(error) || this._detached || this._page.isClosed()) throw error
       return this._send(declaration, args, byValue, limit)
     } finally { answer.done() }
   }
+  /** @internal */ async _appeared(most: number) { await this._send('function(t) { return this.appeared(t) }', [{ value: most }], true, deadline(1000, 1000)).catch(() => {}) }
   /** @internal */ async _drawn(most: number) { await this._send('function(t) { return this.drawn(t) }', [{ value: most }], true, deadline(most * 2, most * 2)).catch(() => {}) }
   /** The same without waiting for the frame that answers the last input.
    * @internal */
-  async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline): Promise<Remote> {
+  async _send(declaration: string, args: RemoteArg[], byValue: boolean, limit: Deadline, _own?: boolean): Promise<Remote> {
     const world = await this._world(limit)
     const work = world.helper().then((helper) => this._page.driver.call(helper, declaration, args, byValue))
     work.catch(() => {})
@@ -138,12 +142,18 @@ export class Frame extends LocatorOwner implements Realm {
    * @internal */
   async _ask<T>(method: string, steps: Step[], rest: (left: any) => any[], { handles = [], limit = deadline(0, 0), now = false, early = now }: RunOptions = {}): Promise<T> {
     if (!early) await this._arrived()
+    // How long the page has to be quiet before it may say that nothing can change it any more.
+    let sure = this._page._knowable() ? 50 : 0
+    let refused = 0
     for (;;) {
-      const args = [{ value: steps }, { value: rest(limit.page()) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
+      const args = [{ value: steps }, { value: rest(limit.page(sure)) }, ...handles.map((handle) => ({ objectId: handle._objectId }))]
       try {
         // The page answers by itself. The extra second only covers a page that has stopped running.
-        const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit), limit, () => 'hung', 1000)
+        const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit, true), limit, () => 'hung', 1000)
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
+        // Something outside may still change it, so ask again. Mostly that is over in a moment. When it isn't, the page
+        // takes twice as long to say so each time, and in the end it waits as if it didn't know.
+        if (value?.failed === 'idle' && !this._page._alone()) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error
@@ -168,7 +178,7 @@ export class Frame extends LocatorOwner implements Realm {
       const body = functionText(fn as Function)
       const { value } = before.all
         ? await this._call(around(body, 's, a, c, ...h', 'this.evaluateAll(s, f, a, h, c)'), [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
-        : await within(this._call(around(body, 's, a, c, t, ...h', 'this.evaluateOn(s, f, a, h, t, c)'), [{ value: before.steps }, { value: packed }, { value: count }, { value: limit.page() }, ...handles], true, limit), limit, () => 'hung', 1000)
+        : await this._call(around(body, 's, a, c, ...h', 'this.evaluateOn(s, f, a, h, c)'), [{ value: before.steps }, { value: packed }, { value: count }, ...handles], true, limit)
       return value.failed ? value : unwrap(value)
     }
     const { value } = await this._call(text ? 'function(t, a, ...h) { return this.evaluateText(t, a, h) }' : around(functionText(fn), 't, a, ...h', 'this.evaluate(f, a, h)'), [{ value: text ? fn : null }, { value: packed }, ...handles], true, limit)
@@ -206,6 +216,8 @@ export class Frame extends LocatorOwner implements Realm {
     this._events.clear()
     this._events.add('commit')
     // document.open keeps the world, so load events of the new content reach us as usual.
+    // WebKit runs no script of ours in the empty page a tab opens with.
+    if (this._page.context().browser()?.browserType().name() === 'webkit') await this._send('function(t) { return this.adopt(t) }', [{ value: workScript }], true, limit)
     await this.evaluate((text) => { document.open(); document.write(text); document.close() }, html)
     const state = options.waitUntil ?? 'load'
     const ready = await this.evaluate(() => document.readyState)
@@ -214,6 +226,7 @@ export class Frame extends LocatorOwner implements Realm {
     await this._until(() => this._events.has(state), limit, () => `frame.setContent: Timeout ${limit.limit}ms exceeded.`)
   }
   async goto(url: string, options: NavigateOptions = {}): Promise<Response | null> {
+    if (/^\w+:\/\/[^/?#]*@/.test(url)) this._page.context()._spoil('a login')
     try { return await this.travel(url, options) } finally { if (!this._parent) this._page._goingTo = false }
   }
   private async travel(url: string, options: NavigateOptions): Promise<Response | null> {
@@ -265,7 +278,7 @@ export class Frame extends LocatorOwner implements Realm {
     try {
       for (let turn = 0; turn < 6 && !limit.over() && !left(); turn++) {
         await this._until(() => !this._code.size, limit, () => '')
-        await within(this._call('function() { return this.turns(20) }', [], true, limit), limit, () => '')
+        await within(this._call('function() { return this.built(20) }', [], true, limit), limit, () => '')
         if (!this._code.size) return
       }
     } catch { /* still busy, or already somewhere else: the caller's own waits take over */ }
@@ -290,8 +303,8 @@ export class Frame extends LocatorOwner implements Realm {
     } catch { /* as above */ }
   }
   private _seen?: World
-  /** Before the first input, the document must also have been on the screen: a browser drops a press on
-   * something it hasn't drawn yet. Answers whether there was anything to wait for.
+  /** Before the first input, a document with frames in it must also have been on the screen: a browser drops a
+   * press into a frame it hasn't drawn yet, and one that somebody else started may drop any press before that. Answers whether there was anything to wait for.
    * @internal */
   async _shown(): Promise<boolean> {
     await this._ready()
@@ -299,7 +312,7 @@ export class Frame extends LocatorOwner implements Realm {
     if (!world || world === this._seen) return false
     this._seen = world
     try {
-      const waited = Boolean((await this._call('function(t) { return this.shown(t) }', [{ value: 1000 }], true, deadline(1500, 1500))).value)
+      const waited = Boolean((await this._call('function(t, e) { return this.shown(t, e) }', [{ value: 1000 }, { value: Boolean(this._page.context().browser()?._ours) }], true, deadline(1500, 1500))).value)
       if (!this._parent) return waited
       // Presses go through the page around this frame, so that has to have drawn with the frame in it.
       await this._page.mainFrame()._drawn(500)

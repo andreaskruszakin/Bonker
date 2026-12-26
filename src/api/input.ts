@@ -67,7 +67,8 @@ export class Keyboard {
     if (/(^|\+)(Enter|NumpadEnter|Space| )$/.test(combo)) await this.page.answered()
     this.tabbed = tab
     await this.strike(combo, options)
-    await this.page.afterInput()
+    // A key that can scroll or close something shows that in a frame, whatever the page has set for later.
+    await this.page.afterInput(/(^|\+)(Escape|Page(Up|Down)|Home|End|Arrow\w+|Space| )$/.test(combo) ? 60 : 20)
   }
   /** Whether the last key was Tab, and the page may still be moving the focus. */
   private tabbed = false
@@ -78,9 +79,7 @@ export class Keyboard {
     parts.push(part)
     const last = parts.pop()!
     for (const name of parts) await this.down(name)
-    await this.down(last)
-    if (options.delay) await new Promise((resolve) => setTimeout(resolve, options.delay))
-    await this.up(last)
+    if (options.delay) { await this.down(last); await new Promise((resolve) => setTimeout(resolve, options.delay)); await this.up(last) } else await Promise.all([this.down(last), this.up(last)])
     for (const name of parts.reverse()) await this.up(name)
   }
   async type(text: string, options: { delay?: number } = {}) {

@@ -164,6 +164,8 @@ export interface ContextHost {
   serviceWorkerStarted(worker: WorkerDriver): void
   serviceWorkerEnded(worker: WorkerDriver): void
   serviceWorkerSaid(message: ConsoleInfo): void
+  /** Something else runs in the context, such as a worker that pages share. */
+  guestSeen(type: string): void
   downloadStarted(info: { pageDriver?: PageDriver; id: string; url: string; name?: string }): void
   downloadNamed(id: string, name: string): void
   /** `path` is where the file went, when that isn't the folder we asked for. */
@@ -184,6 +186,11 @@ export interface ContextDriver {
   cancelDownload?(id: string): Promise<void>
   /** Takes in the tabs that are already open, and those the person opens from now on. */
   join?(): Promise<void>
+  /** Hands on what the browser keeps for this context, the process with its compiled scripts above all. The pages
+   *  stop for good and stay open, so the next owner's first tab moves in with them. */
+  passOn?(options: ContextDriverOptions): Promise<ContextDriver>
+  /** Forgets everything the owner before left with the browser, once its pages are closed. `page` is one of ours. */
+  sweep?(page: PageDriver, origins: string[]): Promise<void>
   close(): Promise<void>
 }
 

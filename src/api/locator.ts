@@ -6,7 +6,7 @@ import { scratch } from '../engine/scratch.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
-import { deadline, functionText, isGone, isRegExp, packMatch, patience, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
+import { deadline, functionText, isGone, isRegExp, packMatch, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
 import { payloadOf, type FilePayload } from './network.ts'
 import type { ElementHandle, JSHandle } from './handle.ts'
 import type { Frame } from './frame.ts'
@@ -136,6 +136,8 @@ const filterSteps = ({ hasText, hasNotText, has, hasNot, visible }: FilterOption
 
 /** Steps whose answer depends on where the search starts, so they can't just be added to another locator's. */
 const relative = (steps: Step[]) => steps.some((step) => 'nth' in step || 'and' in step || 'or' in step || 'inside' in step)
+/** Why a wait ended before its limit. */
+export const overAndDone = 'The page had no timer, request or animation left that could change it before then.'
 /** What `locateOnlyVisible` means: `nth` counts visible elements, and what is found at the end is
  *  visible, unless the locator says something about visibility itself. */
 function visibly(steps: Step[], ending: boolean): Step[] {
@@ -230,10 +232,10 @@ export class Locator extends LocatorOwner {
       }
     }
   }
-  private async fail(action: string, limit: Deadline, log = '', still = false): Promise<Error> {
+  private async fail(action: string, limit: Deadline, log = '', failed = 'timeout'): Promise<Error> {
     const lines = [`waiting for ${this._text}`, ...log.split('\n').filter(Boolean)]
     const near = log || limit.limit < 1000 ? '' : await this._nearest()
-    const why = still && limit.spent() < 100 ? 'There was nothing to wait for. The page had been still for a while and nothing was loading.' : still ? `Timeout after ${(limit.spent() / 1000).toFixed(1)} s of ${Math.round(limit.limit / 1000)} s, because the page had stopped changing and nothing was loading.` : `Timeout ${limit.limit}ms exceeded.`
+    const why = failed === 'timeout' ? `Timeout ${limit.limit}ms exceeded.` : failed === 'idle' ? `Timeout ${limit.limit}ms exceeded ahead of time, after ${Math.round(limit.spent())}ms. ${overAndDone}` : limit.spent() < 100 ? 'There was nothing to wait for. The page had been still for a while and nothing was loading.' : `Timeout after ${(limit.spent() / 1000).toFixed(1)} s of ${Math.round(limit.limit / 1000)} s, because the page had stopped changing and nothing was loading.`
     return new TimeoutError(`${action}: ${why}\nCall log:\n${lines.map((line) => `  - ${line}`).join('\n')}\n${near && `\n${near}\n`}`)
   }
   /** What to say when nothing matched: where the page is, which part of the locator fails and what comes closest.
@@ -254,7 +256,7 @@ export class Locator extends LocatorOwner {
     try {
       const { value, frame } = await this._ask<any>(method, rest, limit, false, early)
       if ('done' in value) return { done: value.done, frame }
-      if (value.failed === 'timeout' || value.failed === 'still') throw await this.fail(action, limit, value.log, value.failed === 'still')
+      if (['timeout', 'still', 'idle'].includes(value.failed)) throw await this.fail(action, limit, value.log, value.failed)
       throw new Error(`${action}: ${value.failed === 'strict' ? 'Error: ' : ''}${String(value.log).replace('%LOCATOR%', this._text)}`)
     } catch (error) {
       if (error instanceof TimeoutError && error.message === 'hung') throw await this.fail(action, limit, 'the page did not answer')
@@ -295,16 +297,18 @@ export class Locator extends LocatorOwner {
   }
   private async evaluateSteps(fn: any, arg: any, all: boolean, limit: Deadline) {
     if (typeof fn === 'string') fn = new Function('element', `const value = (${fn}); return typeof value === 'function' ? value(element) : value`)
+    // A frame gets a new document more often than a page does, and a function sent to one that is about to go may
+    // or may not run. So in a frame the element is there before the function leaves.
+    let found = all || !(this._path.length || this._frame._parent)
     for (;;) {
+      if (!found) { await this.must('locator.evaluate', 'waitFor', (left) => ['attached', left, true], limit); found = true }
       const frame = await this._enter(limit)
       try {
         const result = await frame._evaluate(fn, arg, false, { steps: this._wanted, all, limit, handles: this._handles })
-        if (result?.failed === 'still' && this.page()._loading(patience.ms) && !limit.over()) continue
-        if (result?.failed === 'timeout' || result?.failed === 'still') throw await this.fail('locator.evaluate', limit, '', result.failed === 'still')
+        if (result?.failed === 'absent') { found = false; continue }
         if (result?.failed) throw new Error(`locator.evaluate: ${result.failed === 'strict' ? 'Error: ' : ''}${String(result.log).replace('%LOCATOR%', this._text)}`)
         return result
       } catch (error) {
-        if (error instanceof TimeoutError && error.message === 'hung') throw await this.fail('locator.evaluate', limit, 'the page did not answer')
         // Nothing ran yet when the document was already gone, so asking again is safe.
         if (isGone(error) && !this.page().isClosed() && !limit.over() && /Cannot find context|Missing injected|Could not find object|Cannot find object/.test((error as Error).message)) { await sleep(1); continue }
         throw error
@@ -317,12 +321,16 @@ export class Locator extends LocatorOwner {
   async elementHandle(options: { timeout?: number } = {}): Promise<ElementHandle> {
     await this.page().beforeRead()
     const limit = this.limit(options.timeout)
-    const frame = await this._enter(limit)
-    const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._wanted }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch(async (error) => {
-      if (/__bonker_timeout__/.test(error.message)) throw await this.fail('locator.elementHandle', limit)
-      throw new Error(`locator.elementHandle: ${error.message.replace('%LOCATOR%', this._text)}`)
-    })
-    return frame._handle(remote) as ElementHandle
+    for (;;) {
+      const frame = await this._enter(limit)
+      const remote = await frame._call('function(s, t, ...h) { return this.waitForHandle(s, h, t, true) }', [{ value: this._wanted }, { value: limit.left() }, ...this._handles.map((handle) => ({ objectId: handle._objectId }))], false, limit).catch(async (error) => {
+        if (/__bonker_timeout__/.test(error.message)) throw await this.fail('locator.elementHandle', limit)
+        // Looking changes nothing, so a page that was replaced meanwhile is asked again.
+        if (isGone(error) && !this.page().isClosed() && !this._handles.length && !limit.over()) return sleep(1)
+        throw new Error(`locator.elementHandle: ${error.message.replace('%LOCATOR%', this._text)}`)
+      })
+      if (remote) return frame._handle(remote) as ElementHandle
+    }
   }
   async elementHandles(): Promise<ElementHandle[]> {
     await this._frame._arrived()
@@ -369,7 +377,7 @@ export class Locator extends LocatorOwner {
     const { value } = await this._ask<any>('expect', (left) => [{ ...options, timeout: once ? 0.001 : left }], limit, true)
     // The test has just watched the page arrive, so the reads that follow don't wait for it again.
     if (value.waited) { this.page()._unseen = true; this._frame._landed() }
-    return value as { done?: { pass: boolean; received: any; missing?: boolean }; failed?: string; log?: string; last?: { pass: boolean; received: any; missing?: boolean } }
+    return { ...value, spent: limit.spent() } as { spent: number; done?: { pass: boolean; received: any; missing?: boolean }; failed?: string; log?: string; last?: { pass: boolean; received: any; missing?: boolean } }
   }
 
   // ---- acting

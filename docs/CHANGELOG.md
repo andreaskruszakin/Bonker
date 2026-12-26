@@ -2,6 +2,13 @@
 
 ## 26-12-2026
 
+- A check that can't pass any more fails in about 0.1 s, also with a timeout you typed (`Stillness` in `src/page/engine.ts`, `shut` in `src/page/work.ts`, `src/engine/alone.ts`, `Page._knowable` in `src/api/page.ts`). Tests that expect something to be missing used to sit out their timeout, and so did every broken one. `tests/api/early.spec.ts` covers what can still arrive late.
+- Chromium passes a cleared context on to the next test, which saves compiling the site's scripts again (`BrowserContext._renew` in `src/api/context.ts`, `_pair` in `src/runner/fixtures.ts`). `isolation: 'strict'` turns it off.
+- Bonker asks the page whether it still has something to do and waits only then (`src/page/work.ts`). A click on a page at rest went from 33 ms to 1 in Chromium and WebKit, and from 52 to 4 in Firefox.
+- After a failed test the next worker is already there (`spare` in `src/runner/run.ts`), and a worker starts its browser while it reads the test file (`browserFor`).
+- Finding an element by name or text on a page with 8,500 elements takes 7 ms, from 77. What can't hold the text is ruled out first (`src/page/engine.ts`).
+- Comparing a screenshot takes 46 ms, from 140 (`comparePngFiles` in `src/media/png.ts`). A smoothed edge no longer counts as a difference, which Playwright never did, so its saved pictures pass here too. A failure leaves its pictures under Playwright's names (`leave` in `src/runner/snapshots.ts`).
+- A function passed to a locator waits for its element while the frame it is in is replaced (`Frame._ask` in `src/api/frame.ts`). It used to fail with "Execution context was destroyed".
 - Version 0.4.0. On Linux and macOS a small C program sends the shell commands to the open browser (`starter/bonker.c`), because Node needed 40 ms to start for each of them. `scripts/install.mjs` puts it in place, from the package and without a download, and `bonker doctor` says whether it is in use. Where it isn't, on Windows for example, Node does the same through `src/agent/remote.ts`. Our six commands went from slightly slower than Vercel's `agent-browser` to faster.
 - `bonker open` starts the browser while the rest of Bonker is still loading (`startAhead` in `src/engine/launch.ts`), and Node's `http`, `https` and `tls` load when something uses them (`src/api/builtin.ts`). That saves 20 ms in every test worker and script too.
 - `bench/steps.mjs` can leave time between two commands, as an agent does, and `bench/report.mjs` tells both ways apart.
