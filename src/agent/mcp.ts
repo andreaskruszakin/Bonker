@@ -1,7 +1,8 @@
 // The same commands over MCP, for agents without a shell. Newline-separated JSON-RPC on stdio.
 import { createInterface } from 'node:readline'
 import { readFile } from 'node:fs/promises'
-import { Session, type Flags } from './session.ts'
+import type { Flags } from './parse.ts'
+import { Session } from './session.ts'
 
 const text = (description: string) => ({ type: 'string', description })
 const number = (description: string) => ({ type: 'number', description })
@@ -28,6 +29,7 @@ const tools: Tool[] = [
 ]
 
 export async function mcp(version: string) {
+  Session.commands()
   const session = new Session()
   const write = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
   let queue: Promise<unknown> = Promise.resolve()
@@ -51,7 +53,7 @@ export async function mcp(version: string) {
     if (method === 'initialize') write({ id, result: { protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'bonker', version } } })
     else if (method === 'ping') write({ id, result: {} })
     else if (method === 'tools/list') write({ id, result: { tools: tools.map(({ name, description, properties, required }) => ({ name, description, inputSchema: { type: 'object', properties, ...(required && { required }) } })) } })
-    else if (method === 'tools/call') queue = queue.then(() => use(id, params?.name, params?.arguments))
+    else if (method === 'tools/call') queue = queue.then(() => use(id, params?.name, params?.arguments)).then(() => session.ready())
     else write({ id, error: { code: -32601, message: `Unknown method: ${method}` } })
   }
   await queue

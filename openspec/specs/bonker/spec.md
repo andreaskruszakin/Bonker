@@ -291,6 +291,16 @@ A command that acts SHALL answer with what changed on the page, console errors a
 - **WHEN** a click makes the page log an error
 - **THEN** the answer to that click has a line that starts with `!` and holds the error
 
+#### Scenario: A name that isn't there
+
+- **WHEN** nothing on the page has changed for 2 seconds, nothing is loading, and an agent clicks a name that isn't on it
+- **THEN** the command fails at once and lists what is on the page
+
+#### Scenario: A button that a request will bring
+
+- **WHEN** the page is still waiting for a request and the button isn't there yet
+- **THEN** the click waits for it, up to its limit
+
 #### Scenario: A link that scrolls the page
 
 - **WHEN** a click makes the page scroll by more than half a window
@@ -313,6 +323,16 @@ A command that acts SHALL answer with what changed on the page, console errors a
 
 - **WHEN** a command opens a panel that takes 300 ms and the next one is `bonker shot`
 - **THEN** the picture shows the panel at rest
+
+#### Scenario: A page that has been still since the last command
+
+- **WHEN** nothing on the page has changed, scrolled or loaded for 100 ms before `bonker shot` arrives
+- **THEN** the picture is taken after two frames that look the same, without watching the page any longer
+
+#### Scenario: A script that moves something
+
+- **WHEN** a click makes a script move a box for 600 ms and the next command is `bonker shot`
+- **THEN** the picture shows the box where it ends up
 
 #### Scenario: The file cannot be written
 

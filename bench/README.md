@@ -15,9 +15,14 @@ its own, and `npx` is left out on both sides because it costs both the same.
 the page in it, so that file is counted too. Playwright's check is `find "Paid by Alex"`, the shortest way it has.
 `bonker click` has already said "Paid by Alex" at that point, so an agent could leave the check out.
 
+Set `AGENT_BROWSER` to the program that [agent-browser](https://github.com/vercel-labs/agent-browser) installs and it takes
+its turn too, in the same browser. We ran version 0.45.1. It needs a seventh command, because its `open` doesn't
+show the page. Its own client is compiled, where Bonker and Playwright start Node for each command. Its `click` answers
+"Done", so the agent learns what happened from the check.
+
 ## Whole jobs
 
-`node bench/jobs.mjs 8` writes `jobs.jsonl`. [flows.mjs](flows.mjs) has the two jobs, and both tools run
+`node bench/jobs.mjs 10` writes `jobs.jsonl`. [flows.mjs](flows.mjs) has the two jobs, and both tools run
 that same code. [once.mjs](once.mjs) is one job in one fresh process: start Node, launch, work, close.
 
 - Both tools get the same browser file, the build Playwright 1.66.1 installs.

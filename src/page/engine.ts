@@ -50,8 +50,11 @@ type Check<T> = () => { done: T } | { wait: string }
 export type Limit = number | { most: number; still: number }
 const most = (limit: Limit) => (typeof limit === 'number' ? limit : limit.most)
 const less = (limit: Limit, left: number): Limit => (typeof limit === 'number' ? left : { ...limit, most: left })
+const arriving = () => document.readyState !== 'complete' || Boolean(document.querySelector('[aria-busy=true]')) || document.getAnimations().some((animation) => animation.playState === 'running')
+/** When the page last changed, once `Engine.watch` keeps note of it. */
+let changed: number | undefined
 class Stillness {
-  private moved = real().now()
+  private moved = changed ?? real().now()
   private readonly observer?: MutationObserver
   readonly ms: number
   constructor(limit: Limit) {
@@ -63,7 +66,7 @@ class Stillness {
   /** A spinner, a moving element or a half-loaded page all mean that something is still coming. */
   over(): boolean {
     if (!this.ms || real().now() - this.moved < this.ms) return false
-    const busy = document.readyState !== 'complete' || document.querySelector('[aria-busy=true]') || document.getAnimations().some((animation) => animation.playState === 'running')
+    const busy = arriving()
     if (busy) this.moved = real().now() - this.ms + 500
     return !busy
   }
@@ -381,7 +384,7 @@ class Engine extends Values {
         })
         if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n') }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
+        if (options.stable !== false && !options.force && !this.atRest() && !(await still(element, end))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         if (options.scroll !== 'none') scrollTo(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
@@ -742,6 +745,20 @@ class Engine extends Values {
   finishMotion() { let count = 0; for (const animation of document.getAnimations()) if (animation.playState === 'running' && animation.playbackRate && Number.isFinite(animation.effect?.getComputedTiming().endTime as number)) { try { animation.finish(); count++ } catch {} } return count }
   /** The engine draws a fresh frame for a picture by itself, so only fonts are worth a wait. */
   async painted() { await document.fonts?.ready; return true }
+  /** Keeps note of when the page last changed or scrolled, so that a picture asked for a while later doesn't
+   *  have to watch a page that has been still all along. For a session that stays open between commands. */
+  watch() {
+    if (changed !== undefined) return
+    const clock = real()
+    const note = () => { changed = clock.now() }
+    note()
+    new MutationObserver(note).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
+    for (const event of ['load', 'scroll', 'transitionend', 'animationend']) document.addEventListener(event, note, { capture: true, passive: true })
+    addEventListener('resize', note)
+    document.fonts?.addEventListener('loadingdone', note)
+  }
+  /** Nothing has changed for `ms` milliseconds and nothing is about to, as far as `watch` can tell. */
+  atRest(ms = 100) { return changed !== undefined && real().now() - changed >= ms && !arriving() }
   /** The page is still when fonts, images, finite animations and layout have all come to rest. */
   settled(timeout: number) {
     let before = ''
@@ -755,8 +772,8 @@ class Engine extends Values {
       if (images.length) return { wait: `${images.length} image(s) loading` }
       const now = [...document.querySelectorAll('body *')].slice(0, 4000).map((element) => { const rect = element.getBoundingClientRect(); return `${rect.x | 0},${rect.y | 0},${rect.width | 0},${rect.height | 0}` }).join()
       // A smooth scroll hardly moves in its first frames, so two frames alike don't mean it is over.
-      if (now !== before) { before = now; since = clock.now(); return { wait: 'layout is moving' } }
-      return clock.now() - since >= 100 ? { done: true } : { wait: 'layout is moving' }
+      if (now !== before) { since = before ? clock.now() : changed ?? clock.now(); before = now; return { wait: 'layout is moving' } }
+      return clock.now() - Math.max(since, changed ?? 0) >= 100 ? { done: true } : { wait: 'layout is moving' }
     }))
   }
   /** Where the page is scrolled to, in the window or in the one large box that scrolls instead of it. */
@@ -777,7 +794,8 @@ class Engine extends Values {
   /** Waits for a scroll that is under way, then says how far down the page is and which heading is on
    *  top. `jumped` is for a click on a link to a place on this page. A smooth scroll there starts on a
    *  later frame, and a busy machine can pause it half-way, so while the place is still far away the
-   *  scroll gets half a second to go on. */
+   *  scroll gets half a second to go on. A page that nobody has looked at yet, and that is at its top,
+   *  isn't scrolling. */
   async view(from: number | undefined, jumped = false, most = 2000) {
     const clock = real()
     const box = this.scroller()
@@ -785,7 +803,7 @@ class Engine extends Values {
     const away = () => place && Math.abs(place.getBoundingClientRect().top) > innerHeight / 2
     if (away()) for (const start = clock.now(); box.scrollTop === from && clock.now() - start < 500;) await new Promise((resolve) => clock.setTimeout(resolve, 16))
     const end = clock.now() + most
-    for (let last = box.scrollTop, since = clock.now(); box.scrollTop !== from && clock.now() < end;) {
+    for (let last = box.scrollTop, since = changed ?? clock.now(); box.scrollTop !== (from ?? 0) && clock.now() < end;) {
       await new Promise((resolve) => clock.setTimeout(resolve, 16))
       if (box.scrollTop !== last) { last = box.scrollTop; since = clock.now() } else if (clock.now() - since >= (away() ? 500 : 100)) break
     }

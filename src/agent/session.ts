@@ -10,15 +10,13 @@ import type { Page } from '../api/page.ts'
 import type { Locator } from '../api/locator.ts'
 import type { Modifier } from '../api/input.ts'
 import { armMotion } from '../api/motion.ts'
-import { sleep } from '../api/util.ts'
+import { deadline, patience, sleep } from '../api/util.ts'
 import { devices } from '../runner/devices.ts'
 import { expect } from '../runner/expect.ts'
 import { describeMotion } from './words.ts'
 import { proof } from './proof.ts'
+import { parse, words, type Call, type Flags, type Reply } from './parse.ts'
 
-export type Flags = Record<string, string | true>
-export type Call = { name: string; args: string[]; flags: Flags; cwd: string }
-export type Reply = { text: string; /** A picture that was saved, for clients that can show one. */ picture?: string }
 
 const list = (text: string, limit: number) => { const lines = text.split('\n'); return lines.length <= limit ? text : `${lines.slice(0, limit).join('\n')}\n… ${lines.length - limit} more lines: look <target> for one part, or look --all` }
 const js = (value: string) => `'${value.replace(/[\\']/g, '\\$&').replace(/\n/g, '\\n')}'`
@@ -94,6 +92,7 @@ export class Session {
     if (attach || this.attached || !this.browser || this.browser.browserType() !== engine) { await this.close(); this.browser = await (attach ? chromium.connectOverCDP(attach) : engine.launch({ headless: !flags.headed })) } else await this.context?.close()
     this.attached = Boolean(attach)
     this.context = attach ? this.browser.contexts()[0]! : await this.browser.newContext(use)
+    this.context._usual = 10_000
     this.useCode = code
     this.pages = []
     this.script = []
@@ -117,6 +116,7 @@ export class Session {
     this.page = page
     this.context = page.context()
     this.browser = this.context.browser()!
+    this.context._usual = 10_000
     for (const open of this.context.pages()) this.adopt(open)
     this.context.on('page', (next: Page) => { this.adopt(next); this.notes.push(`a new tab opened: ${next.url() || 'loading'} (switch with: tab ${this.pages.length})`) })
     this.opened = true
@@ -162,6 +162,21 @@ export class Session {
     if (this.page.isClosed()) return
     await this.page.mainFrame()._calm(most)
     await this.page.mainFrame()._drawn(50)
+  }
+  /** Commands that come one at a time find a page that has mostly been still for seconds. Two are enough then
+   *  to say that a name is wrong or a button stays disabled. */
+  static commands() { if (patience.ms) patience.ms = 2000 }
+  /** Between two commands: waits out what the next one would have to wait for, while the agent is thinking. */
+  async ready() {
+    if (!this.opened || this.page.isClosed()) return
+    await this.page.mainFrame()._call('function() { return this.watch() }', [], true, deadline(1000, 1000)).catch(() => {})
+    await this.page.mainFrame()._shown().catch(() => {})
+  }
+  /** Whether the page has been still for so long that nothing more is on its way. A page with frames in it is
+   *  never sure, because only the top one is watched. */
+  private async atRest() {
+    if (!patience.ms || this.page.frames().length > 1 || this.page._loading(patience.ms)) return false
+    return this.page.mainFrame()._call('function(ms) { return this.atRest(ms) }', [{ value: patience.ms }], true, deadline(1000, 1000)).then(({ value }) => Boolean(value), () => false)
   }
   /** An app that builds itself in the browser is still blank when the browser calls the page loaded.
    *  An outline or a picture of that moment says nothing, so wait until there is something to see. */
@@ -253,7 +268,8 @@ export class Session {
           }
         }
       }
-      if (Date.now() > limit) throw new Error(`Nothing on the page is called "${target}".\n\n${list(await this.read(), 60)}`)
+      // On a page that has been still for a while the name is wrong, and waiting longer won't make it right.
+      if (Date.now() > limit || (flags.timeout === undefined && await this.atRest())) throw new Error(`Nothing on the page is called "${target}".\n\n${list(await this.read(), 60)}`)
       await sleep(50)
     }
   }
@@ -292,7 +308,8 @@ export class Session {
     if (name === 'open') return this.open(call)
     if (name === 'proof') return proof(call)
     if (!this.opened) throw new Error('No page is open. Start with: bonker open <url>')
-    const timeout = milliseconds(flags.timeout, 10_000)
+    // Without one the context's own limit counts, and a wait on a page that has come to rest ends sooner.
+    const timeout = flags.timeout === undefined ? undefined : milliseconds(flags.timeout, 10_000)
     const page = this.page
     switch (name) {
       case 'goto': return this.travel(args[0] ?? '', cwd, flags)
@@ -348,7 +365,7 @@ export class Session {
       case 'expect': return this.check(call)
       case 'wait': {
         if (/^\d+(ms|s)?$/.test(args[0] ?? '')) { await sleep(milliseconds(args[0], 0)); return this.report(`waited ${args[0]}`, flags) }
-        await page.getByText(args.join(' ')).first().waitFor({ timeout })
+        await page.getByText(args.join(' ')).first().waitFor({ timeout: timeout ?? 10_000 })
         this.write(`await expect(page.getByText(${js(args.join(' '))}).first()).toBeVisible()`)
         return this.report(`"${args.join(' ')}" is on the page`, flags)
       }
@@ -424,8 +441,9 @@ export class Session {
     let note = ''
     if (!flags.live) await this.page.settled({ timeout: milliseconds(flags.timeout, 3000), skipMotion: true }).catch(() => { note = '\nthe page was still moving when this was taken' })
     await mkdir(dirname(path), { recursive: true })
-    if (target) await (await this.find(target, flags, 'any')).screenshot({ path })
-    else await this.page.screenshot({ path, fullPage: Boolean(flags.full) })
+    const scale = flags.scale === '1' ? 'css' as const : undefined
+    if (target) await (await this.find(target, flags, 'any')).screenshot({ path, scale })
+    else await this.page.screenshot({ path, scale, fullPage: Boolean(flags.full) })
     return { text: `saved ${path}${note}`, picture: path }
   }
 
@@ -507,36 +525,4 @@ export function difference(before: string, after: string): string[] {
     else out.push(`+ ${right[j++]!.replace(/^(\s*)- /, '$1')}`)
   }
   return out
-}
-
-/** Splits a line the way a shell does, quotes and backslashes included. */
-export function words(line: string): string[] {
-  const out: string[] = []
-  let word: string | undefined
-  let quote = ''
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i]!
-    if (quote) { if (char === quote) quote = ''; else if (char === '\\' && quote === '"' && /["\\]/.test(line[i + 1] ?? '')) word += line[++i]!; else word += char } else if (char === '"' || char === "'") { quote = char; word ??= '' } else if (char === '\\' && i + 1 < line.length) word = (word ?? '') + line[++i]!
-    else if (/\s/.test(char)) { if (word !== undefined) out.push(word); word = undefined } else word = (word ?? '') + char
-  }
-  if (quote) throw new Error(`A quote is not closed in: ${line}`)
-  if (word !== undefined) out.push(word)
-  return out
-}
-const switches = new Set(['phone', 'dark', 'reduced-motion', 'headed', 'quiet', 'all', 'full', 'live', 'right', 'force', 'exact', 'hidden', 'gone', 'checked', 'focused', 'disabled', 'enabled', 'dismiss', 'lossless', 'both', 'help', 'version'])
-const optional = new Set(['accept', 'json'])
-export function parse(argv: string[]): { name: string; args: string[]; flags: Flags } {
-  const args: string[] = []
-  const flags: Flags = {}
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!
-    if (arg === '--') { args.push(...argv.slice(i + 1)); break }
-    const match = /^--([\w-]+)(?:=([\s\S]*))?$/.exec(arg)
-    if (!match) { args.push(arg); continue }
-    const [, name, inline] = match
-    if (inline !== undefined) flags[name!] = name === 'at' && typeof flags.at === 'string' ? `${flags.at}\n${inline}` : inline
-    else if (switches.has(name!)) flags[name!] = true
-    else if (argv[i + 1] === undefined || (optional.has(name!) && /^--/.test(argv[i + 1]!))) { if (!optional.has(name!)) throw new Error(`--${name} needs a value`); flags[name!] = true } else { const value = argv[++i]!; flags[name!] = name === 'at' && typeof flags.at === 'string' ? `${flags.at}\n${value}` : value }
-  }
-  return { name: args.shift() ?? '', args, flags }
 }

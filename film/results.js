@@ -4,72 +4,72 @@ const results = {
   "checkout": {
    "chromium": {
     "bonker": {
-     "ms": 380,
-     "cpu": 408,
-     "memory": 144
+     "ms": 359,
+     "cpu": 393,
+     "memory": 145
     },
     "playwright": {
-     "ms": 573,
-     "cpu": 737,
+     "ms": 562,
+     "cpu": 725,
      "memory": 209
     },
     "less": {
-     "ms": 34,
-     "cpu": 45,
+     "ms": 36,
+     "cpu": 46,
      "memory": 31
     },
-    "won": 8,
-    "of": 8
+    "won": 10,
+    "of": 10
    },
    "webkit": {
     "bonker": {
-     "ms": 568,
-     "cpu": 999,
+     "ms": 573,
+     "cpu": 1000,
      "memory": 278
     },
     "playwright": {
-     "ms": 774,
-     "cpu": 1309,
+     "ms": 783,
+     "cpu": 1300,
      "memory": 344
     },
     "less": {
      "ms": 27,
-     "cpu": 24,
+     "cpu": 23,
      "memory": 19
     },
-    "won": 8,
-    "of": 8
+    "won": 10,
+    "of": 10
    }
   },
   "counter": {
    "chromium": {
     "bonker": {
-     "ms": 1721,
-     "cpu": 1318,
+     "ms": 1504,
+     "cpu": 1206,
      "memory": 144
     },
     "playwright": {
-     "ms": 1818,
-     "cpu": 1899,
-     "memory": 213
+     "ms": 1700,
+     "cpu": 1753,
+     "memory": 214
     },
     "less": {
-     "ms": 5,
+     "ms": 12,
      "cpu": 31,
-     "memory": 32
+     "memory": 33
     },
-    "won": 7,
-    "of": 8
+    "won": 10,
+    "of": 10
    },
    "webkit": {
     "bonker": {
-     "ms": 1870,
-     "cpu": 2383,
+     "ms": 1884,
+     "cpu": 2394,
      "memory": 266
     },
     "playwright": {
-     "ms": 2066,
-     "cpu": 2182,
+     "ms": 2070,
+     "cpu": 2193,
      "memory": 338
     },
     "less": {
@@ -77,8 +77,8 @@ const results = {
      "cpu": -9,
      "memory": 21
     },
-    "won": 8,
-    "of": 8
+    "won": 10,
+    "of": 10
    }
   }
  },
@@ -158,8 +158,8 @@ const results = {
  },
  "steps": {
   "seconds": {
-   "bonker": 1.092,
-   "playwright": 3.261
+   "bonker": 1.078,
+   "playwright": 3.242
   },
   "read": {
    "bonker": 613,

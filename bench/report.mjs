@@ -23,7 +23,7 @@ const miss = (way, engine) => { const mine = motion.filter((row) => row.way === 
 const broken = rows('mistakes.jsonl')
 const mistakes = Object.fromEntries(['bonker', 'playwright'].map((tool) => [tool, median(broken.filter((row) => row.tool === tool).map(({ ms }) => ms)) / 1000]))
 const single = rows('steps.jsonl')
-const steps = Object.fromEntries(['bonker', 'playwright'].map((tool) => { const mine = single.filter((row) => row.tool === tool); return [tool, { ms: Math.round(median(mine.map(({ total }) => total))), read: median(mine.map(({ read }) => read)) }] }))
+const steps = Object.fromEntries([...new Set(single.map(({ tool }) => tool))].map((tool) => { const mine = single.filter((row) => row.tool === tool); return [tool, { ms: Math.round(median(mine.map(({ total }) => total))), read: median(mine.map(({ read }) => read)) }] }))
 const suites = existsSync(here('suites.json')) ? JSON.parse(readFileSync(here('suites.json'), 'utf8')) : []
 
 /** Pairs of bars, ours in blue. GitHub shows the file on a light and on a dark page. */
@@ -83,7 +83,7 @@ const section = `
 
 Both tools ran in the same browser build and took turns, ${checkout.chromium.of} rounds each. A job runs [the same script](bench/flows.mjs) in both: it starts Node, opens the browser, does its work, saves the pictures and quits.
 
-- **Six commands an agent types: ${say(steps.bonker.ms / 1000)} against ${say(steps.playwright.ms / 1000)}, ${summary.steps.less}% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to \`playwright cli\`. The agent has ${steps.bonker.read} characters to read, where Playwright gives it ${steps.playwright.read.toLocaleString('en')}.
+- **Six commands an agent types: ${say(steps.bonker.ms / 1000)} against ${say(steps.playwright.ms / 1000)}, ${summary.steps.less}% less.** Open, fill, click, check, picture, close, [each its own process](bench/steps.mjs), next to \`playwright cli\`. The agent has ${steps.bonker.read} characters to read, where Playwright gives it ${steps.playwright.read.toLocaleString('en')}.${steps['agent-browser'] ? ` Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) takes ${say(steps['agent-browser'].ms / 1000)} for the same job in seven commands, with ${steps['agent-browser'].read} characters. It has no test runner.` : ''}
 - **As a script, the checkout takes ${change(checkout.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(checkout.webkit.less.ms, 'more', 'less')} in WebKit.** Fill, click, check, one picture.
 - **Ten clicks with ten pictures take ${change(counter.chromium.less.ms, 'more time', 'less time')} in Chromium and ${change(counter.webkit.less.ms, 'more', 'less')} in WebKit.** Most of that is the browser packing 2560 x 1440 PNGs, and WebKit leaves no room to hurry it.
 - **In Chromium the checkout uses ${change(checkout.chromium.less.cpu, 'more CPU', 'less CPU')} and ${change(checkout.chromium.less.memory, 'more memory', 'less memory')}.** WebKit needs ${change(checkout.webkit.less.memory, 'more', 'less')} memory. Its ten-click job costs ${change(counter.webkit.less.cpu, 'more CPU', 'less CPU')} than Playwright's.

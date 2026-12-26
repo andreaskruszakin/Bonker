@@ -80,6 +80,7 @@ function states(element: Element, role: string) {
   if (pressed) out.push(pressed === 'mixed' ? '[pressed=mixed]' : '[pressed]')
   if (selectedState(element) && role !== 'option') out.push('[selected]')
   if (element === element.ownerDocument.activeElement && element !== element.ownerDocument.body) out.push('[focused]')
-  if (!isVisible(element)) out.push('[offscreen]')
+  // A live region with nothing in it takes no room, and is waiting where it should be.
+  if (!isVisible(element) && !(['status', 'alert', 'log'].includes(role) && !element.textContent?.trim())) out.push('[offscreen]')
   return out
 }

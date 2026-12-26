@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Browser } from '../api/browser.ts'
-import type { Call, Flags, Reply } from './session.ts'
+import { parse, words, type Call, type Flags, type Reply } from './parse.ts'
 import { decodePng } from '../media/png.ts'
 
 type Plan = { url: string; widths: number[]; height: number; flags: Flags; steps: string[] }
@@ -33,7 +33,6 @@ export async function proof({ args, flags, cwd }: Call): Promise<Reply> {
       if (dark) own.dark = true
       else delete own.dark
       const opened = await session.run({ name: 'open', args: [plan.url], flags: own, cwd })
-      const { parse, words } = await import('./session.ts')
       const replies = [opened]
       for (const step of plan.steps) { const { name: command, args: rest_, flags: more } = parse(words(step)); replies.push(await session.run({ name: command, args: rest_, flags: { ...more, quiet: true }, cwd })) }
       await session.run({ name: 'shot', args: [join(folder, `${when}-${name}.png`)], flags: plan.flags.full ? { full: true } : {}, cwd })

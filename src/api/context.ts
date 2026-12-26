@@ -201,7 +201,8 @@ export class BrowserContext implements ContextHost {
     await this.prepare()
     await Promise.all(this.pages().map((page) => page._syncScripts()))
   }
-  /** @internal */ _timeout() { return this.timeout ?? 30_000 }
+  /** What an action gets when nobody chose a limit. @internal */ _usual = 30_000
+  /** @internal */ _timeout() { return this.timeout ?? this._usual }
   /** @internal */ _chosen() { return Boolean(this.timeout) }
   /** @internal */ _navigationTimeout() { return this.navigationTimeout ?? this.timeout ?? 30_000 }
 

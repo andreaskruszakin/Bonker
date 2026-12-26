@@ -56,6 +56,24 @@ Waiting less than Playwright broke real tests, so these rules hold:
 - WebKit reports "Load failed" in the old page when a test moves on while a script still loads. That
   is the test leaving, so it is no page error.
 
+## An agent's command does nothing twice, 26 December 2026
+
+An agent types a command, reads the answer and thinks for a few seconds. `playwright cli` needs half a second per
+command. Bonker's took a fifth, and most of that was waste, which we only saw once we timed Vercel's
+`agent-browser`, a compiled program that needs a tenth.
+
+- The command that is typed loads two small files and sends one line. The heavy part of the package loads
+  in the background process that holds the browser. Keep it that way: an import at the top of `src/cli.ts` is
+  paid for on every command.
+- That process gets ready for the next command while the agent thinks (`Session.ready`). It does the waiting
+  a new page needs before its first click.
+- It also keeps note of when the page last changed (`Engine.watch`). A picture used to watch each page for
+  100 ms to be sure that it was still, and so did the answer to `open`. Now only a page that moved a moment
+  ago is watched. A script that moves something changes its style, and that counts as a change.
+- For the same reason a wrong name fails at once. The agent has been thinking for seconds, so what isn't there by
+  now isn't coming. `bonker expect` and `bonker wait` still look for their full time, because a wrong "no" from
+  them would read as a fault in the app.
+
 ## Stop when nothing can change any more
 
 Most failed runs we looked at were a wrong name for something that was on the page all along, and each
