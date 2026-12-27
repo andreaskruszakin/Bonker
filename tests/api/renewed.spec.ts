@@ -18,7 +18,7 @@ const test = base.extend<{}, { site: Site }>({
       const path = request.url!
       asked.push({ path, headers: request.headers })
       if (path === '/late-cookie') { slow.push(() => { response.setHeader('set-cookie', 'late=beacon; path=/; max-age=3600'); response.end('ok') }); return }
-      if (path === '/private') { if (!request.headers.authorization) { response.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }); response.end('no'); return } response.end('<h1>Welcome</h1>'); return }
+      if (path === '/private') { if (!request.headers.authorization) { response.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }); response.end('no'); return } response.writeHead(200, { 'content-type': 'text/html' }); response.end('<h1>Welcome</h1>'); return }
       if (path === '/kept.css') { response.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'max-age=3600' }); response.end('body { color: rgb(1, 2, 3) }'); return }
       if (path === '/sw.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('self.addEventListener("activate", (event) => event.waitUntil(clients.claim())); self.addEventListener("fetch", (event) => { if (event.request.url.endsWith("/from-worker")) event.respondWith(new Response("worker")) })'); return }
       if (path === '/shared.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('let n = 0; onconnect = ({ ports: [port] }) => port.postMessage(++n)'); return }
