@@ -176,6 +176,8 @@ export class BrowserContext implements ContextHost {
     if (byPage && this._options.javaScriptEnabled === false) this._spoil('no JavaScript')
     const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._browser._slowToPass || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== (this.used ? 1 : 0) || old[0]?.isClosed() || old[0]?._dialogs ? 'tabs' : undefined)
     if (why) { await this.close(); return }
+    // A page that is stuck in a script of its own can't clear up. That says nothing about the browser, so the next test is asked again.
+    if (byPage && old[0] && !(await old[0].mainFrame()._answers(500))) { await this.close(); return }
     let next: BrowserContext | undefined
     const work = async () => {
       if (byPage && old[0]) await this.forget(old[0])

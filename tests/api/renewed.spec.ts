@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, expect, test as base, type BrowserContext, type Page } from 'bonker-browser/test'
+import { chromium, expect, test as base, webkit, type BrowserContext, type Page } from 'bonker-browser/test'
 
 type Site = { url: string; other: string; asked: { path: string; headers: IncomingHttpHeaders }[]; slow: (() => void)[] }
 const test = base.extend<{}, { site: Site }>({
@@ -36,7 +36,7 @@ const test = base.extend<{}, { site: Site }>({
 test.describe.configure({ mode: 'default' })
 /** How many contexts a worker is expected to use. The runs that the last tests start say so. */
 const contexts = Number(process.env.CONTEXTS ?? 2)
-test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium passes contexts on')
+test.skip(({ browserName }) => browserName === 'firefox', 'Firefox gets a new context for every test')
 
 /** Everything a page can find out about the tests before it. */
 async function traces(page: Page, context: BrowserContext, site: Site) {
@@ -48,7 +48,7 @@ async function traces(page: Page, context: BrowserContext, site: Site) {
     seen.push(await page.evaluate(async () => ({
       cookie: document.cookie, local: { ...localStorage }, session: { ...sessionStorage }, name: window.name, length: history.length > 2 ? 'long' : 'short', referrer: document.referrer,
       databases: (await indexedDB.databases()).map(({ name }) => name), caches: await caches.keys(), workers: (await navigator.serviceWorker.getRegistrations()).length,
-      files: await (async () => { const names: string[] = []; for await (const name of (await navigator.storage.getDirectory() as any).keys()) names.push(name); return names })(),
+      files: await (async () => { const names: string[] = []; const folder: any = await navigator.storage.getDirectory().catch(() => undefined); if (folder) for await (const name of folder.keys()) names.push(name); return names })(),
       location: (await navigator.permissions.query({ name: 'geolocation' })).state, online: navigator.onLine, ours: [typeof (window as any).fromBefore, typeof (window as any).bound],
       width: innerWidth, dark: matchMedia('(prefers-color-scheme: dark)').matches, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: new Date().getFullYear() > 2020,
     })))
@@ -72,7 +72,8 @@ const messes: Record<string, (page: Page, context: BrowserContext, site: Site) =
         history.pushState({}, '', '#one'); history.pushState({}, '', '#two')
         await new Promise<void>((resolve) => { const open = indexedDB.open('before', 1); open.onupgradeneeded = () => open.result.createObjectStore('store'); open.onsuccess = () => { open.result.close(); resolve() } })
         await (await caches.open('before')).put('/x', new Response('x'))
-        await (await navigator.storage.getDirectory()).getFileHandle('before.txt', { create: true })
+        // WebKit has no folder of files in a private window.
+        await navigator.storage.getDirectory().then((folder) => folder.getFileHandle('before.txt', { create: true }), () => {})
       })
     }
     await context.addCookies([{ name: 'fromTest', value: '1', url }])
@@ -157,8 +158,8 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
   expect(context.pages()).toEqual([page])
 })
 
-test('a browser that was too slow to pass a context on is not asked again', async ({ channel }) => {
-  const slow = await chromium.launch({ channel })
+test('a browser that was too slow to pass a context on is not asked again', async ({ browserName, channel }) => {
+  const slow = await (browserName === 'webkit' ? webkit : chromium).launch({ channel })
   const [one, two] = [await slow.newContext(), await slow.newContext()]
   ;(one as any)._driver.passOn = () => new Promise(() => {})
   expect(await (one as any)._renew()).toBeUndefined()
@@ -185,7 +186,7 @@ test.describe('six tests in a row', () => {
 if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
   test.describe.configure({ mode: 'parallel' })
   test.skip(({ channel }) => Boolean(channel), 'these start the whole Chrome themselves')
-  const again = async (titles: string[], project = 'chromium') => {
+  const again = async (titles: string[], project: string) => {
     const folder = mkdtempSync(join(tmpdir(), 'bonker-renewed-'))
     try {
       await new Promise<void>((resolve, reject) => {
@@ -197,7 +198,7 @@ if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
   const names = Object.keys(messes)
   for (let at = 0; at < names.length; at += 2) {
     const two = names.slice(at, at + 2)
-    test(`one context for a test that ${two.join(', and one that ')}`, () => again(two.map((name) => `after a test that ${name}`)))
+    test(`one context for a test that ${two.join(', and one that ')}`, ({ browserName }) => again(two.map((name) => `after a test that ${name}`), browserName))
   }
   for (const project of slowly ? ['chromium'] : ['chromium', 'whole-chrome']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
 })

@@ -241,7 +241,8 @@ class WebKitPage implements PageDriver {
     this.post('Dialog.enable')
     this.post('Emulation.setActiveAndFocused', { active: true })
     this.applyViewport()
-    if (next.credentials) this.post('Emulation.setAuthCredentials', { credentials: next.credentials })
+    // Always, also with none: without an answer WebKit puts up its own login box, and the page waits for that for ever.
+    this.post('Emulation.setAuthCredentials', { credentials: next.credentials ?? [] })
     if (next.javaScriptEnabled === false) this.post('Emulation.setJavaScriptEnabled', { enabled: false })
     void this.applyPermissions()
   }
@@ -518,7 +519,7 @@ class WebKitPage implements PageDriver {
     if (has('headers')) jobs.push(target.send('Network.setExtraHTTPHeaders', { headers: this.extraHeaders() }))
     if (has('offline')) jobs.push(target.send('Network.setEmulateOfflineState', { offline: Boolean(next.offline) }))
     if (has('userAgent')) jobs.push(target.send('Page.overrideUserAgent', { value: next.userAgent }))
-    if (has('credentials')) jobs.push(this.proxy('Emulation.setAuthCredentials', { credentials: next.credentials }))
+    if (has('credentials')) jobs.push(this.proxy('Emulation.setAuthCredentials', { credentials: next.credentials ?? [] }))
     await Promise.all(jobs)
   }
 

@@ -40,6 +40,14 @@ test('a login goes to its own origin, once the server asks', async ({ browser })
   await other.close()
 })
 
+test('a locked page answers at once when nobody gave a login', async ({ page, context }) => {
+  expect((await page.goto(`${base}/locked`))!.status()).toBe(401)
+  await expect(page.locator('h1')).toHaveText('Locked')
+  await context.setHTTPCredentials({ username: 'ada', password: 'x' })
+  await page.goto(`${base}/locked`)
+  await expect(page.locator('h1')).toHaveText('Hello')
+})
+
 test('a login can be sent before anyone asks', async ({ playwright }) => {
   const request = await playwright.request.newContext({ httpCredentials: { username: 'ada', password: 'x', send: 'always' } })
   expect((await request.get(`${base}/open`)).status()).toBe(200)
