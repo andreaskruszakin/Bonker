@@ -1,5 +1,6 @@
 import ENGINE from 'injected:index'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
+import { busyOnTheSide } from '../engine/alone.ts'
 import type { Step } from '../page/select.ts'
 import { atMost, deadline, functionText, isGone, WorldGone, pack, patience, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
 import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
@@ -205,8 +206,8 @@ export class Frame extends LocatorOwner implements Realm {
         const { value } = await within(this[now ? '_send' : '_call'](`function(s, r, ...h) { return this.${method}(s, h, ...r) }`, args, true, limit, true), limit, () => 'hung', 1000)
         if (value?.failed === 'still' && this._page._loading(patience.ms) && !limit.over()) continue
         // Something outside may still change it, so ask again. Mostly that is over in a moment. When it isn't, the page
-        // takes twice as long to say so each time, and in the end it waits as if it didn't know.
-        if (value?.failed === 'idle' && !(await this._page._leftAlone(value.windows))) { if (++refused > 4) sure = sure < 1600 ? sure * 2 : 0; continue }
+        // takes twice as long to say so each time, up to 1.6 s. The runner's own work on other tests is no reason to slow down.
+        if (value?.failed === 'idle' && !(await this._page._leftAlone(value.windows))) { if (!busyOnTheSide() && ++refused > 4) sure = Math.min(sure * 2, 1600); continue }
         return value as T
       } catch (error) {
         if (!isGone(error) || this._page.isClosed() || this._detached || handles.length) throw error

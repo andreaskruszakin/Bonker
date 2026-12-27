@@ -348,6 +348,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** an assertion or an action fails, the page has no timer due before the limit, no request, animation or connection, and the test has nothing else going
 - **THEN** it fails within a second, also when the test chose a timeout, and says how long it waited and that nothing was left
 
+#### Scenario: Something else that ends before the limit
+
+- **WHEN** a check can't pass, and the test has something going or the runner is still clearing up after the test before
+- **THEN** the check fails within two seconds of the end of that, and doesn't take the time it was given
+
 #### Scenario: A page with frames
 
 - **WHEN** the page holds iframes of its own site and none of them has anything left to do either

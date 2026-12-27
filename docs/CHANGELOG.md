@@ -2,6 +2,9 @@
 
 ## 27-12-2026
 
+- Version 0.4.9. A check that can't pass no longer sits out its whole timeout on a slow machine.
+- The runner clears up after a test while the next one runs, and a failing check read that as something the test had going. When it took more than about 3.4 s, the check stopped asking and waited its full time: 9 s where it takes 0.1 s otherwise. The check goes on asking now, and what the runner does to other tests no longer slows that down (`onTheSide` in `src/engine/alone.ts`, `_ask` in `src/api/frame.ts`, `src/runner/fixtures.ts`). It ends as soon as the clearing is over.
+- The same goes for something of the test's own, such as a timer of five seconds. The check fails within 1.6 s of the end of it.
 - Version 0.4.8. WebKit and Firefox are faster, and three faults are gone.
 - Over the same 12 suites Bonker is 2.5× as fast as Playwright in WebKit, from 1.7×, and 1.7× in Firefox, from 1.2×. Flashwright is at 2.6× and 1.8× (`bench/suites/browsers.json`, 10 rounds on GitHub's machines).
 - WebKit and Firefox pass a cleared context on to the next test, as Chromium already did (`_renew` and `forget` in `src/api/context.ts`, `Page._goBack`, `passOn` in `src/engine/webkit.ts` and `src/engine/firefox.ts`). Before, each test there paid for a new process. `docs/DECISIONS.md` has how it's done and what went wrong on the way, and `tests/api/renewed.spec.ts` leaves 18 kinds of mess and looks for them in the four tests behind each, in all three browsers.

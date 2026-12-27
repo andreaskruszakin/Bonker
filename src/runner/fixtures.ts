@@ -5,6 +5,7 @@ import { TimeoutError } from '../api/util.ts'
 import type { BrowserContext, ContextOptions } from '../api/context.ts'
 import type { Page } from '../api/page.ts'
 import { selectors } from '../api/selectors.ts'
+import { onTheSide } from '../engine/alone.ts'
 import { devices } from './devices.ts'
 import type { TestInfoImpl } from './info.ts'
 import { readFixture, type FixtureOptions, type FixtureTable, type TestTypeImpl } from './suite.ts'
@@ -73,14 +74,14 @@ function keyOf(options: ContextOptions): string | undefined {
   if (options.recordVideo || options.recordHar) return
   try { return JSON.stringify([options, typeof options.storageState === 'string' ? readFileSync(options.storageState, 'utf8') : ''], (_, value) => (value === undefined ? '__undefined' : value)) } catch { return }
 }
-const drop = (prepared?: Prepared) => { void prepared?.ready.then((ready) => ready?.context.close()).catch(() => {}) }
+const drop = (prepared?: Prepared) => { if (prepared) onTheSide(prepared.ready.then((ready) => ready?.context.close())).catch(() => {}) }
 export function dropSpare() { drop(spare); drop(renewed); spare = renewed = undefined }
 async function takeSpare(browser: Browser, key: string | undefined): Promise<Ready | undefined> {
   const ready = spare?.key === key && key !== undefined ? await spare!.ready.catch(() => undefined) : (drop(spare), undefined)
   spare = undefined
   if (!ready || !browser.isConnected()) return
   if (await ready.context._untouched().catch(() => false)) return ready
-  void ready.context.close().catch(() => {})
+  onTheSide(ready.context.close()).catch(() => {})
 }
 
 const videoMode = (video: any): string => (typeof video === 'string' ? video : video?.mode ?? 'off')
@@ -139,7 +140,7 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
     if (passed && !ready) uncleared = true
     const context = ready ? browser._claim(ready.context) : await browser.newContext()
     if (key !== undefined && !(alone && !uncleared)) {
-      const fresh = () => quietly(() => browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() })))
+      const fresh = () => onTheSide(quietly(() => browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() }))))
       const before = renewed
       renewed = undefined
       if (before?.key !== key) drop(before)
@@ -150,8 +151,8 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
     await use({ context })
     // A recording is written as the context closes, so whoever reads it next has to find it whole.
     if (context._recorders.size) return context.close()
-    if (key === undefined || isolation === 'strict') { void context.close().catch(() => {}); return }
-    renewed = { key, ready: quietly(() => context._renew()) }
+    if (key === undefined || isolation === 'strict') { onTheSide(context.close()).catch(() => {}); return }
+    renewed = { key, ready: onTheSide(quietly(() => context._renew())) }
     renewed.ready.catch(() => {})
     // Firefox closes a page in the very process that hands out the input, and a drag in the next test would stop for up
     // to 300 ms in the middle.
