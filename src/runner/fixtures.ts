@@ -92,7 +92,8 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
   screenshot: ['off', { scope: 'worker', option: true }], video: ['off', { scope: 'worker', option: true }], trace: ['off', { scope: 'worker', option: true }],
   _launch: [async ({ launchOptions, headless, channel }: any, use: Uses) => { ambient.launchOptions = { ...launchOptions, headless, channel }; await use(ambient.launchOptions); ambient.launchOptions = undefined }, { scope: 'worker', auto: true, deps: ['launchOptions', 'headless', 'channel'] }],
   browser: [async ({ browserName, connectOptions, isolation }: any, use: Uses) => {
-    const type = browserName === 'webkit' ? webkit : browserName === 'chromium' ? chromium : firefox
+    const type = { chromium, webkit, firefox }[browserName as string]
+    if (!type) throw new Error(`Unexpected browserName "${browserName}", must be one of "chromium", "firefox" or "webkit"`)
     const browser = await (connectOptions ? type.connect(connectOptions) : type._start(isolation !== 'strict'))
     await use(browser)
     dropSpare()

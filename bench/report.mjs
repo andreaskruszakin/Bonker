@@ -135,6 +135,12 @@ const places = [1, 4].map((workers) => { const { rank, ours, next } = place('gro
 const lost = matrix.rows.filter(({ ms }) => ms.bonker > Math.min(...Object.values(ms)))
 const times = (tool) => `${faster(matrix.rows, 'playwright', tool).toFixed(1)}×`
 const suitesSay = `Over all ${matrix.rows.length} rows Bonker is ${times('bonker')} as fast as Playwright, and Flashwright ${times('flashwright')}. Bonker is first in ${lost.length ? `${matrix.rows.length - lost.length} of them. Flashwright wins ${listed([...new Set(lost.map(({ scenario, workers }) => `"${scenarioNames[scenario]}" with ${workers} ${workers === 1 ? 'worker' : 'workers'}`))])}` : 'every one'}.`
+/** The same files in the other two browsers. */
+const browsers = JSON.parse(readFileSync(here('suites/browsers.json'), 'utf8'))
+const inBrowsers = (tool) => ['webkit', 'firefox'].map((browser) => `${faster(browsers[browser].rows, 'playwright', tool).toFixed(1)}×`)
+const [inWebkit, inFirefox] = inBrowsers('bonker')
+const [theirWebkit, theirFirefox] = inBrowsers('flashwright')
+const browsersSay = `In WebKit Bonker is ${inWebkit} as fast as Playwright, and in Firefox ${inFirefox}. Flashwright leads in both, with ${theirWebkit} and ${theirFirefox}.`
 save('tools', toolsChart(races, `The same 24 tests in ${toolCount} tools`))
 save('suites', suitesChart(matrix, 'The same test files in three tools'))
 const measuredOn = `${matrix.date.slice(0, 10)}, GitHub's own machines (ubuntu-24.04, 4 cores, 16 GB), ${matrix.chromium}, Node ${matrix.node.slice(1)}`
@@ -147,6 +153,8 @@ Playwright's TodoMVC example, written for each tool the way that tool wants it, 
 ![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
 
 These are Playwright test files, and all three tools run them without a change. Each bar is drawn as a share of Playwright's time. ${suitesSay}
+
+That was Chromium. ${browsersSay}
 
 The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, ${matrix.rounds} times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
 
@@ -171,7 +179,7 @@ writeFileSync(readme, text.replace(/(<!-- bench\/report\.mjs[^\n]*-->)[\s\S]*(<!
 
 const full = `# Benchmarks
 
-<!-- Written by bench/report.mjs from bench/suites/matrix.json and frameworks.json. Change it there. -->
+<!-- Written by bench/report.mjs from bench/suites/matrix.json, frameworks.json and browsers.json. Change it there. -->
 
 Every number is the time of a complete test command, from the moment it is typed until it has exited, because that is what you
 wait for. Each tool ran each suite ${matrix.rounds} times, the tools took turns, and the tables give the median. A run counts only
@@ -204,6 +212,21 @@ ${matrixTable(matrix)}
 ${suitesSay} These are geometric means, so a long suite counts as much as a short one.
 The small suites hold a single file, and a file runs in one worker, so they aren't run with four.
 
+## The same test files in WebKit and Firefox
+
+Bonker ${browsers.webkit.versions.bonker}, on the same kind of machine, ${browsers.webkit.rounds} times each. ${browsersSay}
+
+A new tab is a new process, which costs about 0.1 s in WebKit and 0.3 s in Firefox. Playwright and Bonker both open one for every test there.
+Flashwright clears the tab and uses it again. Bonker does that in Chromium only.
+
+WebKit:
+
+${matrixTable(browsers.webkit)}
+
+Firefox:
+
+${matrixTable(browsers.firefox)}
+
 ## What an agent reads
 
 Four whole web pages read to the end, in tokens, and four commands in a row, open, fill, click and close.
@@ -229,8 +252,7 @@ round and what is counted.
 
 ## What these numbers don't say
 
-- It is one browser on one kind of machine. In WebKit and Firefox every test gets a new context in Bonker too, so the lead over Playwright is
-  smaller there. Flashwright only speeds up Chromium.
+- It is one kind of machine, with Linux on it. The ten tools ran in Chromium only.
 - Small suites on a quiet app show the tool. In a suite that waits for a slow server all day, the server decides.
 - Flashwright can keep a browser open between two runs, and then a single test starts in about 0.1 s. It is off here, as in its own
   benchmark and in CI. Bonker has nothing like it for tests yet.
@@ -242,6 +264,7 @@ round and what is counted.
 pnpm install && node scripts/build.mjs --fast     # Bonker, from this checkout
 sh bench/suites/setup.sh                          # the other nine tools, about 2 GB
 node bench/suites/matrix.mjs ${matrix.rounds}
+BENCH_BROWSER=webkit BENCH_OUT=webkit.json node bench/suites/matrix.mjs ${browsers.webkit.rounds}
 sh bench/suites/frameworks/run-all.sh ${matrix.rounds}
 node bench/suites/tables.mjs
 \`\`\`

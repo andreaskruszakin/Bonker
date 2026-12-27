@@ -32,7 +32,7 @@ export const testHelp = `bonker test [files...]          run a project's tests, 
   --add-reporter <name>         one more reporter beside those in the config
   --list                        print the tests, run nothing
   --shard <n/total>             one part of the suite
-  --browser <name>              chromium, webkit or firefox, without a config
+  --browser <name>              chromium, webkit, firefox or all, without a config
   --headed                      show the browser
   --tsconfig <file>             read import paths from this file, for every import
 `
