@@ -22,6 +22,8 @@ export type Work = {
   readonly marks: number
   /** Whether the page has ever posted itself a message. Nothing tells when one is delivered. */
   readonly posted: boolean
+  /** Whether the page has ever sent a request that goes on without it (`keepalive`). */
+  readonly kept: boolean
   /** Whether the page watches sizes or positions. It hears of those only in a frame. */
   watching: boolean
   /** Whether the page has asked to be called in the next frame, or hears something there. */
@@ -49,6 +51,7 @@ if (!w.__bonkerWork && w.Proxy) {
   /** Animation frames and idle work the page has asked for and not been given yet. */
   let frames = 0
   let idles = 0
+  let kept = false
   let ours = false
   const soon = () => { if (ours) return; frames++; native.requestAnimationFrame(() => { frames-- }) }
   let asked = 0
@@ -129,7 +132,7 @@ if (!w.__bonkerWork && w.Proxy) {
     const own = Object.getOwnPropertyDescriptor(w.Element.prototype, name)
     if (own?.set) { wrap(own, 'set', soon); Object.defineProperty(w.Element.prototype, name, own) }
   }
-  wrap(w, 'fetch', () => { asked++ })
+  wrap(w, 'fetch', ([input, init]) => { asked++; if (init?.keepalive ?? input?.keepalive) kept = true })
   wrap(w.XMLHttpRequest?.prototype, 'send', () => { asked++ })
   for (const name of ['WebSocket', 'EventSource', 'Worker', 'SharedWorker']) wrap(w, name, ([url, protocol], made) => { stir(); if (protocol !== 'vite-hmr' && !reloads.test(String(url))) opens(); for (const event of ['open', 'message']) (made.port ?? made).addEventListener?.(event, stir) })
   for (const owner of [w.WebSocket, w.Worker]) for (const name of ['send', 'postMessage']) wrap(owner?.prototype, name, stir)
@@ -204,6 +207,7 @@ if (!w.__bonkerWork && w.Proxy) {
     shut: () => !open && ![...pictures].some(({ loading }) => loading !== 'lazy') && now() - consulted > 30_000 && !navigator.serviceWorker?.controller,
     get marks() { return marks },
     get posted() { return posted },
+    get kept() { return kept },
     framed: () => frames > 0 || work.watching,
     drawing: () => frames > 0,
     idling: () => idles > 0,

@@ -103,11 +103,21 @@ const messes: Record<string, (page: Page, context: BrowserContext, site: Site) =
     })
     await page.waitForFunction(() => localStorage.promise === 'late')
   },
-  'asks for a cookie that comes after it has ended': async (page, _, { url, slow }) => {
+  // Both requests go on when their page is gone, so their cookies arrive in the middle of a later test.
+  ...Object.fromEntries([60, 120, 250, 500].map((ms) => [`asks for a cookie that comes ${ms} ms after it has ended`, async (page: Page, _: unknown, { url, slow }: Site) => {
     await page.goto(url)
     await page.evaluate(() => { navigator.sendBeacon('/late-cookie'); void fetch('/late-cookie', { keepalive: true, method: 'POST' }) })
     await expect.poll(() => slow.length).toBe(2)
-    setTimeout(() => { for (const answer of slow.splice(0)) answer() }, 60)
+    const answers = slow.splice(0)
+    setTimeout(() => { for (const answer of answers) answer() }, ms)
+  }])),
+  'says goodbye to the server from every page it leaves': async (page, _, { url, slow }) => {
+    await page.goto(url)
+    await page.evaluate(() => { addEventListener('pagehide', () => navigator.sendBeacon('/late-cookie')) })
+    await page.goto(`${url}/look`)
+    await expect.poll(() => slow.length).toBe(1)
+    const answers = slow.splice(0)
+    setTimeout(() => { for (const answer of answers) answer() }, 100)
   },
   'starts a worker that answers for the site': async (page, _, { url }) => {
     await page.goto(url)

@@ -181,6 +181,7 @@ export class BrowserContext implements ContextHost {
     let next: BrowserContext | undefined
     const work = async () => {
       if (byPage && old[0]) await this.forget(old[0])
+      if (byPage && old[0]?._outlived()) throw new Error('A request goes on without its page')
       next = await BrowserContext.on(this._browser, this._options, (setup) => this._driver.passOn!(setup))
       next.renewals = this.renewals + 1
       await next.prepare()
@@ -212,6 +213,7 @@ export class BrowserContext implements ContextHost {
     await this.events.removeAllListeners()
     this._routes.length = this.userScripts.length = 0
     // The site it is on comes last, because the next tab starts in the process of the site that opens it.
+    await page._endRequests()
     const last = originOf(page.url())
     const sites = [...this.visited].sort((one, other) => Number(one === last) - Number(other === last))
     await page._goBack(sites, `(() => {${KEEP}; return __bonkerModule.forget()})()`)
