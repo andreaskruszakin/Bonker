@@ -315,7 +315,7 @@ export class BrowserContext implements ContextHost {
     for (const entry of origins) if (!heavy.includes(entry) && entry.localStorage?.length) this.seeds.set(entry.origin, entry.localStorage)
     if (this.seeds.size) await this.sow()
     for (const { origin } of heavy) this.visited.add(origin)
-    await this.backstage(heavy.map(({ origin }) => origin), (page, origin) => page.evaluate(`(() => {${KEEP}; return __bonkerModule.restore(${JSON.stringify(heavy.find((entry) => entry.origin === origin))})})()`))
+    await this.backstage(heavy.map(({ origin }) => origin), (page, origin) => page.evaluate(`(() => {${KEEP}; return __bonkerModule.fill(${JSON.stringify(heavy.find((entry) => entry.origin === origin))})})()`))
   }
   private behind = 0
   /** Goes to each site in a tab nobody hears about, where an empty page stands in for the site. */
