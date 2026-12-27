@@ -500,8 +500,11 @@ class WebKitPage implements PageDriver {
   async wheel(x: number, y: number, deltaX: number, deltaY: number, modifiers: number) {
     if (this.emulation.isMobile) throw new Error('Mouse wheel is not supported in mobile WebKit')
     await this.target.send('Page.updateScrollingState')
-    // The scrolling thread hears about a new scroller one frame later.
-    await this.target.send('Runtime.evaluate', { expression: '1' })
+    // The scrolling thread takes the wheel, and hears about a new scroller or listener once a frame has been drawn. The
+    // first callback runs before that frame is drawn, the second after.
+    const { objectId } = await run(this.target, 'Runtime.evaluate', { expression: 'window.__bonkerClock?.real ?? window', returnByValue: false })
+    await run(this.target, 'Runtime.callFunctionOn', { objectId, functionDeclaration: 'function() { return new Promise((done) => { this.requestAnimationFrame(() => this.requestAnimationFrame(() => done())); this.setTimeout(done, 500) }) }', returnByValue: true, awaitPromise: true }).catch(() => {})
+    this.release(objectId!)
     await this.proxy('Input.dispatchWheelEvent', { x, y, deltaX, deltaY, modifiers: keyModifiers(modifiers) })
   }
   async tap(x: number, y: number, modifiers: number) { await this.proxy('Input.dispatchTapEvent', { x, y, modifiers: keyModifiers(modifiers) }) }
