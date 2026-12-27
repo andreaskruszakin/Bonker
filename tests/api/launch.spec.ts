@@ -30,7 +30,7 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGKILL', 'exit'] as const) {
     const program = spawn(process.execPath, ['--input-type=module', '-e', `import { chromium } from ${JSON.stringify(entry)}; chromium.launch({ executablePath: ${JSON.stringify(browser)} }).catch(() => {}); ${signal === 'exit' ? 'setTimeout(() => process.exit(0), 700)' : ''}`])
     const ended = new Promise((resolve) => program.once('exit', resolve))
     let pid = 0
-    await expect.poll(async () => (pid = Number(await readFile(note, 'utf8').catch(() => 0)))).toBeGreaterThan(0)
+    await expect.poll(async () => (pid = Number(await readFile(note, 'utf8').catch(() => 0))), { intervals: [50] }).toBeGreaterThan(0)
     expect(alive(pid)).toBe(true)
     // Nothing runs after SIGKILL, so what ends the browser then is set up once it has been silent for a second.
     if (signal === 'SIGKILL') await new Promise((resolve) => setTimeout(resolve, 1300))

@@ -156,6 +156,44 @@ const results = {
    }
   }
  },
+ "films": {
+  "bonker, 60 fps": {
+   "px": 0.088,
+   "worst": 0.088
+  },
+  "playwright, 25 fps": {
+   "px": 108.679,
+   "worst": 108.679
+  },
+  "playwright, 60 fps": {
+   "px": 1.934,
+   "worst": 2.212
+  },
+  "flashwright, 25 fps": {
+   "px": 108.679,
+   "worst": 108.679
+  },
+  "flashwright, 60 fps": {
+   "px": 1.934,
+   "worst": 1.934
+  },
+  "puppeteer, 30 fps": {
+   "px": 1.106,
+   "worst": 1.802
+  },
+  "puppeteer, 60 fps": {
+   "px": 1.941,
+   "worst": 2.195
+  },
+  "agent-browser, 30 fps": {
+   "px": 0.09,
+   "worst": 46.779
+  },
+  "agent-browser, 60 fps": {
+   "px": 18.2925,
+   "worst": 51.024
+  }
+ },
  "steps": {
   "seconds": {
    "bonker": 0.414,

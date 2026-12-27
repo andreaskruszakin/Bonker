@@ -62,6 +62,60 @@ screen showed at 25 moments a second. A film draws each frame first and gives it
 At 60 frames a second Playwright's video is within 2px in Chromium. In WebKit it is still 77px off,
 because the frames arrive late.
 
+
+## Films
+
+`npm install --prefix bench/films && node bench/films/films.mjs 10` writes `films/films.jsonl`. The same box, filmed by every
+tool in our tests that can record a video. It is Chromium only, because Puppeteer and agent-browser film nothing else. Our
+rows come from GitHub's own machines, where the Benchmarks workflow runs it too. Write `films` into its last field to run this
+alone.
+
+| Film | px off, usually | Worst of ten | Places seen |
+| --- | ---: | ---: | ---: |
+| Bonker, 60 fps | 0.09 | 0.09 | 19 |
+| Flashwright 1.64.1-flashwright.19, 60 fps | 1.9 | 1.9 | 19 |
+| Playwright 1.66.1, 60 fps | 1.9 | 2.2 | 19 |
+| Puppeteer 26.3.0, 60 fps | 1.9 | 2.2 | 19 |
+| agent-browser 0.45.1, 60 fps | 0.09 to 51 | 51 | 13 to 19 |
+| agent-browser, 30 fps | 0.09 | 47 | 9 or 10 |
+| Puppeteer, 30 fps | 1.1 | 1.8 | 9 or 10 |
+| Flashwright, 25 fps, its default | 109 | 109 | 9 or 10 |
+| Playwright, 25 fps, its default | 109 | 109 | 9 or 10 |
+
+A film at 60 frames a second can see the box in 19 places on its way. Every tool gets the start that makes it look best,
+Bonker included. agent-browser gives each picture an exact time as well, and five of its ten films are as good as ours. In the
+others frames are missing, and the box jumps.
+
+## Does it fail at random?
+
+**A real suite.** A design system's 2,151 tests in Chromium, WebKit and on a phone's size, with five workers and nothing in
+them changed. They ran on 27 December 2026 with Bonker 0.4.5 and then with Playwright 1.66.1, on our 12 cores with other work
+running. The suite is private, so you can't repeat this one.
+
+| | Passed | Failed | Time |
+| --- | ---: | ---: | ---: |
+| Bonker | 2,068 | 2 | 19 min 6 s |
+| Playwright | 2,064 | 6 | 30 min 24 s |
+
+One test failed in both. It holds the pages to a speed limit, and the machine was too busy for it. Bonker's other one waits
+five seconds for a list to stop moving. Repeated 60 times on three processors it fails 15 times in Bonker and 25 in Playwright. We
+also had other tests running during Playwright's turn, so don't read much into the time. The version before, 0.4.4, failed eight of
+these tests every time, and all eight were Bonker's fault. 0.4.5 is the release that fixes them.
+
+**Who comes first.** `tests/api/order.spec.ts` asks the page to listen, doesn't wait for that, and clicks. 13 tests, 50 times each
+in three browsers, with four workers on two processors:
+
+| Lost | Chromium | WebKit | Firefox |
+| --- | ---: | ---: | ---: |
+| Bonker | 0 of 650 | 0 of 650 | 0 of 650 |
+| Playwright | 18 of 650 | 0 of 650 | 12 of 650 |
+
+Playwright doesn't promise this order, so it is no fault of theirs. A suite that counts on it fails now and then all the same.
+
+**Overloaded.** `node dist/cli.js test --repeat-each 3 --workers 24` on 12 cores that were busy already: 3,901 passed and 14
+failed. Those were ten different tests. Three of the 14 failures were Playwright's half of a comparison, one was a test of ours
+that looked too late, and the others ran out of the time they are given.
+
 ## Traces
 
 `node bench/traces.mjs chromium 5` runs the parity file with traces off and on, in both tools, and adds

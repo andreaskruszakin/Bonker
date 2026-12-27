@@ -8,6 +8,9 @@ on:
       rounds:
         description: How often each tool runs each suite
         default: '15'
+      only:
+        description: Leave empty for everything, or write films for the videos alone
+        default: ''
 
 permissions:
   contents: read
@@ -18,6 +21,7 @@ env:
 jobs:
   # Within a job the tools take turns on one machine. Two jobs can get two different machines.
   matrix:
+    if: inputs.only == ''
     name: ${{ matrix.scenarios.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -45,6 +49,7 @@ jobs:
         with: { name: 'matrix-${{ matrix.scenarios.name }}', path: 'matrix-*.json' }
 
   frameworks:
+    if: inputs.only == ''
     name: ten tools, ${{ matrix.layout }}, ${{ matrix.workers }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -67,9 +72,31 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: 'frameworks-${{ matrix.layout }}-${{ matrix.workers }}', path: 'frameworks-*.json' }
 
+  films:
+    if: inputs.only == '' || inputs.only == 'films'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/build.mjs --fast
+      - run: npm install --prefix bench/films
+      - run: |
+          bench/films/node_modules/.bin/playwright install --with-deps chromium ffmpeg
+          node bench/films/node_modules/flashwright/cli.js install chromium ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - run: node bench/films/films.mjs "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with: { name: films, path: bench/films/films.jsonl }
+
   tables:
     needs: [matrix, frameworks]
-    if: always()
+    if: always() && inputs.only == ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

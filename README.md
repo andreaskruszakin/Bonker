@@ -136,6 +136,10 @@ $ bonker film sheet.mp4 --for 3s --at "500 click Open"
 
 The box in this test travels 600px in 400 ms, and its exact position is known at every moment. Playwright's video runs at 25 frames a second unless you ask for more, so it holds about ten positions of that move. At 60 it comes within 2px in Chromium, and WebKit still drops frames. You can match `track` with a script of your own inside the page. Here it is one command, and it names the curve.
 
+![How far off a film at 60 frames a second is, in five tools, the worst of ten](assets/films.svg)
+
+Five tools filmed that box ten times each on GitHub's machines. Bonker's film was 0.09px off every time. agent-browser did as well in five of its ten, and was 36 to 51px off in the other five. The rest record what the screen shows as it goes, and end up about 2px off. [How it was measured](bench/README.md#films).
+
 One thing it can't tell you is whether your visitor's laptop drops frames. It shows the design, drawn perfectly.
 
 ## How fast is it?
@@ -169,6 +173,16 @@ These ran on our own machine. Both tools had the same browser build and took tur
 [How it was measured](bench/README.md), with every raw row beside it.
 
 <!-- /bench -->
+
+## Does it fail at random?
+
+A test that fails now and then is worse than a slow one, so we count.
+
+- **2,151 real tests, not one line changed: 2 failed on Bonker, 6 on Playwright.** A design system's own suite, in Chromium and WebKit, one tool after the other on the same busy machine.
+- **A listener that a test sets up without `await` is there before the next click: 1,950 of 1,950 times.** Playwright let the click or the key win 30 times. Both ran on two processors, like a small CI machine.
+- **Overloaded on purpose, 14 of 3,915 of our own tests failed.** That is twice as many tests at once as there are cores. They ran out of time, or they test what Playwright does.
+
+[What failed and why](bench/README.md#does-it-fail-at-random).
 
 ## Why is it fast?
 
