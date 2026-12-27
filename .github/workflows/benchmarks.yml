@@ -9,7 +9,7 @@ on:
         description: How often each tool runs each suite
         default: '15'
       only:
-        description: Leave empty for everything, or write films for the videos alone
+        description: Leave empty for everything, or write films for the videos alone, or browsers for WebKit and Firefox alone
         default: ''
 
 permissions:
@@ -71,6 +71,31 @@ jobs:
         env: { LAYOUT: '${{ matrix.layout }}', BENCH_OUT: 'frameworks-${{ matrix.layout }}-${{ matrix.workers }}.json', BENCH_VERBOSE: '1' }
       - uses: actions/upload-artifact@v4
         with: { name: 'frameworks-${{ matrix.layout }}-${{ matrix.workers }}', path: 'frameworks-*.json' }
+
+  browsers:
+    if: inputs.only == '' || inputs.only == 'browsers'
+    name: ${{ matrix.browser }}, ${{ matrix.scenarios }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [webkit, firefox]
+        scenarios: ['todomvc', 'shop', 'inventory', 'workload:interaction,workload:assertion,workload:navigation,workload:backend,workload:failure,one:todomvc']
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/build.mjs --fast
+      - run: sh bench/suites/setup.sh browsers
+      - run: node bench/suites/matrix.mjs "$ROUNDS" 1,4 '${{ matrix.scenarios }}' | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+        env: { BENCH_BROWSER: '${{ matrix.browser }}', BENCH_OUT: 'browsers.json' }
+      - uses: actions/upload-artifact@v4
+        with: { name: 'browsers-${{ matrix.browser }}-${{ strategy.job-index }}', path: browsers.json }
 
   films:
     if: inputs.only == '' || inputs.only == 'films'

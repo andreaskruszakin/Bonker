@@ -8,6 +8,11 @@ quiet="--ignore-scripts --no-audit --no-fund --no-package-lock --loglevel=error"
 for tool in playwright flashwright; do npm install --prefix "engines/$tool" $quiet; done
 # Playwright's Chromium, whole and without a window. Bonker and Flashwright use the same files.
 node engines/playwright/node_modules/@playwright/test/cli.js install chromium
+# WebKit and Firefox for `sh bench/suites/setup.sh browsers`, where each tool that can drive them gets the build it was made for.
+if [ "$1" = browsers ]; then
+  for tool in playwright flashwright; do node engines/$tool/node_modules/@playwright/test/cli.js install --with-deps webkit firefox; done
+  exit 0
+fi
 [ "$1" = engines ] && exit 0
 for tool in frameworks/*/package.json; do npm install --prefix "$(dirname "$tool")" $quiet; done
 CYPRESS_CACHE_FOLDER="$PWD/frameworks/cypress/node_modules/.cypress-cache" node frameworks/cypress/node_modules/cypress/bin/cypress install
