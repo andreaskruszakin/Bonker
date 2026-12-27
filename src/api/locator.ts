@@ -549,7 +549,6 @@ export async function setFiles(target: ElementHandle, files: InputFiles) {
   const multiple = await target.evaluate((node: any) => { if (node?.nodeName !== 'INPUT' || node.type !== 'file') throw new Error('Node is not an HTMLInputElement of type file'); return node.multiple || node.webkitdirectory })
   if (paths.length > 1 && !multiple) throw new Error('Non-multiple file input can only accept single file')
   await target._frame._page.driver.setFiles(target._objectId!, paths)
-  if (target._frame._page.context().browser()?.browserType().name() === 'webkit') await target.evaluate((node: any) => { node.dispatchEvent(new Event('input', { bubbles: true, composed: true })); node.dispatchEvent(new Event('change', { bubbles: true })) })
 }
 
 export class FrameLocator extends LocatorOwner {

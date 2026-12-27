@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.5-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.5">
+  <img src="https://img.shields.io/badge/version-0.4.6-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.6">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -209,10 +209,13 @@ Your tests can notice these:
 | Context per test, Chromium | A new one | A cleared one, with a new tab | `use: { isolation: 'strict' }` |
 | A click on something that slides in with a CSS transition | Watches until it stands still | Takes the movement to its end and clicks there | `use: { waitForAnimations: true }` |
 | A check that can't pass | Waits for the whole timeout | Fails when nothing is left to wait for | `--patient` |
+| A check that passes, such as `toBeVisible` | Looks again after 100, 250 and 500 ms | Passes in the frame it becomes true | Not possible |
 | Order with several workers | As in the files | The longest test goes first | `--workers 1` |
 | A page that a test routes, Chromium | Turns the browser's cache off | Keeps it, and the route still sees every request it matches | Not possible |
 
 The first three don't apply in a window you can see, or in a browser Bonker didn't start.
+
+A test that reads a fade right behind such a check can read its beginning, where Playwright arrives after its end. Check for the end instead, with `expect.poll` for example.
 
 Anything else is a bug, and [we want to hear about it](https://github.com/andreaskruszakin/Bonker/issues/new/choose).
 

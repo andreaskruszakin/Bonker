@@ -71,6 +71,12 @@ Waiting less than Playwright broke real tests, so these rules hold:
   after 3 seconds, because a page can be stuck in a script that a held request is keeping back.
 - A page that has a `ResizeObserver` or an `IntersectionObserver` gets one more frame before a click. It hears of a new
   size at the end of a frame and may move things then, after our look at that frame. Pages without either pay nothing.
+- A mouse that moves with a button held waits for nothing. We gave the page a frame after the first and the last move,
+  so that it could take the drag in. A page measures how fast the pointer was when it let go, and those frames read as
+  a pause. Playwright's drags do without, so whatever passes there has no need of it.
+- A page that spends all its time drawing gets no turns. Bonker lets a page take 20 of them before it looks, because React
+  renders in slices. With 40 ms per frame there is one turn per frame, and 20 took 0.8 s. After five such frames in a
+  row the wait ends. WebKit gives such a page no timers either, so there our own timers also count its frames.
 - The wait on a new page belongs before the mouse moves. Between the move and the press the page can measure it.
 - Chromium holds a page's timers and messages back after every click and key until a frame is on the screen
   (`DeferRendererTasksAfterInput`). That helps a person who is watching and cost each click 16 ms, so the browsers

@@ -83,6 +83,15 @@ Bonker SHALL keep the browser's cache on in Chromium while a route exists, and a
 - **WHEN** a script matches a route and the page asks for it again on the next load
 - **THEN** the handler runs again
 
+### Requirement: A route leaves files alone
+
+A page SHALL be able to read files and blobs while a test routes its requests.
+
+#### Scenario: Reading a file on a page with a route
+
+- **WHEN** a test routes any request and the page calls `file.text()` or uses a `FileReader`
+- **THEN** the page gets the content of the file
+
 ### Requirement: An open browser can be joined
 
 `chromium.connectOverCDP` and `bonker open --attach` SHALL work in a Chromium somebody else started, and SHALL never close it or a tab they did not open.
@@ -236,6 +245,21 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 
 - **WHEN** a test calls `page.evaluate` without `await` to listen for a click, and clicks on the next line
 - **THEN** the page listens before the click arrives
+
+#### Scenario: A flick
+
+- **WHEN** a test moves the mouse with a button held and lets go, on a page that takes 25 ms to draw a frame
+- **THEN** no more frames pass between the last move and the release than on Playwright, and a sheet that closes on a flick closes
+
+#### Scenario: A page that never stops drawing
+
+- **WHEN** a page needs longer than a frame to draw each frame and draws all the time, as a shader does without a graphics card
+- **THEN** clicks, typing and checks work in all three engines, and none waits for a timer that the page is never given
+
+#### Scenario: A chosen file
+
+- **WHEN** a test chooses a file in a file input
+- **THEN** the page hears `input` once and `change` once
 
 #### Scenario: An element without a box
 

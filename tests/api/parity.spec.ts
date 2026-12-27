@@ -95,6 +95,29 @@ test('uploads files from memory and through the chooser', async ({ page }) => {
   await page.getByRole('button', { name: 'List files' }).click()
   await expect(page.locator('output')).toHaveText('c.txt:4')
 })
+test('a page hears of a chosen file once', async ({ page }) => {
+  await page.setContent(`<input type="file" aria-label="File"><script>
+    window.heard = []
+    for (const type of ['input', 'change']) document.querySelector('input').addEventListener(type, (event) => heard.push(type + event.target.files.length))</script>`)
+  const heard = () => page.evaluate(() => (window as any).heard.splice(0))
+  await page.getByLabel('File').setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('one') })
+  expect(await heard()).toEqual(['input1', 'change1'])
+  await page.getByLabel('File').setInputFiles([])
+  expect(await heard()).toEqual(['input0', 'change0'])
+})
+test('a page with a route can still read a file', async ({ page }) => {
+  await page.route('**/api/*', (route) => route.fulfill({ json: {} }))
+  await page.goto(`${base}/form`)
+  await page.getByLabel('File').setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('some text') })
+  const read = page.evaluate(async () => {
+    const file = document.querySelector<HTMLInputElement>('input[type=file]')!.files![0]!
+    const reader = new FileReader()
+    const loaded = new Promise((resolve) => { reader.onload = () => resolve(reader.result) })
+    reader.readAsText(file)
+    return [await file.text(), await file.slice(0, 4).text(), await loaded, await new Blob(['made here']).text()]
+  })
+  expect(await Promise.race([read, new Promise((resolve) => setTimeout(resolve, 5000, 'never read'))])).toEqual(['some text', 'some', 'some text', 'made here'])
+})
 test('downloads', async ({ page }) => {
   await page.goto(`${base}/report`)
   const waiting = page.waitForEvent('download')
@@ -215,6 +238,38 @@ test('mouse: drag, wheel, right click and double click', async ({ page }) => {
   await expect(page.locator('output')).toHaveText('right double')
   await page.mouse.wheel(0, 400)
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(400)
+})
+test('a flick is still moving when it lets go, on a page that is slow to draw', async ({ page }) => {
+  // A sheet or a carousel takes a pause before the release for a change of mind, and springs back.
+  await page.setContent(`<body style="margin:0;height:100vh"><script>
+    window.log = []
+    let frames = 0
+    const draw = () => { frames++; const end = performance.now() + 25; while (performance.now() < end); requestAnimationFrame(draw) }
+    requestAnimationFrame(draw)
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) addEventListener(type, () => log.push([type, frames]))</script>`)
+  const waited: number[] = []
+  for (let round = 0; round < 8; round++) {
+    await page.mouse.move(100, 100)
+    await page.mouse.down()
+    await page.mouse.move(100, 160, { steps: 3 })
+    await page.mouse.up()
+    const log = await page.evaluate(() => (window as any).log.splice(0) as [string, number][])
+    waited.push(log.at(-1)![1] - log.at(-2)![1])
+  }
+  // What it usually is. Firefox stops for some frames now and then, on Playwright too.
+  expect(waited.sort((a, b) => a - b)[5], waited.join(' ')).toBeLessThanOrEqual(2)
+})
+test('a page that never stops drawing can still be used', async ({ page }) => {
+  // What a shader does without a graphics card. WebKit gives such a page no timers and no messages.
+  await page.setContent(`<button onclick="this.nextSibling.textContent = +this.nextSibling.textContent + 1">Add</button><p>0</p><input><script>
+    const draw = () => { const end = performance.now() + 20; while (performance.now() < end); requestAnimationFrame(draw) }
+    requestAnimationFrame(draw)</script>`)
+  for (let round = 1; round <= 4; round++) {
+    await page.getByRole('button').click({ timeout: 3000 })
+    await expect(page.locator('p')).toHaveText(String(round))
+    await page.getByRole('textbox').fill(`text ${round}`)
+    expect(await page.getByRole('textbox').inputValue()).toBe(`text ${round}`)
+  }
 })
 test('a click scrolls only what has to move, and puts the target in the middle of it', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 400 })
