@@ -2,6 +2,8 @@
 
 ## 27-12-2026
 
+- Cypress gets its four workers in the benchmark, and all ten tools ran again (`bench/suites/frameworks/cypress/adapter.mjs`, `bench/suites/frameworks.json`, 15 rounds on GitHub's machines). Our table ran Cypress one file at a time and said it can't do more without Cypress Cloud. Version 16.7.0, the one we measured, came out on 22 December with `--workers`. That was our mistake. With a file per test the workers bring Cypress from 43.60 s to 34.94 s, and with seven files they change little. The order of the first four tools is the same.
+- The Benchmarks workflow can run the ten tools alone (`only: tools` in `.github/workflows/benchmarks.yml`).
 - Version 0.4.8. WebKit and Firefox are faster, and three faults are gone.
 - Over the same 12 suites Bonker is 2.5× as fast as Playwright in WebKit, from 1.7×, and 1.7× in Firefox, from 1.2×. Flashwright is at 2.6× and 1.8× (`bench/suites/browsers.json`, 10 rounds on GitHub's machines).
 - WebKit and Firefox pass a cleared context on to the next test, as Chromium already did (`_renew` and `forget` in `src/api/context.ts`, `Page._goBack`, `passOn` in `src/engine/webkit.ts` and `src/engine/firefox.ts`). Before, each test there paid for a new process. `docs/DECISIONS.md` has how it's done and what went wrong on the way, and `tests/api/renewed.spec.ts` leaves 18 kinds of mess and looks for them in the four tests behind each, in all three browsers.

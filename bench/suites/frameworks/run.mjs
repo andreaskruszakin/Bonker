@@ -73,7 +73,7 @@ await server.close();
 
 const tools = Object.fromEntries(frameworks.map(framework => {
   const good = runs[framework].filter(run => run.ok).map(run => run.ms);
-  return [framework, { label: adapters[framework].label, version: versions[framework], ms: good.length ? median(good) : null, runs: good, failed: rounds - good.length, workers: Math.min(workers, adapters[framework].maxWorkers ?? workers) }];
+  return [framework, { label: adapters[framework].label, version: versions[framework], ms: good.length ? median(good) : null, runs: good, failed: rounds - good.length, workers }];
 }));
 for (const { label, ms, failed } of Object.values(tools).sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity)))
   console.log(`${label.padEnd(24)} ${ms === null ? '     -' : String(ms).padStart(6)} ms${failed ? `  ${failed} of ${rounds} runs failed` : ''}`);
