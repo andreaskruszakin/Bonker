@@ -2,12 +2,13 @@
 
 ## 27-12-2026
 
-- Version 0.4.8. WebKit and Firefox are faster, and two faults are gone.
+- Version 0.4.8. WebKit and Firefox are faster, and three faults are gone.
 - Over the same 12 suites Bonker is 2.5× as fast as Playwright in WebKit, from 1.7×, and 1.7× in Firefox, from 1.2×. Flashwright is at 2.6× and 1.8× (`bench/suites/browsers.json`, 10 rounds on GitHub's machines).
 - WebKit and Firefox pass a cleared context on to the next test, as Chromium already did (`_renew` and `forget` in `src/api/context.ts`, `Page._goBack`, `passOn` in `src/engine/webkit.ts` and `src/engine/firefox.ts`). Before, each test there paid for a new process. `docs/DECISIONS.md` has how it's done and what went wrong on the way, and `tests/api/renewed.spec.ts` leaves 18 kinds of mess and looks for them in the four tests behind each, in all three browsers.
 - In a worker with fewer than 12 tests, one context goes from test to test in every browser. Above that two take turns, and Firefox always keeps to one (`single` in `src/runner/fixtures.ts`).
 - A page that asks for a login gets its 401 at once in WebKit when the test has given none (`Emulation.setAuthCredentials` in `src/engine/webkit.ts`). WebKit held the request and waited for an answer that never came, so `page.goto` ran into its timeout. It takes 11 ms now.
 - Asking a page whether it still answers leaves no timer behind (`_answers` and `_looked` in `src/api/frame.ts`). A check that can't pass gives up once nothing is left that could help it, and a leftover timer counts as something.
+- Nothing stays in the temp folder when a worker was killed (`leave` in `src/engine/scratch.ts`). Its browser ends by itself and can still be writing while the run clears up. The run tries again for up to 1.5 s now.
 - Version 0.4.7. Two faults, and the numbers for WebKit and Firefox.
 - A name that fits two elements for a moment no longer fails a test (`Several` in `src/page/engine.ts`). A page that swaps one element for another can have both for a few frames. Bonker looks in every frame and saw them, and called it a strict mode violation. Playwright looks after 100, 250 and 500 ms and mostly missed them. A test of our design system failed 5 of 30 times on Bonker that way and never on Playwright, and now it passes 60 of 60. When both elements stay, the step still fails: once the page has done nothing for 100 ms, or after a second. `tests/api/several.spec.ts` tries clicks, checks and reads against three ways an element can leave.
 - `--browser all` runs every test in all three browsers, as in Playwright, and a name nobody knows is an error (`loadConfig` in `src/runner/config.ts`, `browser` in `src/runner/fixtures.ts`). `--browser safari` ran the tests in Firefox and wrote safari next to them.
