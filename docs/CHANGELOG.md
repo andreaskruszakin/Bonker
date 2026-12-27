@@ -3,6 +3,7 @@
 ## 27-12-2026
 
 - Version 0.4.8. WebKit and Firefox are faster, and two faults are gone.
+- Over the same 12 suites Bonker is 2.5× as fast as Playwright in WebKit, from 1.7×, and 1.7× in Firefox, from 1.2×. Flashwright is at 2.6× and 1.8× (`bench/suites/browsers.json`, 10 rounds on GitHub's machines).
 - WebKit and Firefox pass a cleared context on to the next test, as Chromium already did (`_renew` and `forget` in `src/api/context.ts`, `Page._goBack`, `passOn` in `src/engine/webkit.ts` and `src/engine/firefox.ts`). Before, each test there paid for a new process. `docs/DECISIONS.md` has how it's done and what went wrong on the way, and `tests/api/renewed.spec.ts` leaves 18 kinds of mess and looks for them in the four tests behind each, in all three browsers.
 - In a worker with fewer than 12 tests, one context goes from test to test in every browser. Above that two take turns, and Firefox always keeps to one (`single` in `src/runner/fixtures.ts`).
 - A page that asks for a login gets its 401 at once in WebKit when the test has given none (`Emulation.setAuthCredentials` in `src/engine/webkit.ts`). WebKit held the request and waited for an answer that never came, so `page.goto` ran into its timeout. It takes 11 ms now.

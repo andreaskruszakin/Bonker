@@ -67,44 +67,44 @@ The small suites hold a single file, and a file runs in one worker, so they aren
 
 ## The same test files in WebKit and Firefox
 
-Bonker 0.4.6, on the same kind of machine, 10 times each. In WebKit Bonker is 1.7× as fast as Playwright, and in Firefox 1.2×. Flashwright leads in both, with 2.6× and 1.9×.
+Bonker 0.4.8, on the same kind of machine, 10 times each. In WebKit Bonker is 2.5× as fast as Playwright, and in Firefox 1.7×. Flashwright leads in both, with 2.6× and 1.8×.
 
-A new tab is a new process, which costs about 0.1 s in WebKit and 0.3 s in Firefox. Playwright and Bonker both open one for every test there.
-Flashwright clears the tab and uses it again. Bonker does that in Chromium only.
+A new tab is a new process, which costs about 0.1 s in WebKit and 0.3 s in Firefox. Playwright opens one for every test.
+Flashwright clears the tab and uses it again. Bonker clears the sites the test has been to, and opens the next tab in the process that is already there.
 
 WebKit:
 
 | What the tests do | Tests | Workers | Playwright | Flashwright | Bonker | Bonker against Playwright |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TodoMVC, Playwright's example suite | 24 | 1 | 8.22 s | **2.71 s** | 5.37 s | 1.53× |
-| TodoMVC, Playwright's example suite | 24 | 4 | 6.08 s | **2.99 s** | 4.42 s | 1.38× |
-| A shop with a login and a slow API | 18 | 1 | 10.18 s | **4.15 s** | 4.79 s | 2.13× |
-| A shop with a login and a slow API | 18 | 4 | 5.78 s | **3.36 s** | 3.52 s | 1.64× |
-| An admin page with 8,500 elements | 19 | 1 | 14.18 s | **6.70 s** | 8.84 s | 1.60× |
-| An admin page with 8,500 elements | 19 | 4 | 9.69 s | **4.95 s** | 6.96 s | 1.39× |
-| A click and a check | 15 | 1 | 4.60 s | **1.18 s** | 2.78 s | 1.65× |
-| A check on something that comes late | 15 | 1 | 4.08 s | **1.32 s** | 2.73 s | 1.49× |
-| Opening pages | 15 | 1 | 4.20 s | **1.26 s** | 2.81 s | 1.50× |
-| A form sent to a server | 15 | 1 | 5.10 s | **1.63 s** | 2.91 s | 1.75× |
-| Checks that fail on purpose | 15 | 1 | 7.13 s | **2.46 s** | 3.40 s | 2.10× |
-| One test alone, from TodoMVC | 1 | 1 | 1.38 s | **0.65 s** | 0.71 s | 1.93× |
+| TodoMVC, Playwright's example suite | 24 | 1 | 8.12 s | **2.70 s** | 2.95 s | 2.75× |
+| TodoMVC, Playwright's example suite | 24 | 4 | 6.01 s | **2.88 s** | 2.96 s | 2.03× |
+| A shop with a login and a slow API | 18 | 1 | 11.82 s | **4.61 s** | 4.86 s | 2.43× |
+| A shop with a login and a slow API | 18 | 4 | 6.77 s | 4.05 s | **3.41 s** | 1.98× |
+| An admin page with 8,500 elements | 19 | 1 | 15.14 s | **8.35 s** | 8.91 s | 1.70× |
+| An admin page with 8,500 elements | 19 | 4 | 11.35 s | **6.33 s** | 6.75 s | 1.68× |
+| A click and a check | 15 | 1 | 4.79 s | **1.22 s** | 1.42 s | 3.36× |
+| A check on something that comes late | 15 | 1 | 4.18 s | **1.26 s** | 1.42 s | 2.94× |
+| Opening pages | 15 | 1 | 4.39 s | **1.31 s** | 1.51 s | 2.91× |
+| A form sent to a server | 15 | 1 | 5.17 s | **1.55 s** | 1.61 s | 3.22× |
+| Checks that fail on purpose | 15 | 1 | 7.28 s | 2.40 s | **1.94 s** | 3.75× |
+| One test alone, from TodoMVC | 1 | 1 | 1.38 s | 0.67 s | **0.66 s** | 2.09× |
 
 Firefox:
 
 | What the tests do | Tests | Workers | Playwright | Flashwright | Bonker | Bonker against Playwright |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TodoMVC, Playwright's example suite | 24 | 1 | 16.84 s | **8.08 s** | 14.60 s | 1.15× |
-| TodoMVC, Playwright's example suite | 24 | 4 | 14.44 s | **9.65 s** | 16.51 s | 0.87× |
-| A shop with a login and a slow API | 18 | 1 | 19.10 s | **8.86 s** | 12.81 s | 1.49× |
-| A shop with a login and a slow API | 18 | 4 | 14.76 s | **9.84 s** | 13.91 s | 1.06× |
-| An admin page with 8,500 elements | 19 | 1 | 22.14 s | 10.30 s | **9.27 s** | 2.39× |
-| An admin page with 8,500 elements | 19 | 4 | 14.12 s | **8.11 s** | 9.77 s | 1.44× |
-| A click and a check | 15 | 1 | 9.47 s | **4.32 s** | 8.96 s | 1.06× |
-| A check on something that comes late | 15 | 1 | 8.90 s | **4.37 s** | 8.18 s | 1.09× |
-| Opening pages | 15 | 1 | 9.29 s | **4.67 s** | 8.94 s | 1.04× |
-| A form sent to a server | 15 | 1 | 10.09 s | **4.82 s** | 9.14 s | 1.10× |
-| Checks that fail on purpose | 15 | 1 | 11.39 s | **5.36 s** | 8.61 s | 1.32× |
-| One test alone, from TodoMVC | 1 | 1 | 3.39 s | **2.22 s** | 2.44 s | 1.39× |
+| TodoMVC, Playwright's example suite | 24 | 1 | 12.73 s | **5.77 s** | 6.22 s | 2.05× |
+| TodoMVC, Playwright's example suite | 24 | 4 | 10.12 s | **6.78 s** | 8.80 s | 1.15× |
+| A shop with a login and a slow API | 18 | 1 | 19.56 s | **8.83 s** | 9.95 s | 1.97× |
+| A shop with a login and a slow API | 18 | 4 | 14.09 s | **9.77 s** | 12.01 s | 1.17× |
+| An admin page with 8,500 elements | 19 | 1 | 19.23 s | 10.79 s | **6.49 s** | 2.96× |
+| An admin page with 8,500 elements | 19 | 4 | 14.50 s | **9.22 s** | 9.61 s | 1.51× |
+| A click and a check | 15 | 1 | 8.35 s | **4.42 s** | 4.80 s | 1.74× |
+| A check on something that comes late | 15 | 1 | 8.05 s | **4.01 s** | 4.70 s | 1.71× |
+| Opening pages | 15 | 1 | 7.60 s | **4.19 s** | 4.62 s | 1.64× |
+| A form sent to a server | 15 | 1 | 8.66 s | **4.44 s** | 5.46 s | 1.59× |
+| Checks that fail on purpose | 15 | 1 | 10.29 s | **4.87 s** | 5.27 s | 1.95× |
+| One test alone, from TodoMVC | 1 | 1 | 3.05 s | **2.10 s** | 2.58 s | 1.18× |
 
 ## What an agent reads
 
@@ -123,7 +123,7 @@ round and what is counted.
 
 ## Where the difference comes from
 
-- Bonker passes a cleared context on to the next test in Chromium, and so does Flashwright. Playwright makes a new one. That is a real difference
+- Bonker passes a cleared context on to the next test, and so does Flashwright. Playwright makes a new one. That is a real difference
   in what happens, and `isolation: 'strict'` turns it off. [What gets cleared, and when Bonker doesn't dare](DECISIONS.md#chromium-passes-a-cleared-context-on-26-december-2026).
 - Bonker asks the page whether it has anything left to do, and waits only then. A click on a page at rest takes about a millisecond.
 - A test that fails doesn't sit out its timeout when nothing is left that could still make it pass.

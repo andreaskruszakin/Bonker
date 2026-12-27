@@ -155,7 +155,7 @@ Playwright's TodoMVC example, written for each tool the way that tool wants it, 
 
 These are Playwright test files, and all three tools run them without a change. Each bar is drawn as a share of Playwright's time. Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker.
 
-That was Chromium. In WebKit Bonker is 1.7× as fast as Playwright, and in Firefox 1.2×. Flashwright leads in both, with 2.6× and 1.9×.
+That was Chromium. In WebKit Bonker is 2.5× as fast as Playwright, and in Firefox 1.7×. Flashwright leads in both, with 2.6× and 1.8×.
 
 The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, 15 times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
 
