@@ -149,7 +149,7 @@ One thing it can't tell you is whether your visitor's laptop drops frames. It sh
 
 ![The same 24 tests in 10 tools, with 1 and with 4 workers](assets/tools.svg)
 
-Playwright's TodoMVC example, written for each tool the way that tool wants it, in the same Chromium. Bonker takes 2.01 s with one worker, where the next one, Flashwright, needs 3.81 s. It takes 2.98 s with four, where the next one, Flashwright, needs 4.40 s.
+Playwright's TodoMVC example, written for each tool the way that tool wants it, in the same Chromium. Bonker takes 2.49 s with one worker, where the next one, Flashwright, needs 4.57 s. It takes 3.51 s with four, where the next one, Flashwright, needs 5.17 s.
 
 ![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
 
