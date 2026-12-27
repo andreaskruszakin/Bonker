@@ -87,8 +87,10 @@ jobs:
       - run: npm install --prefix bench/films
       - run: |
           bench/films/node_modules/.bin/playwright install --with-deps chromium ffmpeg
+          node bench/films/node_modules/flashwright/cli.js install chromium ffmpeg
           sudo apt-get install -y --no-install-recommends ffmpeg
       - run: node bench/films/films.mjs "$ROUNDS" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
       - uses: actions/upload-artifact@v4
         with: { name: films, path: bench/films/films.jsonl }
 
