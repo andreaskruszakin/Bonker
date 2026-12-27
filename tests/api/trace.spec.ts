@@ -44,12 +44,14 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { server.close() })
 
+// A busy Windows can take 10 seconds to start Firefox.
+if (process.platform === 'win32') test.describe.configure({ timeout: 90_000 })
 type Info = { outputPath(...parts: string[]): string }
 /** Writes a project into the test's own folder and runs `bonker test` in it. Paths in what it printed read the same on Windows. */
 async function run(info: Info, config: string, spec: string, ...args: string[]): Promise<{ code: number; text: string; folder: string }> {
   const folder = info.outputPath('project')
   await mkdir(folder, { recursive: true })
-  await writeFile(join(folder, 'playwright.config.ts'), `export default { testDir: '.', workers: 2, timeout: 10_000, reporter: 'list', ${config} }`)
+  await writeFile(join(folder, 'playwright.config.ts'), `export default { testDir: '.', workers: 2, timeout: ${process.platform === 'win32' ? 30_000 : 10_000}, reporter: 'list', ${config} }`)
   await writeFile(join(folder, 'shop.spec.ts'), `import { expect, test } from '@playwright/test'\n${spec}`)
   return new Promise((resolve) => execFile(process.execPath, [cli, 'test', ...args], { cwd: folder }, (error, stdout, stderr) => resolve({ code: error ? Number(error.code) : 0, text: (stdout + stderr).replaceAll('\\', '/'), folder })))
 }
