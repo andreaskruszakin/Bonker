@@ -5,5 +5,7 @@ export default defineConfig({
   testDir: 'api',
   testMatch: /parity\.spec\.ts/,
   outputDir: '../test-results/playwright',
+  // Input takes another way into Chromium than a function does, so there Playwright's own order is not certain either.
+  retries: 1,
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }, { name: 'webkit', use: { browserName: 'webkit' } }, { name: 'firefox', use: { browserName: 'firefox' } }],
 })

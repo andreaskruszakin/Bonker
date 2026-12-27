@@ -227,6 +227,44 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** a test reads an element on the line after `goto` and the page still adds elements in slices or on a short timer
 - **THEN** the read waits until the page has stopped adding them, for at most a second
 
+#### Scenario: A page that moves things when a size changes
+
+- **WHEN** a page listens for sizes with a `ResizeObserver` and moves the button at the end of the frame
+- **THEN** the press lands on the button where it ends up, and the page hears the click
+
+#### Scenario: A test that starts to listen and then clicks
+
+- **WHEN** a test calls `page.evaluate` without `await` to listen for a click, and clicks on the next line
+- **THEN** the page listens before the click arrives
+
+#### Scenario: An element without a box
+
+- **WHEN** a test scrolls to an element with `display: contents`
+- **THEN** what the element holds comes into view
+
+### Requirement: The test's clock is the page's only clock
+
+`page.clock` SHALL move every clock that a page can read together, and SHALL run the page's timers in the order they are due.
+
+#### Scenario: A press measured by the page
+
+- **WHEN** a test has installed the clock and a page compares `event.timeStamp` with `performance.now()`
+- **THEN** both come from the test's clock
+
+#### Scenario: A timer that sets itself again at once
+
+- **WHEN** a page sets a timer of 0 ms inside every timer, and the test calls `clock.runFor(1000)`
+- **THEN** the call ends, and each of those timers ran a millisecond after the one before
+
+### Requirement: Polling keeps Playwright's steps
+
+`expect.poll` and `expect(...).toPass` SHALL ask again after 100, 250 and 500 ms and then once a second, unless the test names its own intervals.
+
+#### Scenario: A function that counts
+
+- **WHEN** the function in `expect.poll` counts how often it is asked and passes the third time
+- **THEN** it was asked at about 0, 100 and 350 ms
+
 ### Requirement: A failure says what is wrong
 
 A locator that matches nothing SHALL name the closest things on the page. A wait that nobody chose a limit for SHALL end early once nothing on the page can change any more.

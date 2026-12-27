@@ -45,7 +45,9 @@ export class Keyboard {
     // Shift on a letter types the capital, whichever way the letter was named.
     return this.held.has('Shift') && entry.text ? shifted.get(entry.code) ?? entry : entry
   }
-  async down(name: string) {
+  async down(name: string) { await this.page._inOrder(); await this.lower(name) }
+  async up(name: string) { await this.page._inOrder(); await this.lift(name) }
+  private async lower(name: string) {
     const entry = this.lookup(name)
     const repeat = this.pressed.has(entry.code)
     this.pressed.add(entry.code)
@@ -53,7 +55,7 @@ export class Keyboard {
     const blocked = [...this.held].some((modifier) => modifier !== 'Shift')
     await this.page.driver.key({ type: 'down', ...entry, text: blocked ? undefined : entry.text, modifiers: this.modifiers(), repeat })
   }
-  async up(name: string) {
+  private async lift(name: string) {
     const entry = this.lookup(name)
     if (bits[entry.key]) this.held.delete(entry.key)
     this.pressed.delete(entry.code)
@@ -78,9 +80,9 @@ export class Keyboard {
     for (const char of combo) { if (char === '+' && part) { parts.push(part); part = '' } else part += char }
     parts.push(part)
     const last = parts.pop()!
-    for (const name of parts) await this.down(name)
-    if (options.delay) { await this.down(last); await new Promise((resolve) => setTimeout(resolve, options.delay)); await this.up(last) } else await Promise.all([this.down(last), this.up(last)])
-    for (const name of parts.reverse()) await this.up(name)
+    for (const name of parts) await this.lower(name)
+    if (options.delay) { await this.lower(last); await new Promise((resolve) => setTimeout(resolve, options.delay)); await this.lift(last) } else await Promise.all([this.lower(last), this.lift(last)])
+    for (const name of parts.reverse()) await this.lift(name)
   }
   async type(text: string, options: { delay?: number } = {}, _own = false) {
     await this.page.beforeInput(_own)
@@ -95,7 +97,7 @@ export class Keyboard {
     }
     await this.page.afterInput()
   }
-  async insertText(text: string) { await this.page.driver.insertText(text) }
+  async insertText(text: string) { await this.page._inOrder(); await this.page.driver.insertText(text) }
   async hold(modifiers: readonly Modifier[]) {
     const wanted = new Set(modifiers.map(platformKey))
     const before = [...this.held]
@@ -114,7 +116,13 @@ export class Mouse {
   constructor(private readonly page: Page) {}
   private mask() { return (this.buttons.has('left') ? 1 : 0) | (this.buttons.has('right') ? 2 : 0) | (this.buttons.has('middle') ? 4 : 0) }
 
-  async move(x: number, y: number, { steps = 1 }: { steps?: number } = {}) {
+  /** A page can tell how long a press takes to follow the pointer. So what has to be waited for in a new page is
+   *  waited for here, before the pointer gets there, and a press right after it has nothing left to wait for. */
+  async move(x: number, y: number, options: { steps?: number } = {}) {
+    await this.page.beforeInput()
+    await this.glide(x, y, options)
+  }
+  private async glide(x: number, y: number, { steps = 1 }: { steps?: number } = {}) {
     const from = { x: this.x, y: this.y }
     this.x = x
     this.y = y
@@ -134,6 +142,7 @@ export class Mouse {
     await this.page.afterInput()
   }
   async up({ button = 'left', clickCount = 1 }: ClickOptions = {}) {
+    await this.page._inOrder()
     this.buttons.delete(button)
     this.last = 'none'
     await this.page.driver.mouse('up', this.x, this.y, button, this.mask(), this.page.keyboard.modifiers(), clickCount)
@@ -149,7 +158,7 @@ export class Mouse {
       return
     }
     const { driver, keyboard } = this.page
-    const jobs: Promise<void>[] = [this.move(x, y)]
+    const jobs: Promise<void>[] = [this.glide(x, y)]
     for (let count = 1; count <= clickCount; count++) {
       this.buttons.add(button)
       jobs.push(driver.mouse('down', x, y, button, this.mask(), keyboard.modifiers(), count))
@@ -161,6 +170,7 @@ export class Mouse {
   }
   async dblclick(x: number, y: number, options: ClickOptions = {}) { await this.click(x, y, { ...options, clickCount: 2 }) }
   async wheel(deltaX: number, deltaY: number) {
+    await this.page._inOrder()
     await this.page.driver.wheel(this.x, this.y, deltaX, deltaY, this.page.keyboard.modifiers())
     await this.page.afterInput(500)
   }
@@ -169,6 +179,7 @@ export class Touchscreen {
   constructor(private readonly page: Page) {}
   async tap(x: number, y: number) {
     if (!this.page.hasTouch()) throw new Error('hasTouch must be enabled on the browser context before using the touchscreen.')
+    await this.page.beforeInput()
     await this.page._reached(x, y)
     await this.page.driver.tap(x, y, this.page.keyboard.modifiers())
     await this.page.afterInput()

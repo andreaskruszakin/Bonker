@@ -1,6 +1,11 @@
 // A clock the test owns. It replaces Date, timers, animation frames and performance.now, and can
 // run, jump, stop, or move frame by frame while a film or a motion measurement is taken.
-export type ClockState = { epoch: number; at: number; running: boolean; fixed?: number }
+export type ClockState = {
+  epoch: number
+  /** Fake milliseconds since the clock was installed, and the date it started with. */
+  ticks: number; origin: number
+  at: number; running: boolean; fixed?: number
+}
 type Timer = { id: number; at: number; order: number; every?: number; run: (now: number) => void; frame?: boolean; native?: number }
 
 const w = window as any
@@ -9,13 +14,23 @@ const native = {
   setTimeout: w.setTimeout.bind(w), clearTimeout: w.clearTimeout.bind(w), setInterval: w.setInterval.bind(w), clearInterval: w.clearInterval.bind(w),
   requestAnimationFrame: w.requestAnimationFrame.bind(w), cancelAnimationFrame: w.cancelAnimationFrame.bind(w), now: performance.now.bind(performance),
 }
+/** The next turn of the page. A timer would do, but a browser makes one that is set inside another wait 4 ms, and a
+ *  minute of a page's 10 ms interval is six thousand of them. */
+const { port1, port2 } = new MessageChannel()
+const waiting: (() => void)[] = []
+port1.onmessage = () => waiting.shift()!()
+const post = port2.postMessage
+const turn = () => new Promise<void>((resolve) => { waiting.push(resolve); post.call(port2, 0) })
 
 class PageClock {
   readonly real = native
   private installed = false
+  /** Whether the test has a hand on it. */
+  private owned = false
   private epoch = 0
-  /** Fake milliseconds since the page started, for performance.now. */
+  /** Fake milliseconds since the clock was installed, for performance.now. A clock that only listens has the browser's own. */
   private elapsed = 0
+  private origin = 0
   private fixed?: number
   private running = true
   private realAt = 0
@@ -24,6 +39,8 @@ class PageClock {
   private order = 0
   private wake: any
   private busy = false
+  /** Whether a timer is running, so what it sets for now belongs to the next millisecond. */
+  private ticking = false
 
   install(state?: ClockState) {
     if (!this.installed) {
@@ -31,15 +48,27 @@ class PageClock {
       this.elapsed = native.now()
       this.epoch = NativeDate.now()
       this.realAt = native.now()
+      this.origin = performance.timeOrigin
       this.replaceGlobals()
     }
-    if (state) {
-      this.sync()
-      this.epoch = state.epoch + (state.running ? NativeDate.now() - state.at : 0)
-      this.running = state.running
-      this.fixed = state.fixed
-      this.schedule()
+    if (!state) return
+    this.sync()
+    // The page may read the time a touch before the test said it.
+    const since = state.running ? Math.max(0, NativeDate.now() - state.at) : 0
+    this.epoch = state.epoch + since
+    if (!this.owned) {
+      // From here on it is the test's clock. What the page has set already keeps the time it had left.
+      this.owned = true
+      this.passive = false
+      this.realAt = this.reading()
+      const from = this.elapsed
+      this.elapsed = state.ticks + since
+      this.origin = state.origin
+      for (const timer of this.timers.values()) { this.disarm(timer); timer.at += this.elapsed - from }
     }
+    this.running = state.running
+    this.fixed = state.fixed
+    this.schedule()
   }
   /** Hooks in without changing anything: timers and frames stay the browser's own until a film or a
    *  measurement begins, and go back to it afterwards. Code that kept a reference to them is covered. */
@@ -56,8 +85,10 @@ class PageClock {
   }
   private disarm(timer: Timer) { if (timer.native === undefined) return; if (timer.frame) native.cancelAnimationFrame(timer.native); else native.clearTimeout(timer.native); timer.native = undefined }
   private now() { this.sync(); return this.fixed ?? this.epoch }
+  /** Whole milliseconds once the test has a hand on the clock, as Playwright counts them. A film needs the parts. */
+  private reading() { return this.passive ? native.now() : Math.ceil(native.now()) }
   private sync() {
-    const at = native.now()
+    const at = this.reading()
     if (this.running && !this.busy) { this.epoch += at - this.realAt; this.elapsed += at - this.realAt }
     this.realAt = at
   }
@@ -71,7 +102,7 @@ class PageClock {
     const add = (run: (now: number) => void, delay: number, every?: number, frame?: boolean) => {
       clock.sync()
       const id = clock.nextId++
-      const timer: Timer = { id, at: clock.elapsed + Math.max(0, delay), order: clock.order++, every, run, frame }
+      const timer: Timer = { id, at: clock.elapsed + (Math.max(0, delay > 2 ** 31 - 1 ? 1 : delay) || (clock.ticking ? 1 : 0)), order: clock.order++, every, run, frame }
       clock.timers.set(id, timer)
       if (clock.passive && !clock.filming) clock.arm(timer)
       else clock.schedule()
@@ -82,9 +113,50 @@ class PageClock {
     w.setTimeout = (handler: any, delay = 0, ...args: any[]) => add(callback(handler, args), Number(delay) || 0)
     w.setInterval = (handler: any, delay = 0, ...args: any[]) => add(callback(handler, args), Math.max(1, Number(delay) || 0), Math.max(1, Number(delay) || 0))
     w.requestAnimationFrame = (handler: FrameRequestCallback) => add((now) => handler(now), 16 - (clock.elapsed % 16), undefined, true)
-    w.requestIdleCallback = (handler: any) => add(() => handler({ didTimeout: false, timeRemaining: () => 50 }), 0)
+    // Under the test's clock there is never time to spare, and idle work waits for its turn behind what else is set.
+    w.requestIdleCallback = (handler: any, options?: { timeout?: number }) => add(() => handler({ didTimeout: false, timeRemaining: () => (clock.owned ? 0 : 50) }), clock.owned && clock.timers.size ? Math.min(options?.timeout || 50, 50) : 0)
     for (const name of ['clearTimeout', 'clearInterval', 'cancelAnimationFrame', 'cancelIdleCallback']) w[name] = drop
     performance.now = () => { clock.sync(); return clock.elapsed }
+    Object.defineProperty(performance, 'timeOrigin', { configurable: true, get: () => clock.origin })
+    // A page compares when a press was made with what the clock says now, so an event has to go by the same clock. It
+    // was made a moment ago, longer on a busy machine, and while the clock stands still it was made just now.
+    const made = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!.get!
+    const stamps = new WeakMap<Event, number>()
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      configurable: true, enumerable: true,
+      get(this: Event) {
+        const real = made.call(this)
+        if (clock.passive && !clock.filming) return real
+        if (!stamps.has(this)) { clock.sync(); stamps.set(this, clock.elapsed - (clock.running && !clock.busy ? Math.max(0, native.now() - real) : 0)) }
+        return stamps.get(this)
+      },
+    })
+    // A date is written from now when it is given none.
+    const { prototype } = Intl.DateTimeFormat
+    const format = Object.getOwnPropertyDescriptor(prototype, 'format')!.get!
+    const formats = new WeakMap<Intl.DateTimeFormat, (date?: Date | number) => string>()
+    Object.defineProperty(prototype, 'format', {
+      configurable: true,
+      get(this: Intl.DateTimeFormat) {
+        if (!formats.has(this)) { const own = format.call(this); formats.set(this, (date) => own(date === undefined ? clock.now() : date)) }
+        return formats.get(this)
+      },
+    })
+    const { formatToParts } = prototype
+    prototype.formatToParts = function (date) { return formatToParts.call(this, date === undefined ? clock.now() : date) }
+    const at = w.Temporal?.Now
+    if (at) {
+      const instant = () => w.Temporal.Instant.fromEpochMilliseconds(Math.floor(clock.now()))
+      const zoned = (zone?: string) => instant().toZonedDateTimeISO(zone ?? at.timeZoneId())
+      Object.assign(at, { instant, zonedDateTimeISO: zoned, plainDateTimeISO: (zone?: string) => zoned(zone).toPlainDateTime(), plainDateISO: (zone?: string) => zoned(zone).toPlainDate(), plainTimeISO: (zone?: string) => zoned(zone).toPlainTime() })
+    }
+    const { timeout } = AbortSignal
+    if (timeout) AbortSignal.timeout = (ms) => {
+      if (clock.passive && !clock.filming) return timeout.call(AbortSignal, ms)
+      const late = new AbortController()
+      add(() => late.abort(new DOMException('chrome' in w ? 'signal timed out' : 'The operation timed out.', 'TimeoutError')), Number(ms) || 0)
+      return late.signal
+    }
   }
   private next(limit: number) {
     let first: Timer | undefined
@@ -102,7 +174,8 @@ class PageClock {
   private runTimer(timer: Timer) {
     if (timer.every) timer.at += timer.every
     else this.timers.delete(timer.id)
-    try { timer.run(this.elapsed) } catch (error) { native.setTimeout(() => { throw error }, 0) }
+    this.ticking = true
+    try { timer.run(this.elapsed) } catch (error) { native.setTimeout(() => { throw error }, 0) } finally { this.ticking = false }
   }
   /** Fires what is due by `limit`, without moving the clock. */
   private fire(limit: number) {
@@ -120,29 +193,29 @@ class PageClock {
       if (timer.at > this.elapsed) this.shift(timer.at - this.elapsed)
       this.runTimer(timer)
       // Promises and message channels settle between timers, as they would on a real clock.
-      await new Promise((resolve) => native.setTimeout(resolve, 0))
+      await turn()
     }
     if (end > this.elapsed) this.shift(end - this.elapsed)
     this.busy = false
-    this.realAt = native.now()
+    this.realAt = this.reading()
     this.schedule()
   }
-  /** Jumps ahead like a laptop waking from sleep: what came due in between fires once. */
+  /** Jumps ahead like a laptop waking from sleep: what came due in between fires once, now that it has woken. */
   async fastForward(ms: number) {
     this.sync()
     this.shift(ms)
-    for (const timer of this.timers.values()) if (timer.every && timer.at < this.elapsed) timer.at = this.elapsed
-    this.fire(this.elapsed)
-    this.schedule()
+    for (const timer of this.timers.values()) if (timer.at < this.elapsed) timer.at = this.elapsed
+    await this.runFor(0)
   }
   async pauseAt(time: number) {
     this.sync()
     this.running = false
+    native.clearTimeout(this.wake)
+    // Installing it at ten and pausing it at ten is a moment later, so a little back is no mistake.
     if (time > this.epoch) await this.fastForward(time - this.epoch)
     else this.epoch = time
-    native.clearTimeout(this.wake)
   }
-  resume() { this.sync(); this.fixed = undefined; this.running = true; this.realAt = native.now(); this.schedule() }
+  resume() { this.sync(); this.fixed = undefined; this.running = true; this.realAt = this.reading(); this.schedule() }
   setFixedTime(time: number) { this.sync(); this.fixed = time }
   setSystemTime(time: number) { this.sync(); this.fixed = undefined; this.epoch = time }
 
@@ -192,7 +265,7 @@ class PageClock {
       this.held.clear()
       this.videos.clear()
       this.running = this.wasRunning
-      this.realAt = native.now()
+      this.realAt = this.reading()
       if (this.passive) for (const timer of this.timers.values()) this.arm(timer)
       else this.schedule()
     },

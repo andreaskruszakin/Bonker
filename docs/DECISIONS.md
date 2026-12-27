@@ -65,6 +65,13 @@ Waiting less than Playwright broke real tests, so these rules hold:
   It now fails in none. The arrows themselves still go out back to back, because a frame after every key made a
   test with 230 of them time out.
 - An assertion looks at once and keeps looking, so it catches a state that lasts a few frames.
+- What the test asked for a line ago has begun before the next click, key or answer goes out, even when the test
+  didn't `await` it. A look that waits for the page's next frame can be overtaken otherwise, and suites do this on
+  purpose: they start to listen and then click. It costs a message only when something is still open, and gives up
+  after 3 seconds, because a page can be stuck in a script that a held request is keeping back.
+- A page that has a `ResizeObserver` or an `IntersectionObserver` gets one more frame before a click. It hears of a new
+  size at the end of a frame and may move things then, after our look at that frame. Pages without either pay nothing.
+- The wait on a new page belongs before the mouse moves. Between the move and the press the page can measure it.
 - Chromium holds a page's timers and messages back after every click and key until a frame is on the screen
   (`DeferRendererTasksAfterInput`). That helps a person who is watching and cost each click 16 ms, so the browsers
   Bonker starts have it off.
@@ -223,6 +230,13 @@ A failed test ends its worker, so that nothing it broke reaches the test after i
 most tests. Now Bonker makes a spare as soon as one test has failed, and a spare opens nothing until a test needs it: no
 fixture of yours runs in one that isn't used. `--hold` makes none.
 
+## `expect.poll` keeps Playwright's steps, 27 December 2026
+
+We asked again every 10 to 100 ms, because finding out sooner looked like a free win. It isn't free. The function
+is the test's own code, and it can count, click or send a request each time it is asked. A suite written for 100,
+250, 500 and 1,000 ms counts on them without knowing. The waits that only look, such as `toBeVisible`, still answer
+in the frame it happens, because nobody can see how often they looked.
+
 ## Pictures are compared by Playwright's rules
 
 A saved picture that passes in one tool has to pass in the other. So a pixel counts as different by the same measure of
@@ -260,6 +274,10 @@ measurement starts, so a page runs on the browser's timers the rest of the time.
 
 The cost: a film says what the design does, and cannot show a frame your visitor's laptop dropped.
 Smooth scrolling stays on the browser's clock.
+
+When a test takes the clock with `page.clock`, everything a page can read the time from goes with it, down to
+`event.timeStamp`. A page subtracts one from the other, and with one of them left on the real time a press seems to
+have lasted hours, or less than nothing.
 
 ## Longest test first
 

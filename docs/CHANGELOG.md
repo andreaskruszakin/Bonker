@@ -2,6 +2,14 @@
 
 ## 27-12-2026
 
+- Version 0.4.5. Six fixes, all from running a real suite of 2,151 tests on Bonker and on Playwright with nothing in it changed. Eight of its tests passed on Playwright and failed here, and every one of the eight was our fault. `tests/api/order.parity.spec.ts` now holds what they showed, in 26 tests that pass on Playwright and that 0.4.4 failed most of.
+- What a test asks the page comes before what it does next (`Page._inOrder` in `src/api/page.ts`, `Frame._looked` in `src/api/frame.ts`). `const heard = page.evaluate(listenForClick)` without an `await`, and then a click: the click could get there first, and the page never heard it. Clicks, keys, the mouse, the wheel, a new window size and the answer to a held request all wait their turn now.
+- A click waits a frame longer on a page that listens for sizes (`Engine.resting` in `src/page/engine.ts`). A `ResizeObserver` reports at the end of a frame, so the page could still move the button under the pointer after Bonker had seen it stand still. WebKit then drops the click. The test that lost one now ran 100 times without losing any.
+- The wait on a new page comes before the mouse moves, and no longer between `mouse.move` and `mouse.down` (`Mouse.move` in `src/api/input.ts`). A page that measures how long a press takes to follow the pointer saw up to a second there.
+- `page.clock` moves every clock a page can read (`src/page/clock.ts`). `event.timeStamp`, `performance.timeOrigin`, `Intl.DateTimeFormat`, `Temporal.Now`, `AbortSignal.timeout` and `requestIdleCallback` stayed on the real time, so a page that compared a click with `performance.now()` got nonsense. `performance.now()` counts from the install in whole milliseconds, as in Playwright, and a second `install` leaves a paused clock paused.
+- `clock.runFor` ends on a page that sets a timer of 0 ms inside a timer. It ran for ever, because no time passed between the two. Such a timer is due a millisecond later now.
+- `scrollIntoViewIfNeeded` scrolls to an element with `display: contents` (`held` and `scrollToWords` in `src/page/engine.ts`). It has no box of its own, and Bonker did nothing. It goes to what the element holds.
+- `expect.poll` and `expect(...).toPass` ask again after 100, 250, 500 and then every 1,000 ms (`src/runner/expect.ts`), which are the steps Playwright documents. Ours were 10 to 100 ms, and a test that counts how often it was asked, or that changes something each time, came out differently.
 - Version 0.4.4. Two fixes for a machine that falls behind.
 - A wait is no longer cut short in the instant its event arrives (`_leftAlone` in `src/api/page.ts`). A test had heard the event it was waiting for and hadn't acted on it yet, and in that gap Bonker took the page at its word that nothing was coming. With 30 tests at once on 12 cores, 4 of 200 runs failed, and now none of 600 do.
 

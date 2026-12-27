@@ -158,6 +158,19 @@ export class Frame extends LocatorOwner implements Realm {
     work.catch(() => {})
     return Promise.race([work, world.gone])
   }
+  /** Functions of the test that this frame has not answered, and that may not even have begun. @internal */ readonly _asked = new Set<symbol>()
+  /** Those have begun. One that waits for the page's next frame could otherwise be overtaken by what the test does
+   *  next, and miss the very event it was going to listen for.
+   * @internal */
+  async _looked() {
+    // The function that was asked for a line ago may not have left yet.
+    await new Promise((resolve) => setImmediate(resolve))
+    if (!this._live() || this.arriving || !this._page._waited()) return
+    const asked = [...this._asked]
+    // A page that is stuck in one of them, on a request that the test holds back for instance, can't say so.
+    await Promise.race([this._send('function() { return this.looked() }', [], true, deadline(3000, 3000)).catch(() => {}), sleep(3000)])
+    for (const call of asked) this._asked.delete(call)
+  }
   /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
   /** Runs init scripts in a document that missed them. No script of ours is in there yet, so it finds what they leave.
    * @internal */
@@ -195,6 +208,11 @@ export class Frame extends LocatorOwner implements Realm {
     }
   }
   /** @internal */ async _evaluate(fn: Function | string, arg: unknown, asHandle: boolean, before: { steps?: Step[]; all?: boolean; limit?: Deadline; handles?: JSHandle[] } = {}): Promise<any> {
+    const call = Symbol()
+    this._asked.add(call)
+    try { return await this._evaluated(fn, arg, asHandle, before) } finally { this._asked.delete(call) }
+  }
+  private async _evaluated(fn: Function | string, arg: unknown, asHandle: boolean, before: { steps?: Step[]; all?: boolean; limit?: Deadline; handles?: JSHandle[] }): Promise<any> {
     await this._arrived()
     const limit = before.limit ?? deadline(0, 0)
     const used: JSHandle[] = []
