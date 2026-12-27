@@ -216,8 +216,8 @@ The small suites hold a single file, and a file runs in one worker, so they aren
 
 Bonker ${browsers.webkit.versions.bonker}, on the same kind of machine, ${browsers.webkit.rounds} times each. ${browsersSay}
 
-A new tab is a new process, which costs about 0.1 s in WebKit and 0.3 s in Firefox. Playwright and Bonker both open one for every test there.
-Flashwright clears the tab and uses it again. Bonker does that in Chromium only.
+A new tab is a new process, which costs about 0.1 s in WebKit and 0.3 s in Firefox. Playwright opens one for every test.
+Flashwright clears the tab and uses it again. Bonker clears the sites the test has been to, and opens the next tab in the process that is already there.
 
 WebKit:
 
@@ -244,7 +244,7 @@ round and what is counted.
 
 ## Where the difference comes from
 
-- Bonker passes a cleared context on to the next test in Chromium, and so does Flashwright. Playwright makes a new one. That is a real difference
+- Bonker passes a cleared context on to the next test, and so does Flashwright. Playwright makes a new one. That is a real difference
   in what happens, and \`isolation: 'strict'\` turns it off. [What gets cleared, and when Bonker doesn't dare](DECISIONS.md#chromium-passes-a-cleared-context-on-26-december-2026).
 - Bonker asks the page whether it has anything left to do, and waits only then. A click on a page at rest takes about a millisecond.
 - A test that fails doesn't sit out its timeout when nothing is left that could still make it pass.

@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.7-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.7">
+  <img src="https://img.shields.io/badge/version-0.4.8-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.8">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -196,7 +196,7 @@ An average of 24 TodoMVC tests in the whole Chrome, one after the other. `node b
 - **The page does the waiting.** A click or a check is one message. The page looks on every frame and answers when the element is there, still and uncovered. Asking from outside costs a trip for every look.
 - **It waits for work, never for a length of time.** Bonker keeps a list of what the page has set for itself: timers, requests, frames, messages. An empty list means there is nothing to wait for, and a click takes 1 ms.
 - **A check that can't pass any more fails in about 0.1 s.** Both the page and your test have to be out of things to do. Then more time can't help.
-- **Chromium keeps the site's compiled scripts between tests, and the next page is ready before a test asks for it.** Two contexts take turns, and one is cleared while the other works. What can't be cleared for certain is thrown away.
+- **The browser keeps its process and the site's compiled scripts between tests, and the next page is ready before a test asks for it.** In a suite of some size two contexts take turns, and one is cleared while the other works. What can't be cleared for certain is thrown away.
 - **The browser starts while your test file is still loading.** After a failed test the next worker is already there.
 - **Names are ruled out before they are worked out.** Finding one row by its name among 8,500 elements takes 7 ms.
 - **A picture that is only compared is packed for speed.** One that you keep is packed small.
@@ -209,7 +209,7 @@ Your tests can notice these:
 
 | | Playwright | Bonker | To get Playwright's way |
 | --- | --- | --- | --- |
-| Context per test, Chromium | A new one | A cleared one, with a new tab | `use: { isolation: 'strict' }` |
+| Context per test | A new one | A cleared one, with a new tab | `use: { isolation: 'strict' }` |
 | A click on something that slides in with a CSS transition | Watches until it stands still | Takes the movement to its end and clicks there | `use: { waitForAnimations: true }` |
 | A check that can't pass | Waits for the whole timeout | Fails when nothing is left to wait for | `--patient` |
 | A check that passes, such as `toBeVisible` | Looks again after 100, 250 and 500 ms | Passes in the frame it becomes true | Not possible |
