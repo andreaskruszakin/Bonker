@@ -4,14 +4,14 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { loadavg, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { chromium, webkit } from '@playwright/test'
+import { chromium, firefox, webkit } from '@playwright/test'
 import { flows } from './flows.mjs'
 
 const rounds = Number(process.argv[2] ?? 10)
 const once = fileURLToPath(new URL('once.mjs', import.meta.url))
 const file = fileURLToPath(new URL('jobs.jsonl', import.meta.url))
-const kinds = ['chromium', 'webkit'].flatMap((engine) => ['bonker', 'playwright'].map((tool) => ({ tool, engine })))
-const browsers = { chromium: chromium.executablePath().replace(/chromium-(\d+)\/chrome-linux64\/chrome$/, 'chromium_headless_shell-$1/chrome-headless-shell-linux64/chrome-headless-shell'), webkit: webkit.executablePath() }
+const kinds = ['chromium', 'webkit', 'firefox'].flatMap((engine) => ['bonker', 'playwright'].map((tool) => ({ tool, engine })))
+const browsers = { chromium: chromium.executablePath().replace(/chromium-(\d+)\/chrome-linux64\/chrome$/, 'chromium_headless_shell-$1/chrome-headless-shell-linux64/chrome-headless-shell'), webkit: webkit.executablePath(), firefox: firefox.executablePath() }
 rmSync(file, { force: true })
 for (let round = 0; round < rounds; round++) {
   for (const flow of Object.keys(flows)) {

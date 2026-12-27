@@ -7,6 +7,7 @@
  * one:click and one:todomvc run a single test of a suite, the way an agent repeats the test it is fixing.
  * Tools: playwright, flashwright, flashwright-strict (a new context for every test, like Playwright), bonker, bonker-strict.
  * `bonker+NAME=value` starts a tool with that in its environment, to race two settings of one tool.
+ * BENCH_BROWSER=webkit or firefox runs the same tests there. The default is Chromium.
  * Every run is checked: the right number of tests passed, and the ones that should fail did.
  *
  * Adapted from Flashwright's bench/run.mjs, Apache-2.0. See NOTICE at the root of this repository.
@@ -18,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { applicationCorpusDirectory, loadApplicationCorpus, materializeApplicationTests, startApplicationServer } from './application-corpus.mjs';
 import { startInventoryServer } from './apps/inventory/server.mjs';
 import { startShopServer } from './apps/shop/server.mjs';
-import { headlessShell } from './browsers.mjs';
+import { headlessShell, otherBrowser } from './browsers.mjs';
 import { summarize, validateRun, verifyIntentionalFailures } from './results.mjs';
 import { startWorkloadServer, workloadFiles } from './workloads/server.mjs';
 
@@ -44,7 +45,8 @@ const definitions = {
   'bonker': bonker,
   'bonker-strict': { ...bonker, use: { isolation: 'strict' } },
 };
-const chromium = headlessShell();
+const browserName = process.env.BENCH_BROWSER ?? 'chromium';
+const executable = tool => browserName === 'chromium' ? headlessShell() : otherBrowser(browserName, tool);
 const versionOf = async name => JSON.parse(await readFile(name.startsWith('bonker') ? join(checkout, 'package.json') : join(here, 'engines', name.split('+')[0].replace('-strict', ''), 'node_modules/@playwright/test/package.json'), 'utf8')).version;
 const versions = {};
 for (const engine of engines) {
@@ -86,7 +88,7 @@ for (const engine of engines) {
     testDir: './tests', workers, retries: 0, fullyParallel: shop || inventory, timeout: 30000, expect: { timeout: 5000 },
     reporter: [['json', { outputFile: join(project, 'report.json') }]],
     outputDir: join(project, 'results'),
-    use: { headless: true, viewport: { width: 1280, height: 720 }, trace: 'off', video: 'off', screenshot: 'off', ...definition.use },
+    use: { browserName, headless: true, viewport: { width: 1280, height: 720 }, trace: 'off', video: 'off', screenshot: 'off', ...definition.use },
   };
   if (shop)
     config.projects = [{ name: 'setup', testMatch: '**/*.setup.ts' }, { name: 'chromium', dependencies: ['setup'], use: { storageState: 'auth.json' } }];
@@ -94,7 +96,7 @@ for (const engine of engines) {
   await writeFile(join(project, 'runner.config.mjs'), `import { defineConfig } from './adapter.mjs';
 const config = ${JSON.stringify(config, null, 2)};
 if (process.env.BENCH_BASE_URL) config.use.baseURL = process.env.BENCH_BASE_URL;
-config.use.launchOptions = { executablePath: ${JSON.stringify(chromium)} };
+config.use.launchOptions = { executablePath: ${JSON.stringify(executable(engine))} };
 export default defineConfig(config);
 `);
   projects[engine] = { project, definition };
@@ -148,7 +150,7 @@ try {
 } finally {
   await server.close();
 }
-const record = { scenario: app, filtered: Boolean(only), workers, iterations: rounds, engines, versions, results, chromium: execFileSync(chromium, ['--version'], { encoding: 'utf8' }).trim() };
+const record = { scenario: app, filtered: Boolean(only), workers, iterations: rounds, engines, versions, results, chromium: browserName === 'chromium' ? execFileSync(headlessShell(), ['--version'], { encoding: 'utf8' }).trim() : browserName };
 if (process.env.BENCH_RESULT_FILE)
   await writeFile(process.env.BENCH_RESULT_FILE, JSON.stringify(record));
 const summary = summarize(record);

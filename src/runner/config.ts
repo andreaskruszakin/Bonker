@@ -61,7 +61,13 @@ export async function loadConfig(file: string | undefined, folder: string, overr
   const testDir = at(raw.testDir, root) ?? root
   const outputDir = at(overrides.outputDir, folder) ?? at(raw.outputDir, root) ?? join(root, 'test-results')
   let projects: ProjectConfig[] = raw.projects?.length ? raw.projects : [{ name: '' }]
-  if (overrides.browser) projects = list(overrides.browser.split(',')).map((name) => ({ name, use: { defaultBrowserType: name, browserName: name } }))
+  if (overrides.browser) {
+    const known = ['chromium', 'firefox', 'webkit']
+    const names = overrides.browser === 'all' ? known : overrides.browser.split(',')
+    const unknown = names.find((name) => !known.includes(name))
+    if (unknown !== undefined) throw new Error(`Unsupported browser "${unknown}", must be one of "all", "chromium", "firefox" or "webkit"`)
+    projects = names.map((name) => ({ name, use: { defaultBrowserType: name, browserName: name as 'chromium' } }))
+  }
   const full = projects.map((project): FullProject => {
     const dir = at(project.testDir, root) ?? testDir
     return {

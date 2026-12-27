@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.6-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.6">
+  <img src="https://img.shields.io/badge/version-0.4.7-18191b?style=flat-square&labelColor=26282d" alt="Version 0.4.7">
   <img src="https://img.shields.io/badge/engines-Chromium,%20WebKit,%20Firefox-18191b?style=flat-square&labelColor=26282d" alt="Chromium, WebKit and Firefox">
   <img src="https://img.shields.io/badge/node-22.15%2B-18191b?style=flat-square&labelColor=26282d" alt="Node 22.15 or newer">
   <img src="https://img.shields.io/badge/MCP-10%20tools-18191b?style=flat-square&labelColor=26282d" alt="10 MCP tools">
@@ -20,6 +20,7 @@
 </p>
 
 <p align="center">
+  <a href="https://usebonker.dev">Website</a> |
   <a href="#install">Install</a> |
   <a href="#run-the-playwright-tests-you-have">Run your tests</a> |
   <a href="#give-it-to-an-agent">For agents</a> |
@@ -153,6 +154,8 @@ Playwright's TodoMVC example, written for each tool the way that tool wants it, 
 ![The same test files in Playwright, Flashwright and Bonker](assets/suites.svg)
 
 These are Playwright test files, and all three tools run them without a change. Each bar is drawn as a share of Playwright's time. Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker.
+
+That was Chromium. In WebKit Bonker is 1.7× as fast as Playwright, and in Firefox 1.2×. Flashwright leads in both, with 2.6× and 1.9×.
 
 The suites come from the benchmark of [Flashwright](https://github.com/xcodebeast/flashwright), so nobody can say we picked tests we are good at. They ran on GitHub's machines, 15 times each. [Every row, and how to run it yourself](docs/BENCHMARKS.md).
 

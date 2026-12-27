@@ -239,8 +239,11 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
   const timeout = most(limit)
   const end = timeout > 0 ? clock.now() + timeout : Infinity
   let reason = ''
+  const several = new Several()
   const attempt = () => cached(() => {
-    const result = check()
+    let result
+    try { result = check() } catch (error) { if (several.pass(error)) return; throw error }
+    several.error = undefined
     if ('wait' in result) { reason = result.wait; return }
     return result
   })
@@ -267,9 +270,10 @@ function until<T>(limit: Limit, check: Check<T>, stillness = new Stillness(limit
         if (result) return finish(() => resolve(result))
       } catch (error) { return finish(() => reject(error)) }
       const left = end - clock.now()
-      if (left <= 0) return finish(() => resolve({ failed: 'timeout', log: reason }))
-      if (stillness.over()) return finish(() => resolve({ failed: 'still', log: reason }))
-      if (stillness.settled(left, wake)) return finish(() => resolve({ failed: 'idle', log: reason, windows: stillness.windows }))
+      const give = (failure: Failure) => finish(() => (several.error ? reject(several.error) : resolve(failure)))
+      if (left <= 0) return give({ failed: 'timeout', log: reason })
+      if (stillness.over()) return give({ failed: 'still', log: reason })
+      if (stillness.settled(left, wake)) return give({ failed: 'idle', log: reason, windows: stillness.windows })
       clock.clearTimeout(timer)
       timer = clock.setTimeout(run, Math.min(pause, left))
       pause = Math.min(pause * 1.5, 100)
@@ -292,6 +296,24 @@ const frame = () => new Promise<number>((resolve) => {
 })
 
 class Strict extends Error {}
+/** A page that puts one element in the place of another can have both for a frame or two. Bonker looks in every
+ *  frame, so it sees that, and a tool that looks a few times a second mostly doesn't. Several elements where a test
+ *  means one are a mistake once the page has done nothing for 100 ms, or when they are still there after a second. */
+class Several {
+  error?: Error
+  private since = 0
+  /** Since when every look has found the page with nothing to do. It hears in a later frame that a fade is over. */
+  private rested?: number
+  /** Whether what went wrong may be over at the next look. */
+  pass(error: unknown): boolean {
+    if (!(error instanceof Strict)) return false
+    const now = real().now()
+    if (!this.error) { this.since = now; this.rested = undefined }
+    this.error = error
+    this.rested = quiet(1000, running) ? this.rested ?? now : undefined
+    return now - this.since < 1000 && (this.rested === undefined || now - this.rested < 100)
+  }
+}
 function one(steps: Step[], handles: Element[], strict: boolean): Element | undefined {
   const found = query(steps, document, handles)
   if (strict && found.length > 1) {
@@ -456,7 +478,8 @@ class Engine extends Values {
    *  a page that is replaced during the wait couldn't tell whether the function had run. */
   evaluateOn(steps: Step[], fn: any, arg: any, handles: any[], count: number) {
     let element: Element | undefined
-    try { element = cached(() => one(steps, handles.slice(count), true)) } catch (error) { return { failed: error instanceof Strict ? 'strict' : 'error', log: error instanceof Error ? error.message : String(error) } }
+    // Several elements count as none here, because `waitFor` knows whether to wait for them or to say so.
+    try { element = cached(() => one(steps, handles.slice(count), true)) } catch (error) { return error instanceof Strict ? { failed: 'absent' } : { failed: 'error', log: error instanceof Error ? error.message : String(error) } }
     return element ? this.packed(() => fn(element, this.parse(arg, handles))) : { failed: 'absent' }
   }
   evaluateAll(steps: Step[], fn: any, arg: any, handles: any[], count: number) { return this.packed(() => fn(query(steps, document, handles.slice(count)), this.parse(arg, handles))) }
@@ -928,10 +951,16 @@ class Engine extends Values {
   private async expectInView(steps: Step[], handles: Element[], options: Expectation) {
     const clock = real()
     const end = options.timeout > 0 ? clock.now() + options.timeout : Infinity
+    const several = new Several()
     let last: Reading
     try {
       for (;;) {
-        const element = one(steps, handles, true)
+        let element: Element | undefined
+        try { element = one(steps, handles, true); several.error = undefined } catch (error) {
+          if (clock.now() >= end || !several.pass(error)) throw error
+          await frame()
+          continue
+        }
         if (!element) last = { pass: false, missing: true }
         else {
           const ratio = await inView(element)

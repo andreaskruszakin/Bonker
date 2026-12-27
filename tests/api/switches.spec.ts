@@ -142,6 +142,24 @@ test('a flaky test can fail the run, and the last failures can live elsewhere', 
     expect([tool, (await run(tool, folder, '--last-failed', '--last-failed-file', 'last.json')).ran]).toEqual([tool, ['buys two']])
   }
 })
+test('all three browsers run by one word, and a browser nobody knows is an error', async () => {
+  write('e2e/buy.spec.ts', "import { expect, test } from '@playwright/test'\ntest('buys one', ({ browserName }, info) => { expect(info.project.name).toBe(browserName) })\n")
+  write('e2e/page.spec.ts', "import { test } from '@playwright/test'\ntest('opens one', async ({ page }) => { await page.setContent('x') })\n")
+  for (const tool of ['bonker', 'playwright'] as const) {
+    const all = await run(tool, folder, 'buy', '-g', 'one', '--browser', 'all')
+    expect([tool, all.code]).toEqual([tool, 0])
+    expect(all.out).toContain('3 passed')
+    const safari = await run(tool, folder, 'buy', '--browser', 'safari')
+    expect(safari.code).toBe(1)
+    expect(safari.out).toContain('Unsupported browser "safari", must be one of "all", "chromium", "firefox" or "webkit"')
+  }
+  write('playwright.config.ts', "export default { testDir: 'e2e', use: { browserName: 'safari' } }\n")
+  for (const tool of ['bonker', 'playwright'] as const) {
+    const { code, out } = await run(tool, folder, 'page')
+    expect([tool, code]).toEqual([tool, 1])
+    expect(out).toContain('Unexpected browserName "safari", must be one of "chromium", "firefox" or "webkit"')
+  }
+})
 test('a snapshot can be ignored, a run can have a limit, and a reporter can be added', async () => {
   write('e2e/buy.spec.ts', "import { expect, test } from '@playwright/test'\ntest('buys one', () => { expect('a').toMatchSnapshot('a.txt') })\n")
   write('e2e/slow.spec.ts', "import { test } from '@playwright/test'\ntest('waits long', async () => { await new Promise((done) => setTimeout(done, 15_000)) })\n")

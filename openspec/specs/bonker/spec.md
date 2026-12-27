@@ -167,6 +167,16 @@ Bonker SHALL drive the Chromium, WebKit and Firefox builds that Playwright insta
 - **WHEN** a test asks for a screenshot with `omitBackground` in Firefox
 - **THEN** it fails and says that Firefox draws a page on white, and which engines can do it
 
+#### Scenario: Every browser at once
+
+- **WHEN** someone runs `bonker test --browser all`
+- **THEN** each test runs in Chromium, in Firefox and in WebKit
+
+#### Scenario: A browser nobody knows
+
+- **WHEN** `--browser` or `browserName` says `safari`
+- **THEN** the run fails and lists the names there are, and no other browser stands in for it
+
 ### Requirement: Actions wait until a person could do them
 
 Bonker SHALL press a control only once it is attached, visible, still, enabled and uncovered, and SHALL send real input through the browser.
@@ -200,6 +210,16 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 
 - **WHEN** another element covers the button until the timeout
 - **THEN** the click fails and names the element that is in the way
+
+#### Scenario: The old element and the new one, both there for a moment
+
+- **WHEN** a page swaps an element for a new one, and for a few frames both answer to the name a test uses
+- **THEN** a click, a check and a read wait until one is left
+
+#### Scenario: Two elements that both stay
+
+- **WHEN** two elements answer to a name that means one, and the page has done nothing for 100 ms or a second has passed
+- **THEN** the step fails with a strict mode violation that lists both
 
 #### Scenario: A page that covers the spot as the press goes down
 

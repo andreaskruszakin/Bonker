@@ -3,7 +3,7 @@
  *
  *   node bench/suites/tables.mjs            prints matrix.json and frameworks.json
  *   node bench/suites/tables.mjs <folder>   first puts them together from the parts in that folder, as the
- *                                           Benchmarks workflow leaves them: matrix-*.json and frameworks-*.json
+ *                                           Benchmarks workflow leaves them: matrix-*.json, frameworks-*.json and browsers-*
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,8 +59,13 @@ if (import.meta.main) {
     const parts = kind => readdirSync(folder, { recursive: true }).filter(file => file.split(/[\\/]/).at(-1).startsWith(`${kind}-`) && file.endsWith('.json')).map(file => read(join(folder, file)));
     const cells = parts('matrix'), races = parts('frameworks').flat();
     const order = Object.keys(scenarioNames);
+    const whole = cells => ({ ...cells[0], rows: cells.flatMap(({ rows, machine }) => rows.map(row => ({ ...row, machine }))).sort((a, b) => order.indexOf(a.scenario) - order.indexOf(b.scenario) || a.workers - b.workers) });
     if (cells.length)
-      writeFileSync(join(here, 'matrix.json'), JSON.stringify({ ...cells[0], rows: cells.flatMap(({ rows, machine }) => rows.map(row => ({ ...row, machine }))).sort((a, b) => order.indexOf(a.scenario) - order.indexOf(b.scenario) || a.workers - b.workers) }, null, 1) + '\n');
+      writeFileSync(join(here, 'matrix.json'), JSON.stringify(whole(cells), null, 1) + '\n');
+    // A part from WebKit or Firefox has the browser's name where the others have Chromium's version.
+    const others = readdirSync(folder, { recursive: true }).filter(file => /(^|[\\/])browsers\.json$/.test(file)).map(file => read(join(folder, file)));
+    if (others.length)
+      writeFileSync(join(here, 'browsers.json'), JSON.stringify(Object.fromEntries([...new Set(others.map(({ chromium }) => chromium))].sort().reverse().map(browser => [browser, whole(others.filter(({ chromium }) => chromium === browser))])), null, 1) + '\n');
     if (races.length)
       writeFileSync(join(here, 'frameworks.json'), JSON.stringify(races, null, 1) + '\n');
   }

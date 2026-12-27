@@ -1,6 +1,6 @@
 # Benchmarks
 
-<!-- Written by bench/report.mjs from bench/suites/matrix.json and frameworks.json. Change it there. -->
+<!-- Written by bench/report.mjs from bench/suites/matrix.json, frameworks.json and browsers.json. Change it there. -->
 
 Every number is the time of a complete test command, from the moment it is typed until it has exited, because that is what you
 wait for. Each tool ran each suite 15 times, the tools took turns, and the tables give the median. A run counts only
@@ -65,6 +65,47 @@ Playwright 1.66.1, Flashwright 1.64.1-flashwright.19 and Bonker 0.4.0, all in Ch
 Over all 20 rows Bonker is 2.4× as fast as Playwright, and Flashwright 2.1×. Bonker is first in 17 of them. Flashwright wins "SVGOMG, Playwright's example suite" with 1 worker, "A shop with a login and a slow API" with 1 worker and "Taking a screenshot" with 1 worker. These are geometric means, so a long suite counts as much as a short one.
 The small suites hold a single file, and a file runs in one worker, so they aren't run with four.
 
+## The same test files in WebKit and Firefox
+
+Bonker 0.4.6, on the same kind of machine, 10 times each. In WebKit Bonker is 1.7× as fast as Playwright, and in Firefox 1.2×. Flashwright leads in both, with 2.6× and 1.9×.
+
+A new tab is a new process, which costs about 0.1 s in WebKit and 0.3 s in Firefox. Playwright and Bonker both open one for every test there.
+Flashwright clears the tab and uses it again. Bonker does that in Chromium only.
+
+WebKit:
+
+| What the tests do | Tests | Workers | Playwright | Flashwright | Bonker | Bonker against Playwright |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TodoMVC, Playwright's example suite | 24 | 1 | 8.22 s | **2.71 s** | 5.37 s | 1.53× |
+| TodoMVC, Playwright's example suite | 24 | 4 | 6.08 s | **2.99 s** | 4.42 s | 1.38× |
+| A shop with a login and a slow API | 18 | 1 | 10.18 s | **4.15 s** | 4.79 s | 2.13× |
+| A shop with a login and a slow API | 18 | 4 | 5.78 s | **3.36 s** | 3.52 s | 1.64× |
+| An admin page with 8,500 elements | 19 | 1 | 14.18 s | **6.70 s** | 8.84 s | 1.60× |
+| An admin page with 8,500 elements | 19 | 4 | 9.69 s | **4.95 s** | 6.96 s | 1.39× |
+| A click and a check | 15 | 1 | 4.60 s | **1.18 s** | 2.78 s | 1.65× |
+| A check on something that comes late | 15 | 1 | 4.08 s | **1.32 s** | 2.73 s | 1.49× |
+| Opening pages | 15 | 1 | 4.20 s | **1.26 s** | 2.81 s | 1.50× |
+| A form sent to a server | 15 | 1 | 5.10 s | **1.63 s** | 2.91 s | 1.75× |
+| Checks that fail on purpose | 15 | 1 | 7.13 s | **2.46 s** | 3.40 s | 2.10× |
+| One test alone, from TodoMVC | 1 | 1 | 1.38 s | **0.65 s** | 0.71 s | 1.93× |
+
+Firefox:
+
+| What the tests do | Tests | Workers | Playwright | Flashwright | Bonker | Bonker against Playwright |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TodoMVC, Playwright's example suite | 24 | 1 | 16.84 s | **8.08 s** | 14.60 s | 1.15× |
+| TodoMVC, Playwright's example suite | 24 | 4 | 14.44 s | **9.65 s** | 16.51 s | 0.87× |
+| A shop with a login and a slow API | 18 | 1 | 19.10 s | **8.86 s** | 12.81 s | 1.49× |
+| A shop with a login and a slow API | 18 | 4 | 14.76 s | **9.84 s** | 13.91 s | 1.06× |
+| An admin page with 8,500 elements | 19 | 1 | 22.14 s | 10.30 s | **9.27 s** | 2.39× |
+| An admin page with 8,500 elements | 19 | 4 | 14.12 s | **8.11 s** | 9.77 s | 1.44× |
+| A click and a check | 15 | 1 | 9.47 s | **4.32 s** | 8.96 s | 1.06× |
+| A check on something that comes late | 15 | 1 | 8.90 s | **4.37 s** | 8.18 s | 1.09× |
+| Opening pages | 15 | 1 | 9.29 s | **4.67 s** | 8.94 s | 1.04× |
+| A form sent to a server | 15 | 1 | 10.09 s | **4.82 s** | 9.14 s | 1.10× |
+| Checks that fail on purpose | 15 | 1 | 11.39 s | **5.36 s** | 8.61 s | 1.32× |
+| One test alone, from TodoMVC | 1 | 1 | 3.39 s | **2.22 s** | 2.44 s | 1.39× |
+
 ## What an agent reads
 
 Four whole web pages read to the end, in tokens, and four commands in a row, open, fill, click and close.
@@ -90,8 +131,7 @@ round and what is counted.
 
 ## What these numbers don't say
 
-- It is one browser on one kind of machine. In WebKit and Firefox every test gets a new context in Bonker too, so the lead over Playwright is
-  smaller there. Flashwright only speeds up Chromium.
+- It is one kind of machine, with Linux on it. The ten tools ran in Chromium only.
 - Small suites on a quiet app show the tool. In a suite that waits for a slow server all day, the server decides.
 - Flashwright can keep a browser open between two runs, and then a single test starts in about 0.1 s. It is off here, as in its own
   benchmark and in CI. Bonker has nothing like it for tests yet.
@@ -103,6 +143,7 @@ round and what is counted.
 pnpm install && node scripts/build.mjs --fast     # Bonker, from this checkout
 sh bench/suites/setup.sh                          # the other nine tools, about 2 GB
 node bench/suites/matrix.mjs 15
+BENCH_BROWSER=webkit BENCH_OUT=webkit.json node bench/suites/matrix.mjs 10
 sh bench/suites/frameworks/run-all.sh 15
 node bench/suites/tables.mjs
 ```
