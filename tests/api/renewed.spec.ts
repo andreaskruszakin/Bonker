@@ -44,11 +44,12 @@ async function traces(page: Page, context: BrowserContext, site: Site) {
   const seen: unknown[] = []
   for (const url of [site.url, site.other]) {
     await page.goto(`${url}/look`)
+    // WebKit on Windows can't be asked about permissions.
     seen.push(await page.evaluate(async () => ({
       cookie: document.cookie, local: { ...localStorage }, session: { ...sessionStorage }, name: window.name, length: history.length > 2 ? 'long' : 'short', referrer: document.referrer,
       databases: (await indexedDB.databases()).map(({ name }) => name), caches: await caches.keys(), workers: (await navigator.serviceWorker.getRegistrations()).length,
       files: await (async () => { const names: string[] = []; const folder: any = await navigator.storage.getDirectory().catch(() => undefined); if (folder) for await (const name of folder.keys()) names.push(name); return names })(),
-      location: (await navigator.permissions.query({ name: 'geolocation' })).state, online: navigator.onLine, ours: [typeof (window as any).fromBefore, typeof (window as any).bound],
+      location: await navigator.permissions.query({ name: 'geolocation' }).then(({ state }) => state, () => 'prompt'), online: navigator.onLine, ours: [typeof (window as any).fromBefore, typeof (window as any).bound],
       width: innerWidth, dark: matchMedia('(prefers-color-scheme: dark)').matches, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: new Date().getFullYear() > 2020,
     })))
   }
