@@ -84,7 +84,7 @@ comes out in `frameworks/<tool>/tests`.
 | Bonker | Its own | By itself | A cleared context and a new tab | `--workers` |
 | Flashwright | Its own | By itself | A cleared context and a new tab | `--workers` |
 | Playwright | Its own | By itself | A new context | `--workers` |
-| Cypress | Its own | It retries `should` | `testIsolation` | One file at a time without Cypress Cloud |
+| Cypress | Its own | It retries `should` | `testIsolation` | `--workers`, new in 16.7.0 |
 | WebdriverIO | Mocha | `$()` and `expect` wait | A session per file, storage cleared | `maxInstances` |
 | Selenium | Mocha | `driver.wait(until...)` | A driver per file, storage cleared | `--parallel` |
 | Puppeteer | Jest | Locators and `waitForSelector` | A new context | `--maxWorkers` |

@@ -17,20 +17,22 @@ Every tool drives the same Chromium, with the waits it recommends and the isolat
 
 | Tool | Version | Seven files, 1 worker | Seven files, 4 workers | A file per test, 1 worker | A file per test, 4 workers |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Bonker | 0.4.0 | **2.01 s** | **2.98 s** | **2.93 s** | **3.61 s** |
-| Flashwright | 1.64.1-flashwright.19 | 3.81 s | 4.40 s | 5.27 s | 5.20 s |
-| Bun test + Bun.WebView | 1.5.0 | 6.02 s | 5.89 s | 7.73 s | 10.39 s |
-| Playwright | 1.66.1 | 7.08 s | 7.06 s | 9.76 s | 8.22 s |
-| Selenium + Mocha | 4.55.0 | 7.83 s | 6.56 s | 18.37 s | 12.95 s |
-| Puppeteer + Jest | 26.3.0 | 7.93 s | 6.78 s | 9.75 s | 7.71 s |
-| Nightwatch | 3.16.0 | 8.97 s | 7.73 s | 20.77 s | 14.89 s |
-| WebdriverIO | 10.2.0 | 14.59 s | 10.91 s | 44.24 s | 26.08 s |
-| Cypress | 16.7.0 | 16.45 s | 18.42 s | 44.60 s | 44.70 s |
-| TestCafe | 3.7.9 | 24.49 s | 12.14 s | 26.48 s | 13.61 s |
+| Bonker | 0.4.8 | **2.49 s** | **3.51 s** | **3.00 s** | **3.04 s** |
+| Flashwright | 1.64.1-flashwright.19 | 4.57 s | 5.17 s | 5.37 s | 4.51 s |
+| Bun test + Bun.WebView | 1.5.0 | 6.89 s | 6.81 s | 7.86 s | 8.88 s |
+| Playwright | 1.66.1 | 8.41 s | 8.24 s | 9.84 s | 7.11 s |
+| Puppeteer + Jest | 26.3.0 | 8.67 s | 7.88 s | 9.81 s | 6.75 s |
+| Selenium + Mocha | 4.55.0 | 8.94 s | 7.69 s | 18.21 s | 11.08 s |
+| Nightwatch | 3.16.0 | 10.35 s (2 of 15 runs failed) | 9.32 s | 20.49 s | 12.56 s |
+| WebdriverIO | 10.2.0 | 16.90 s | 12.99 s | 42.61 s | 22.56 s |
+| Cypress | 16.7.0 | 18.71 s | 19.42 s | 43.60 s | 34.94 s |
+| TestCafe | 3.7.9 | 25.40 s | 13.30 s | 27.00 s | 12.58 s |
 
 - "Seven files" keeps the tests of a feature together, as most people do. "A file per test" is how Playwright's example is laid out. Tools that
   open a browser for each file lose there.
-- Cypress runs one file at a time without Cypress Cloud, so four workers don't help it.
+- Each column ran on a machine of its own, so compare the tools down a column and not one column with the next.
+- Each Cypress worker is a whole Cypress process with a browser of its own. The flag is new in 16.7.0, and until 27 December 2026 this
+  table had Cypress running one file at a time.
 - `Bun.WebView` has no checks of its own. Its port waits with a helper of 40 lines.
 
 ## The same test files in three tools

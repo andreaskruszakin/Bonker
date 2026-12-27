@@ -86,8 +86,6 @@ function groupByFile(scenarios) {
 export default {
   label: 'Cypress',
   package: 'cypress',
-  /** Cypress runs specs one after another; parallel runs need Cypress Cloud. */
-  maxWorkers: 1,
   files: scenarios => [
     ...[...groupByFile(scenarios)].map(([file, tests]) => ({ path: `tests/${file}.cy.js`, contents: emitFile(tests) })),
     { path: 'cypress.config.js', contents: `const { defineConfig } = require('cypress');
@@ -109,9 +107,10 @@ module.exports = defineConfig({
 });
 ` },
   ],
-  command: ({ node, env }) => ({
+  /** --workers is new in 16.7.0. Each worker is a Cypress process with a browser of its own. */
+  command: ({ workers, node, env }) => ({
     command: node,
-    args: ['node_modules/cypress/bin/cypress', 'run', '--browser', env.CHROME_PATH, '--headless'],
+    args: ['node_modules/cypress/bin/cypress', 'run', '--browser', env.CHROME_PATH, '--headless', ...(workers > 1 ? ['--workers', String(workers)] : [])],
     env: {
       CYPRESS_CACHE_FOLDER: join(import.meta.dirname, 'node_modules/.cypress-cache'),
       CYPRESS_CRASH_REPORTS: '0',
