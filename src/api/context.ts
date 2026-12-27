@@ -174,7 +174,7 @@ export class BrowserContext implements ContextHost {
     const old = this._pages()
     const byPage = this._driver.clearsByPage
     if (byPage && this._options.javaScriptEnabled === false) this._spoil('no JavaScript')
-    const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._browser._slowToPass || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== (this.used ? 1 : 0) || old[0]?.isClosed() || old[0]?._dialogs ? 'tabs' : undefined)
+    const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._browser._slowToPass > 1 || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== (this.used ? 1 : 0) || old[0]?.isClosed() || old[0]?._dialogs ? 'tabs' : undefined)
     if (why) { await this.close(); return }
     // A page that is stuck in a script of its own can't clear up. That says nothing about the browser, so the next test is asked again.
     if (byPage && old[0] && !(await old[0].mainFrame()._answers(500))) { await this.close(); return }
@@ -187,7 +187,7 @@ export class BrowserContext implements ContextHost {
       // Opened while the old tab is still there, because the process ends with the last one in it.
       const page = await next.newPage()
       // A tab that a page opened has that page's site for a home, until it goes somewhere itself.
-      if (byPage && await page.mainFrame()._unlink()) await page.goto('about:blank')
+      if (byPage && await page.mainFrame()._unlink()) await page.goto('about:blank', { waitUntil: 'domcontentloaded' })
       await old[0]?.close()
       await next._driver.sweep!(page.driver, [...this.visited])
       if ((await next._driver.cookies()).length) throw new Error('A cookie came back')
@@ -198,10 +198,12 @@ export class BrowserContext implements ContextHost {
     try {
       const ready = await within(work(), deadline(2000, 2000), () => 'The context took too long')
       await this.end(async () => {})
+      this._browser._slowToPass = 0
       return ready
     } catch (error) {
-      // A browser that is too slow at this once would cost every test after this one the same two seconds.
-      if (error instanceof TimeoutError) this._browser._slowToPass = true
+      // A browser that is too slow at this would cost every test after this one the same two seconds. Where the page has
+      // to do the work it may have been the page, so there it takes two in a row.
+      if (error instanceof TimeoutError) this._browser._slowToPass += byPage ? 1 : 2
       await Promise.all([this.close(), next?.close()])
     }
   }

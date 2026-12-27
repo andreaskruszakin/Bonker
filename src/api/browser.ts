@@ -29,9 +29,9 @@ export class Browser extends Emitter {
   /** Nobody else can reach it: this process started it, and it shows no window.
    * @internal */
   _ours = false
-  /** It once took too long to pass a context on, so every test gets a new one.
+  /** How often in a row it took too long to pass a context on. From two on, every test gets a new one.
    * @internal */
-  _slowToPass = false
+  _slowToPass = 0
   /** @internal */ _proxy?: Proxy
   /** @internal */ _downloadsPath?: string
   private recording?: { session: CDPSession; path?: string }

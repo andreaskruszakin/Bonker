@@ -150,7 +150,7 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
   const own = await browser.newContext()
   await (await own.newPage()).goto(site.url)
   const next = await (own as any)._renew()
-  test.skip(!next && (browser as any)._slowToPass, 'this machine takes too long to pass one on')
+  test.skip(!next && (browser as any)._slowToPass > 0, 'this machine takes too long to pass one on')
   expect(id(next.context)).toBe(id(own))
   expect(own.isClosed()).toBe(true)
   await next.context.grantPermissions(['geolocation'])
@@ -162,14 +162,19 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
 
 test('a browser that was too slow to pass a context on is not asked again', async ({ browserName, channel }) => {
   const slow = await ({ chromium, firefox, webkit })[browserName as 'chromium'].launch({ channel })
-  const [one, two] = [await slow.newContext(), await slow.newContext()]
-  ;(one as any)._driver.passOn = () => new Promise(() => {})
-  expect(await (one as any)._renew()).toBeUndefined()
+  // Where a page has to clear up after itself, the page may be what is slow, so there the browser gets a second go.
+  for (let miss = 0; miss < (browserName === 'chromium' ? 1 : 2); miss++) {
+    const one = await slow.newContext()
+    ;(one as any)._driver.passOn = () => new Promise(() => {})
+    expect(await (one as any)._renew()).toBeUndefined()
+    expect(one.isClosed()).toBe(true)
+  }
+  const two = await slow.newContext()
   let asked = false
   ;(two as any)._driver.passOn = async () => { asked = true }
   expect(await (two as any)._renew()).toBeUndefined()
   expect(asked).toBe(false)
-  expect([one.isClosed(), two.isClosed()]).toEqual([true, true])
+  expect(two.isClosed()).toBe(true)
   await (await (await slow.newContext()).newPage()).setContent('<p>still at work</p>')
   await slow.close()
 })
@@ -180,7 +185,7 @@ test.describe('six tests in a row', () => {
   const seen: string[] = []
   for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context, browser, browserName }) => {
     seen.push((context as any)._driver.id)
-    test.skip((browser as any)._slowToPass, 'this machine takes too long to pass one on')
+    test.skip((browser as any)._slowToPass > 1, 'this machine takes too long to pass one on')
     if (nth < 6) return
     // Firefox keeps to one until a test before these has left it in a state that can't be cleared.
     if (browserName === 'firefox') expect(new Set(seen).size).toBeLessThanOrEqual(contexts)
