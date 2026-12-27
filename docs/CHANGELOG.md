@@ -2,6 +2,14 @@
 
 ## 27-12-2026
 
+- Version 0.4.6. Five more fixes, from running four more of our own projects with only the import line changed. All five were faults in Bonker, and Playwright passes the test for each. They are in `tests/api/parity.spec.ts`.
+- A drag lets go when the test says so (`Mouse.glide` in `src/api/input.ts`). Bonker waited for the page to draw after the first and the last move with a button held, 40 to 70 ms in WebKit. A sheet that closes on a flick took that for a pause and sprang back, 4 times in 5. Playwright has no such wait.
+- A page with a route can read a file again in WebKit (`Network.requestIntercepted` in `src/engine/webkit.ts`). `file.text()`, `FileReader` and `new Blob().text()` never came back. WebKit asks for those like for a request and never announces it, and Bonker kept waiting for the announcement.
+- A chosen file is announced once in WebKit (`setFiles` in `src/api/locator.ts`). The page heard `input` and `change` twice, so an app that uploads on `change` uploaded twice.
+- A page that never stops drawing can be used (`turns`, `starves` and `Engine.shown` in `src/page/engine.ts`). A shader without a graphics card needs more than a frame's time for every frame. WebKit gives such a page no timers and no messages at all, and Bonker's waits stood on those, so every click ran into its timeout. In Chromium a click took 3.8 s with 40 ms per frame. Now it's 0.2 s, and 0.5 s on Playwright.
+- In Firefox the next test starts once the page of the last one is closed (`_pair` in `src/runner/fixtures.ts`). Firefox closes it in the process that hands out the input, and a drag could stop for 300 ms in the middle.
+- A new context that starts from a saved state with databases is ready sooner (`fill` in `src/page/keep.ts`). Bonker emptied the site first, and a new context has nothing to empty. In Firefox that made it 1.2 s where Playwright needs about 0.5 s, and it is 0.55 to 0.6 s now. A Windows run that timed out in the test for this led here. The test itself has 90 s on Windows, because Playwright needed up to 14 s for it there too.
+- The README names one more thing a test can notice: a check like `toBeVisible` passes in the frame it becomes true. One test of ours counted on Playwright being 100 ms late.
 - The README says how often a test fails at random, and `bench/README.md` has the counts for Bonker and Playwright side by side. A tool that is only fast doesn't replace anything.
 - `bench/films` records one movement with every tool here that can make a video, and the Benchmarks workflow runs it on GitHub's machines. We had only measured against Playwright.
 - `bench/report.mjs` writes the table of what an agent reads. It stood in `docs/BENCHMARKS.md` by hand, and the next run of the script would have removed it.

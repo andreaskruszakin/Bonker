@@ -127,7 +127,6 @@ async function readFiles(folder: any, above = ''): Promise<StoredFile[]> {
   return out
 }
 async function writeFiles(root: any, files: StoredFile[]) {
-  for await (const [name] of root.entries()) await root.removeEntry(name, { recursive: true })
   for (const file of files) {
     const parts = file.path.split('/')
     const name = parts.pop()!
@@ -146,12 +145,18 @@ export async function collect(databases: boolean, files: boolean): Promise<Kept>
   if (files) kept.opfs = await readFiles(await (navigator.storage as any).getDirectory())
   return kept
 }
+const filesOf = () => (navigator.storage as any)?.getDirectory?.()
+/** Gives a site that has kept nothing yet what it kept elsewhere. */
+export async function fill({ localStorage: items = [], indexedDB: databases = [], opfs = [] }: Partial<Kept>) {
+  for (const { name, value } of items) localStorage.setItem(name, value)
+  await Promise.all(databases.map(writeDatabase))
+  if (opfs.length) await writeFiles(await filesOf(), opfs)
+}
 /** Leaves the site with this and nothing else. */
 export async function restore(kept: Partial<Kept> = {}) {
   localStorage.clear()
-  for (const { name, value } of kept.localStorage ?? []) localStorage.setItem(name, value)
   await Promise.all((await indexedDB.databases()).map(({ name }) => drop(name!)))
-  await Promise.all((kept.indexedDB ?? []).map(writeDatabase))
-  const root = await (navigator.storage as any)?.getDirectory?.().catch(() => undefined)
-  if (root) await writeFiles(root, kept.opfs ?? [])
+  const root = await filesOf()?.catch(() => undefined)
+  if (root) for await (const [name] of root.entries()) await root.removeEntry(name, { recursive: true })
+  await fill(kept)
 }

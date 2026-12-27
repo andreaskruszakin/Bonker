@@ -26,6 +26,8 @@ export type Work = {
   watching: boolean
   /** Whether the page has asked to be called in the next frame, or hears something there. */
   framed(): boolean
+  /** Whether the page itself has asked to draw in the next frame. */
+  drawing(): boolean
   /** Whether the page has asked to be called once the browser has time. */
   idling(): boolean
   /** Whether a timer of the page is about to run, within `ms` milliseconds. */
@@ -203,6 +205,7 @@ if (!w.__bonkerWork && w.Proxy) {
     get marks() { return marks },
     get posted() { return posted },
     framed: () => frames > 0 || work.watching,
+    drawing: () => frames > 0,
     idling: () => idles > 0,
     due: (ms) => { const limit = now() + ms; return [...timers.values()].some(({ due, every }) => !every && due <= limit) },
     scroll(run) {

@@ -202,7 +202,6 @@ class WebKitPage implements PageDriver {
   private routing = false
   private fileChooser = false
   private emulation: Emulation
-  private readonly intercepted = new Map<string, Json>()
 
   constructor(readonly browser: WebKitBrowser, readonly context: WebKitContext, readonly id: string, readonly openerId?: string) {
     this.emulation = { ...context.options.emulation }
@@ -376,14 +375,13 @@ class WebKitPage implements PageDriver {
         postData: request.postData === undefined ? undefined : Buffer.from(request.postData, 'base64'), resourceType: event.type ? resourceType(event.type) : 'other',
         redirectedFrom: event.redirectResponse ? requestId : undefined, time: event.walltime * 1000,
       })
-      const paused = this.intercepted.get(requestId)
-      if (paused) { this.intercepted.delete(requestId); this.pause(target, paused, event) }
-      else this.sent.set(requestId, event)
+      this.sent.set(requestId, event)
     })
     on('Network.requestIntercepted', (event) => {
       const sent = this.sent.get(event.requestId)
       if (sent) this.pause(target, event, sent)
-      else this.intercepted.set(event.requestId, event)
+      // A page that reads a file or a blob asks for it like this. WebKit announces no request for those, and holds them all the same.
+      else void target.send('Network.interceptWithRequest', { requestId: event.requestId }).catch(() => {})
     })
     on('Network.responseReceived', ({ requestId, response }) => this.response(requestId, response))
     on('Network.loadingFinished', ({ requestId, metrics }) => {

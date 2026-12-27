@@ -148,6 +148,9 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
     if (key === undefined || isolation === 'strict') { void context.close().catch(() => {}); return }
     renewed = { key, ready: quietly(() => context._renew()) }
     renewed.ready.catch(() => {})
+    // Firefox closes a page in the very process that hands out the input, and a drag in the next test would stop for up
+    // to 300 ms in the middle.
+    if (browser.browserType().name() === 'firefox') await renewed.ready.catch(() => {})
   }, { deps: ['browser', 'video', 'isolation', '_options'] }],
   context: [async ({ _pair }: any, use: Uses) => use(_pair.context), { deps: ['_pair'] }],
   page: [async ({ context }: { context: BrowserContext }, use: Uses) => use(await context.newPage()), { deps: ['context'] }],

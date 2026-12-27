@@ -64,6 +64,8 @@ test('a site the test has left is saved too, without a tab anyone sees', async (
 })
 
 test('databases travel when asked for', async ({ browser }, info) => {
+  // Four contexts and as many databases. Firefox on a busy Windows machine needs 14 s for it in Playwright as well.
+  test.slow(process.platform === 'win32')
   const path = info.outputPath('state.json')
   const first = await browser.newContext()
   const page = await first.newPage()

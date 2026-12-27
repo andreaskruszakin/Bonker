@@ -29,6 +29,28 @@ if (scriptless) {
   own.setTimeout = ((run: () => void, ms = 0) => { if (waiting.set(++last, { at: own.now() + ms, run }).size === 1) own.requestAnimationFrame(tick); return last }) as unknown as typeof setTimeout
   own.clearTimeout = ((id?: number) => { waiting.delete(id!) }) as typeof clearTimeout
 }
+/** A page in WebKit that needs longer than a frame to draw one, and draws without a pause, gets no timer and no message
+ *  for as long as it does. Its frames still call back, so ours count those too, and stop waiting when three have
+ *  gone by. A page's own timer that is merely late has run by then. */
+const starves = /^Apple/.test(navigator.vendor)
+const patience = 3
+if (starves && !scriptless) {
+  const { setTimeout, clearTimeout } = own
+  const waiting = new Map<ReturnType<typeof setTimeout>, { at: number; run: () => void; late: number }>()
+  let watching = false
+  const watch = () => {
+    for (const [id, timer] of [...waiting]) if (own.now() >= timer.at && ++timer.late > patience && waiting.delete(id)) { clearTimeout(id); timer.run() }
+    watching = waiting.size > 0
+    if (watching) own.requestAnimationFrame(watch)
+  }
+  own.setTimeout = ((run: () => void, ms = 0) => {
+    const id = setTimeout(() => { waiting.delete(id); run() }, ms)
+    waiting.set(id, { at: own.now() + ms, run, late: 0 })
+    if (!watching) { watching = true; own.requestAnimationFrame(watch) }
+    return id
+  }) as unknown as typeof setTimeout
+  own.clearTimeout = ((id: ReturnType<typeof setTimeout>) => { waiting.delete(id); clearTimeout(id) }) as typeof clearTimeout
+}
 /** The page's clock may be faked by the test. Our own waiting always runs on the real one. */
 export const real = (): Real => (window as any).__bonkerClock?.real ?? own
 
@@ -105,12 +127,29 @@ class Changes {
   }
   end() { this.observer.disconnect() }
 }
+/** How many frames in a row had time for one turn only, on a page that draws in all of them. */
+let crowded = 0
 /** Lets the page take `count` turns: each is one message it posts to itself. A framework that renders
- *  in slices posts its next slice the same way, so its slices run in between. */
+ *  in slices posts its next slice the same way, so its slices run in between. A page that spends its whole time drawing,
+ *  as a shader does without a graphics card, gives a turn per frame at best, and 20 of those would take a second. */
 async function turns(count: number, enough: () => boolean = () => false) {
   if (scriptless) return
   const { port1, port2 } = new MessageChannel()
-  for (let i = 0; i < count && !enough(); i++) await new Promise<void>((resolve) => { port1.onmessage = () => resolve(); if (work) work.post(port2); else port2.postMessage(0) })
+  let over = false, late = 0, taken = 0, given = () => {}
+  const watch = () => {
+    if (over) return
+    crowded = taken < 2 && work?.drawing() ? crowded + 1 : 0
+    taken = 0
+    if (starves && ++late > patience) { over = true; given() } else own.requestAnimationFrame(watch)
+  }
+  own.requestAnimationFrame(watch)
+  for (let i = 0; i < count && !over && crowded < 5 && !enough(); i++) await new Promise<void>((resolve) => {
+    late = 0
+    given = resolve
+    port1.onmessage = () => { taken++; resolve() }
+    if (work) work.post(port2); else port2.postMessage(0)
+  })
+  over = true
   port1.close()
 }
 /** What brings about a change with no script of the page: a picture or a font on its way, something that plays, a page that reloads itself. */
@@ -762,10 +801,13 @@ class Engine extends Values {
     const next = () => new Promise<void>((resolve) => { clock.requestAnimationFrame(() => resolve()); clock.setTimeout(resolve, Math.max(0, end - clock.now())) })
     const end = clock.now() + most
     await next()
-    for (let steady = 0, frames = 1, last = clock.now(); (steady < 2 || (!painted() && frames < 3)) && clock.now() < end; frames++) {
+    for (let steady = 0, frames = 1, last = clock.now(), before = 0; (steady < 2 || (!painted() && frames < 3)) && clock.now() < end; frames++) {
       await next()
       const now = clock.now()
-      steady = now - last < 40 ? steady + 1 : 0
+      const took = now - last
+      // A page whose own drawing takes longer than that is steady when every frame takes as long as the last.
+      steady = took < 40 || (work?.drawing() && took < 150 && Math.abs(took - before) < 10) ? steady + 1 : 0
+      before = took
       last = now
     }
     return waited
