@@ -191,6 +191,9 @@ export interface ContextDriver {
   /** Hands on what the browser keeps for this context, the process with its compiled scripts above all. The pages
    *  stop for good and stay open, so the next owner's first tab moves in with them. */
   passOn?(options: ContextDriverOptions): Promise<ContextDriver>
+  /** The browser can't be told to clear a site, so its last page goes back to each one for that before it is passed
+   *  on, and opens the next owner's first tab. Such a tab shares its process, and any other starts a new one. */
+  readonly clearsByPage?: boolean
   /** Forgets everything the owner before left with the browser, once its pages are closed. `page` is one of ours. */
   sweep?(page: PageDriver, origins: string[]): Promise<void>
   close(): Promise<void>

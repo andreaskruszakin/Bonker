@@ -171,7 +171,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!parentId && !initial) this.live.clear()
     frame._committed(url, name, loaderId)
     frame._moves++
-    if (!this._backstage) this._context._went(url)
+    if (!this._backstage) this._context._went(url, parentId === undefined ? undefined : this.main._url)
     if (initial && url === 'about:blank') { frame._events.add('domcontentloaded'); frame._events.add('load') }
     if (!initial) this.emit('framenavigated', frame)
   }
@@ -427,6 +427,17 @@ export class Page extends LocatorOwner implements PageHost {
   /** A tab the context opened for itself, which nobody hears about.
    * @internal */
   _backstage = false
+  /** Goes back to each site once its test is over, where an empty page stands in for it, and has the site do `work`.
+   * @internal */
+  async _goBack(sites: string[], work: string) {
+    this._backstage = true
+    await this.removeAllListeners()
+    this.routes.length = this.scripts.length = 0
+    await this._syncScripts()
+    await this.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }))
+    for (const site of sites) { await this.goto(site); await this.evaluate(work) }
+    if (!sites.length) await this.goto('about:blank')
+  }
   private emit(name: string, payload: any) {
     if (this._backstage) return
     this.events.emit(name, payload)

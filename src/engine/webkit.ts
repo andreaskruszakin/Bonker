@@ -126,15 +126,22 @@ export class WebKitBrowser implements BrowserDriver {
   private created({ pageProxyId, browserContextId, openerId }: Json) {
     const context = this.contexts.get(browserContextId)
     if (!context) return
-    const page = new WebKitPage(this, context, pageProxyId, openerId)
+    const { heir } = context
+    context.heir = undefined
+    const page = new WebKitPage(this, context, pageProxyId, heir ? undefined : openerId)
     this.pages.set(pageProxyId, page)
     page.host = context.host.pageCreated(page)
     page.start()
+    heir?.(page)
   }
   page(id: string) { return this.pages.get(id) }
   async newContext(options: ContextDriverOptions) {
     if (options.login?.username) throw new Error('browser.newContext: a proxy that asks for a username works in Chromium only')
     const { browserContextId } = await this.pipe.send('Playwright.createContext', options.proxy ? { proxyServer: options.proxy.server, proxyBypassList: options.proxy.bypass } : {})
+    return this.owned(browserContextId, options)
+  }
+  /** Tabs that open in the browser's context from now on belong to a context of ours made here. */
+  owned(browserContextId: string, options: ContextDriverOptions) {
     const context = new WebKitContext(this, browserContextId, options)
     this.contexts.set(browserContextId, context)
     const { ignoreHTTPSErrors, locale } = options.emulation
@@ -154,11 +161,29 @@ class WebKitContext implements ContextDriver {
   permissions = new Map<string, string[]>()
   constructor(readonly browser: WebKitBrowser, readonly id: string, readonly options: ContextDriverOptions) {}
   private send(method: string, params: Json = {}) { return this.browser.pipe.send(`Playwright.${method}`, { ...params, browserContextId: this.id }) }
+  readonly clearsByPage = true
+  /** The last page of the owner before, until it has opened our first. */
+  private before?: WebKitPage
+  /** Takes the tab that opens next, which the page before opens for us. */
+  heir?: (page: WebKitPage) => void
+  async passOn(options: ContextDriverOptions) {
+    const next = this.browser.owned(this.id, options)
+    next.before = [...this.own][0]
+    await next.setGeolocation()
+    return next
+  }
+  async sweep() { await Promise.all([this.clearCookies(), this.send('clearMemoryCache')]) }
   async newPage() {
-    const { pageProxyId } = await this.send('createPage')
-    const page = this.browser.page(pageProxyId)!
+    const { before } = this
+    this.before = undefined
+    const page = before ? await this.inherit(before) : this.browser.page((await this.send('createPage')).pageProxyId)!
     await page.ready
     return page
+  }
+  private async inherit(before: WebKitPage) {
+    const opened = new Promise<WebKitPage>((resolve) => { this.heir = resolve })
+    await before.open()
+    return opened
   }
   async cookies() {
     const { cookies } = await this.send('getAllCookies')
@@ -457,6 +482,11 @@ class WebKitPage implements PageDriver {
     return run(this.target, 'Runtime.callFunctionOn', { objectId, functionDeclaration, arguments: args, returnByValue, emulateUserGesture: true, awaitPromise: true })
   }
   release(objectId: string) { this.target.post('Runtime.releaseObject', { objectId }) }
+  /** Opens a tab that shares this page's process. */
+  async open() {
+    const { subtype } = await run(this.target, 'Runtime.evaluate', { expression: `window.open('about:blank')`, returnByValue: false, emulateUserGesture: true })
+    if (subtype === 'null') throw new Error('The page may not open a tab')
+  }
 
   /** WebKit crashes about once in 50 times when a page leaves while a worker is still starting, so that is waited for. A worker with no script yet gets half a second. */
   private async workersUp() {

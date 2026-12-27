@@ -172,15 +172,20 @@ export class BrowserContext implements ContextHost {
   async _renew(): Promise<{ context: BrowserContext; page: Page } | undefined> {
     this._left = true
     const old = this._pages()
+    const byPage = this._driver.clearsByPage
+    if (byPage && this._options.javaScriptEnabled === false) this._spoil('no JavaScript')
     const why = this.spoiled ?? (this.closed || !this._driver.passOn || this._browser._slowToPass || this._videos.size || this._recorders.size || this.renewals >= 100 ? 'never' : old.length !== (this.used ? 1 : 0) || old[0]?.isClosed() || old[0]?._dialogs ? 'tabs' : undefined)
     if (why) { await this.close(); return }
     let next: BrowserContext | undefined
     const work = async () => {
+      if (byPage && old[0]) await this.forget(old[0])
       next = await BrowserContext.on(this._browser, this._options, (setup) => this._driver.passOn!(setup))
       next.renewals = this.renewals + 1
       await next.prepare()
       // Opened while the old tab is still there, because the process ends with the last one in it.
       const page = await next.newPage()
+      // A tab that a page opened has that page's site for a home, until it goes somewhere itself.
+      if (byPage && old[0]) { await page.evaluate('window.opener = null'); await page.goto('about:blank') }
       await old[0]?.close()
       await next._driver.sweep!(page.driver, [...this.visited])
       if ((await next._driver.cookies()).length) throw new Error('A cookie came back')
@@ -197,6 +202,15 @@ export class BrowserContext implements ContextHost {
       if (error instanceof TimeoutError) this._browser._slowToPass = true
       await Promise.all([this.close(), next?.close()])
     }
+  }
+  /** Has every site forget what it kept, in the last page of a test that is over. */
+  private async forget(page: Page) {
+    await this.events.removeAllListeners()
+    this._routes.length = this.userScripts.length = 0
+    // The site it is on comes last, because the next tab starts in the process of the site that opens it.
+    const last = originOf(page.url())
+    const sites = [...this.visited].sort((one, other) => Number(one === last) - Number(other === last))
+    await page._goBack(sites, `(() => {${KEEP}; return __bonkerModule.forget()})()`)
   }
   /** Whether it is still as it was made ready. @internal */
   async _untouched() { return this.jar === undefined || this.jar === JSON.stringify(await this._driver.cookies()) }
@@ -292,8 +306,10 @@ export class BrowserContext implements ContextHost {
   /** What a site is given the moment a page first gets there, which costs nothing before that. */
   private readonly seeds = new Map<string, Kept['localStorage']>()
   private seedScript?: string
-  /** @internal */ _went(url: string) {
+  /** `above` is the page around it, for a frame. @internal */ _went(url: string, above?: string) {
     const origin = originOf(url)
+    // What a site keeps inside another one is out of reach of its own page, and so is what files keep.
+    if (this._driver.clearsByPage && (origin ? above !== undefined && originOf(above) !== origin : url.startsWith('file:'))) this._spoil('a site inside another')
     if (!origin) return
     this.visited.add(origin)
     // Only once: a site that has been signed out of stays that way in the next tab.
