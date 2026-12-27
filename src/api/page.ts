@@ -171,7 +171,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (!parentId && !initial) this.live.clear()
     frame._committed(url, name, loaderId)
     frame._moves++
-    if (!this._backstage) this._context._went(url)
+    if (!this._backstage) this._context._went(url, parentId === undefined ? undefined : this.main._url)
     if (initial && url === 'about:blank') { frame._events.add('domcontentloaded'); frame._events.add('load') }
     if (!initial) this.emit('framenavigated', frame)
   }
@@ -294,6 +294,7 @@ export class Page extends LocatorOwner implements PageHost {
       if (!from._finished) { from._finished = true; from._settle(); frame?._inflight.delete(info.id); this.emit('requestfinished', from) }
     }
     this.network.set(info.id, request)
+    if (outlasting.has(info.resourceType)) this.loose.add(info.id)
     const hop = this.hop(info.id)
     const place = hop.requests.push(request) - 1
     for (const side of ['request', 'response'] as const) { const early = hop[side][place]; if (early) request._setRaw(side, early) }
@@ -305,6 +306,14 @@ export class Page extends LocatorOwner implements PageHost {
     else if (!this.stops(info.url)) this.tell(request)
     else this.unannounced.add(request)
   }
+  /** Requests without an answer that may go on when their page is gone: a beacon, and a fetch with `keepalive`. The
+   *  answer can bring a cookie, long after the next test has begun. */
+  private readonly loose = new Set<string>()
+  /** Set when the page is about to be left for good and has never sent such a fetch. */
+  private cuts = false
+  /** Prepares for `_outlived`, which tells after the page has been left. @internal */
+  async _endRequests() { this.cuts = await this.main._raw('window.__bonkerWork?.kept') === false }
+  /** @internal */ _outlived() { return this.loose.size > 0 }
   private readonly hops = new Map<string, { requests: Request[]; request: (Header[] | undefined)[]; response: (Header[] | undefined)[] }>()
   private hop(id: string) { let known = this.hops.get(id); if (!known) this.hops.set(id, known = { requests: [], request: [], response: [] }); return known }
   /** A redirect keeps its id, so the nth headers belong to the nth request with that id. They may arrive before it does. */
@@ -322,6 +331,7 @@ export class Page extends LocatorOwner implements PageHost {
     if (info.headers['www-authenticate'] || info.headers['strict-transport-security']) this._context._spoil('a login or a rule of the site')
     if (info.headers.refresh) this.refreshes = true
     this.traffic = performance.now()
+    this.loose.delete(info.id)
     const request = this.network.get(info.id)
     if (!request) return
     this.announce(request)
@@ -334,6 +344,7 @@ export class Page extends LocatorOwner implements PageHost {
     this.emit('response', response)
   }
   requestFinished(id: string, end?: ResponseEnd) {
+    this.loose.delete(id)
     const request = this.network.get(id)
     if (!request) return
     request._end = end
@@ -348,6 +359,8 @@ export class Page extends LocatorOwner implements PageHost {
     if (!request) return
     this.announce(request)
     request._failure = error
+    // When a page is left, WebKit says that all its requests were cancelled, and lets those with `keepalive` go on.
+    if (!/cancel/i.test(error) || (this.cuts && request._info.resourceType === 'fetch' && request._info.frameId === this.main._id)) this.loose.delete(id)
     if (!/ERR_ABORTED|BINDING_ABORTED|cancel/i.test(error)) this.note('request', `${request.method()} ${request.url()} failed: ${error}`)
     this.done(request, id)
     if (request.isNavigationRequest()) { const frame = this.frameMap.get(request._info.frameId ?? ''); if (frame?._leaving && frame._loaderId !== request._info.documentId) { frame._leaving = undefined; frame._changed() } }
@@ -427,6 +440,17 @@ export class Page extends LocatorOwner implements PageHost {
   /** A tab the context opened for itself, which nobody hears about.
    * @internal */
   _backstage = false
+  /** Goes back to each site once its test is over, where an empty page stands in for it, and has the site do `work`.
+   * @internal */
+  async _goBack(sites: string[], work: string) {
+    this._backstage = true
+    await this.removeAllListeners()
+    this.routes.length = this.scripts.length = 0
+    await this._syncScripts()
+    await this.route('**/*', (route) => route.fulfill({ contentType: 'text/html', body: '<html></html>' }))
+    for (const site of sites) { await this.goto(site); await this.evaluate(work) }
+    if (!sites.length) await this.goto('about:blank')
+  }
   private emit(name: string, payload: any) {
     if (this._backstage) return
     this.events.emit(name, payload)
@@ -840,6 +864,7 @@ export async function initScript(script: string | Function | { path?: string; co
 /** How the reload connections of Next, webpack and Vite can be told from an app's own. */
 const reloads = /[/_-](?:hmr|webpack-dev-server|livereload|sockjs-node)\b|\/__webpack_hmr/
 const viteHello = /^\{"type":"connected"\}$/
+const outlasting = new Set(['fetch', 'beacon', 'ping'])
 const codeTypes = new Set(['script', 'stylesheet', 'fetch', 'xhr'])
 const bindingScript = (name: string) => `(() => { if (!window[${JSON.stringify(name)}]) { window.__bonkerCalls ??= new Map(); window[${JSON.stringify(name)}] = (...args) => new Promise((resolve, reject) => { const id = Math.random().toString(36).slice(2) + window.__bonkerCalls.size; window.__bonkerCalls.set(id, [resolve, reject]); window.__bonkerCall(JSON.stringify({ name: ${JSON.stringify(name)}, id, args: args.map((arg) => arg === undefined ? { $b: 'u' } : arg) })) }) } })()`
 

@@ -1,5 +1,5 @@
-// Chromium passes a context on from one test to the next after clearing it, because its process has compiled
-// the site's scripts by then. Two contexts take turns, so what a test leaves behind would show up in the test
+// A context is passed on from one test to the next after it is cleared, because its process has compiled the site's
+// scripts by then. Two contexts take turns, so what a test leaves behind would show up in the test
 // after the next. Each group here makes one kind of mess, and then looks for it in the four tests behind it.
 // A worker with few tests has one context for all of them, so the last tests here run the groups again in twos.
 import { execFile } from 'node:child_process'
@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, expect, test as base, type BrowserContext, type Page } from 'bonker-browser/test'
+import { chromium, expect, firefox, test as base, webkit, type BrowserContext, type Page } from 'bonker-browser/test'
 
 type Site = { url: string; other: string; asked: { path: string; headers: IncomingHttpHeaders }[]; slow: (() => void)[] }
 const test = base.extend<{}, { site: Site }>({
@@ -18,7 +18,7 @@ const test = base.extend<{}, { site: Site }>({
       const path = request.url!
       asked.push({ path, headers: request.headers })
       if (path === '/late-cookie') { slow.push(() => { response.setHeader('set-cookie', 'late=beacon; path=/; max-age=3600'); response.end('ok') }); return }
-      if (path === '/private') { if (!request.headers.authorization) { response.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }); response.end('no'); return } response.end('<h1>Welcome</h1>'); return }
+      if (path === '/private') { if (!request.headers.authorization) { response.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }); response.end('no'); return } response.writeHead(200, { 'content-type': 'text/html' }); response.end('<h1>Welcome</h1>'); return }
       if (path === '/kept.css') { response.writeHead(200, { 'content-type': 'text/css', 'cache-control': 'max-age=3600' }); response.end('body { color: rgb(1, 2, 3) }'); return }
       if (path === '/sw.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('self.addEventListener("activate", (event) => event.waitUntil(clients.claim())); self.addEventListener("fetch", (event) => { if (event.request.url.endsWith("/from-worker")) event.respondWith(new Response("worker")) })'); return }
       if (path === '/shared.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); response.end('let n = 0; onconnect = ({ ports: [port] }) => port.postMessage(++n)'); return }
@@ -36,7 +36,6 @@ const test = base.extend<{}, { site: Site }>({
 test.describe.configure({ mode: 'default' })
 /** How many contexts a worker is expected to use. The runs that the last tests start say so. */
 const contexts = Number(process.env.CONTEXTS ?? 2)
-test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium passes contexts on')
 
 /** Everything a page can find out about the tests before it. */
 async function traces(page: Page, context: BrowserContext, site: Site) {
@@ -45,11 +44,12 @@ async function traces(page: Page, context: BrowserContext, site: Site) {
   const seen: unknown[] = []
   for (const url of [site.url, site.other]) {
     await page.goto(`${url}/look`)
+    // WebKit on Windows can't be asked about permissions.
     seen.push(await page.evaluate(async () => ({
       cookie: document.cookie, local: { ...localStorage }, session: { ...sessionStorage }, name: window.name, length: history.length > 2 ? 'long' : 'short', referrer: document.referrer,
       databases: (await indexedDB.databases()).map(({ name }) => name), caches: await caches.keys(), workers: (await navigator.serviceWorker.getRegistrations()).length,
-      files: await (async () => { const names: string[] = []; for await (const name of (await navigator.storage.getDirectory() as any).keys()) names.push(name); return names })(),
-      location: (await navigator.permissions.query({ name: 'geolocation' })).state, online: navigator.onLine, ours: [typeof (window as any).fromBefore, typeof (window as any).bound],
+      files: await (async () => { const names: string[] = []; const folder: any = await navigator.storage.getDirectory().catch(() => undefined); if (folder) for await (const name of folder.keys()) names.push(name); return names })(),
+      location: await navigator.permissions.query({ name: 'geolocation' }).then(({ state }) => state, () => 'prompt'), online: navigator.onLine, ours: [typeof (window as any).fromBefore, typeof (window as any).bound],
       width: innerWidth, dark: matchMedia('(prefers-color-scheme: dark)').matches, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: new Date().getFullYear() > 2020,
     })))
   }
@@ -60,7 +60,8 @@ async function traces(page: Page, context: BrowserContext, site: Site) {
 const nothing = {
   cookie: '', local: {}, session: {}, name: '', length: 'short', referrer: '', databases: [], caches: [], workers: 0, files: [], location: 'prompt', online: true, ours: ['undefined', 'undefined'], width: 1280, dark: false, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: true,
 }
-const first = { url: 'about:blank', pages: 1, workers: 0, cookies: [], seen: [nothing, { ...nothing, length: 'long' }], headers: [] }
+/** The empty page a tab starts with counts as a step back, except in Firefox. */
+const first = (browserName: string) => ({ url: 'about:blank', pages: 1, workers: 0, cookies: [], seen: [nothing, { ...nothing, length: browserName === 'firefox' ? 'short' : 'long' }], headers: [] })
 
 const messes: Record<string, (page: Page, context: BrowserContext, site: Site) => Promise<unknown>> = {
   'fills every kind of storage on two sites': async (page, context, { url, other }) => {
@@ -72,7 +73,8 @@ const messes: Record<string, (page: Page, context: BrowserContext, site: Site) =
         history.pushState({}, '', '#one'); history.pushState({}, '', '#two')
         await new Promise<void>((resolve) => { const open = indexedDB.open('before', 1); open.onupgradeneeded = () => open.result.createObjectStore('store'); open.onsuccess = () => { open.result.close(); resolve() } })
         await (await caches.open('before')).put('/x', new Response('x'))
-        await (await navigator.storage.getDirectory()).getFileHandle('before.txt', { create: true })
+        // WebKit has no folder of files in a private window.
+        await navigator.storage.getDirectory().then((folder) => folder.getFileHandle('before.txt', { create: true }), () => {})
       })
     }
     await context.addCookies([{ name: 'fromTest', value: '1', url }])
@@ -102,11 +104,21 @@ const messes: Record<string, (page: Page, context: BrowserContext, site: Site) =
     })
     await page.waitForFunction(() => localStorage.promise === 'late')
   },
-  'asks for a cookie that comes after it has ended': async (page, _, { url, slow }) => {
+  // Both requests go on when their page is gone, so their cookies arrive in the middle of a later test.
+  ...Object.fromEntries([60, 120, 250, 500].map((ms) => [`asks for a cookie that comes ${ms} ms after it has ended`, async (page: Page, _: unknown, { url, slow }: Site) => {
     await page.goto(url)
     await page.evaluate(() => { navigator.sendBeacon('/late-cookie'); void fetch('/late-cookie', { keepalive: true, method: 'POST' }) })
     await expect.poll(() => slow.length).toBe(2)
-    setTimeout(() => { for (const answer of slow.splice(0)) answer() }, 60)
+    const answers = slow.splice(0)
+    setTimeout(() => { for (const answer of answers) answer() }, ms)
+  }])),
+  'says goodbye to the server from every page it leaves': async (page, _, { url, slow }) => {
+    await page.goto(url)
+    await page.evaluate(() => { addEventListener('pagehide', () => navigator.sendBeacon('/late-cookie')) })
+    await page.goto(`${url}/look`)
+    await expect.poll(() => slow.length).toBe(1)
+    const answers = slow.splice(0)
+    setTimeout(() => { for (const answer of answers) answer() }, 100)
   },
   'starts a worker that answers for the site': async (page, _, { url }) => {
     await page.goto(url)
@@ -126,7 +138,7 @@ const messes: Record<string, (page: Page, context: BrowserContext, site: Site) =
 }
 for (const [name, make] of Object.entries(messes)) test.describe(`after a test that ${name}`, () => {
   test('the mess', async ({ page, context, site }) => { await make(page, context, site) })
-  for (const nth of [1, 2, 3, 4]) test(`test ${nth} sees a new context`, async ({ page, context, site }) => { expect(await traces(page, context, site)).toEqual(first) })
+  for (const nth of [1, 2, 3, 4]) test(`test ${nth} sees a new context`, async ({ page, context, site, browserName }) => { expect(await traces(page, context, site)).toEqual(first(browserName)) })
 })
 
 test.describe('a site that asks who it is', () => {
@@ -137,9 +149,11 @@ test.describe('a site that asks who it is', () => {
 test.describe('a file the browser may keep', () => {
   for (const nth of [1, 2, 3, 4]) test(`is asked for in every test, ${nth}`, async ({ page, site }) => {
     const from = site.asked.length
-    await page.goto(`${site.url}/styled`)
-    await expect(page.locator('p')).toHaveCSS('color', 'rgb(1, 2, 3)')
-    expect(site.asked.slice(from).filter(({ path }) => path === '/kept.css')).toHaveLength(1)
+    for (const url of [site.url, site.other]) {
+      await page.goto(`${url}/styled`)
+      await expect(page.locator('p')).toHaveCSS('color', 'rgb(1, 2, 3)')
+    }
+    expect(site.asked.slice(from).filter(({ path }) => path === '/kept.css')).toHaveLength(2)
   })
 })
 test('a context is passed on, and one with doubts about it is not', async ({ page, context, browser, site }) => {
@@ -147,7 +161,7 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
   const own = await browser.newContext()
   await (await own.newPage()).goto(site.url)
   const next = await (own as any)._renew()
-  test.skip(!next && (browser as any)._slowToPass, 'this machine takes too long to pass one on')
+  test.skip(!next && (browser as any)._slowToPass > 0, 'this machine takes too long to pass one on')
   expect(id(next.context)).toBe(id(own))
   expect(own.isClosed()).toBe(true)
   await next.context.grantPermissions(['geolocation'])
@@ -157,16 +171,21 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
   expect(context.pages()).toEqual([page])
 })
 
-test('a browser that was too slow to pass a context on is not asked again', async ({ channel }) => {
-  const slow = await chromium.launch({ channel })
-  const [one, two] = [await slow.newContext(), await slow.newContext()]
-  ;(one as any)._driver.passOn = () => new Promise(() => {})
-  expect(await (one as any)._renew()).toBeUndefined()
+test('a browser that was too slow to pass a context on is not asked again', async ({ browserName, channel }) => {
+  const slow = await ({ chromium, firefox, webkit })[browserName as 'chromium'].launch({ channel })
+  // Where a page has to clear up after itself, the page may be what is slow, so there the browser gets a second go.
+  for (let miss = 0; miss < (browserName === 'chromium' ? 1 : 2); miss++) {
+    const one = await slow.newContext()
+    ;(one as any)._driver.passOn = () => new Promise(() => {})
+    expect(await (one as any)._renew()).toBeUndefined()
+    expect(one.isClosed()).toBe(true)
+  }
+  const two = await slow.newContext()
   let asked = false
   ;(two as any)._driver.passOn = async () => { asked = true }
   expect(await (two as any)._renew()).toBeUndefined()
   expect(asked).toBe(false)
-  expect([one.isClosed(), two.isClosed()]).toEqual([true, true])
+  expect(two.isClosed()).toBe(true)
   await (await (await slow.newContext()).newPage()).setContent('<p>still at work</p>')
   await slow.close()
 })
@@ -175,17 +194,20 @@ const slowly = process.platform === 'win32'
 test.describe('six tests in a row', () => {
   test.skip(({ channel }) => slowly && Boolean(channel), 'a whole Chrome on Windows may take a new context')
   const seen: string[] = []
-  for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context, browser }) => {
+  for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context, browser, browserName }) => {
     seen.push((context as any)._driver.id)
-    test.skip((browser as any)._slowToPass, 'this machine takes too long to pass one on')
-    if (nth === 6) expect(new Set(seen).size).toBe(contexts)
+    test.skip((browser as any)._slowToPass > 1, 'this machine takes too long to pass one on')
+    if (nth < 6) return
+    // Firefox keeps to one until a test before these has left it in a state that can't be cleared.
+    if (browserName === 'firefox') expect(new Set(seen).size).toBeLessThanOrEqual(contexts)
+    else expect(new Set(seen).size).toBe(contexts)
   })
 })
 
 if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
   test.describe.configure({ mode: 'parallel' })
   test.skip(({ channel }) => Boolean(channel), 'these start the whole Chrome themselves')
-  const again = async (titles: string[], project = 'chromium') => {
+  const again = async (titles: string[], project: string) => {
     const folder = mkdtempSync(join(tmpdir(), 'bonker-renewed-'))
     try {
       await new Promise<void>((resolve, reject) => {
@@ -197,7 +219,7 @@ if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
   const names = Object.keys(messes)
   for (let at = 0; at < names.length; at += 2) {
     const two = names.slice(at, at + 2)
-    test(`one context for a test that ${two.join(', and one that ')}`, () => again(two.map((name) => `after a test that ${name}`)))
+    test(`one context for a test that ${two.join(', and one that ')}`, ({ browserName }) => again(two.map((name) => `after a test that ${name}`), browserName))
   }
-  for (const project of slowly ? ['chromium'] : ['chromium', 'whole-chrome']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
+  for (const project of slowly ? ['chromium', 'webkit', 'firefox'] : ['chromium', 'whole-chrome', 'webkit', 'firefox']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
 })

@@ -384,7 +384,7 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 
 #### Scenario: A context that is passed on
 
-- **WHEN** a test in Chromium leaves cookies, storage, databases, caches, service workers, routes or scripts behind
+- **WHEN** a test in Chromium, WebKit or Firefox leaves cookies, storage, databases, caches, service workers, routes or scripts behind
 - **THEN** none of the tests after it can find them
 
 #### Scenario: A test that asks for a context and no page
@@ -401,6 +401,11 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 
 - **WHEN** a test grants a permission, opens a second tab, leaves a dialog open or hangs its page
 - **THEN** its context ends with it, and the next test gets a new one
+
+#### Scenario: A request that outlives its page
+
+- **WHEN** a test ends while a beacon or a `fetch` with `keepalive` has no answer yet
+- **THEN** a cookie in that answer reaches none of the tests after it
 
 #### Scenario: A new context every time
 

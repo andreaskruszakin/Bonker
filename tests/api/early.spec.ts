@@ -222,6 +222,18 @@ test('leaves no timer of its own behind when a page closes', async ({ context })
   // One more or fewer is the runner's own. A timer per page would be five.
   expect(timers() - first).toBeLessThan(3)
 })
+test('leaves no timer behind when a page is asked whether it still answers', async ({ page }) => {
+  const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length
+  const first = timers()
+  for (let more = 0; more < 5; more++) expect(await (page.mainFrame() as any)._answers(20_000)).toBe(true)
+  expect(timers() - first).toBeLessThan(3)
+})
+// Clearing up after the test before must not count as something this one has going.
+for (const nth of [1, 2, 3, 4]) test(`gives up at once in a tab that comes from the test before, ${nth}`, async ({ page }) => {
+  const { ms, message } = await timed(expect(page.locator('h2')).toHaveText('Bye', { timeout: 9000 }))
+  expect(message).toMatch(/cut short|ahead of time/)
+  expect(ms).toBeLessThan(2500)
+})
 test('takes the whole time when asked to be patient', async ({ page }) => {
   test.skip(!process.env.BONKER_PATIENT, 'only with --patient')
   expect((await timed(expect(page.locator('#late')).toBeVisible({ timeout: 1000 }))).ms).toBeGreaterThan(990)

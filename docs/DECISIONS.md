@@ -186,11 +186,38 @@ The next test gets a new `context` object and a new tab. Routes, scripts, bindin
 and end with it. Cookies, storage, databases, caches and service workers are cleared, and the browser is asked
 whether that worked. Permissions, a login the site asked for, a second tab, a dialog that is still open, a page stuck in a loop: whatever
 can't be undone for certain ends the context with its test, and the next one starts from nothing. So
-does a clearing that takes more than 2 seconds. `tests/api/renewed.spec.ts` leaves 14 kinds of mess
+does a clearing that takes more than 2 seconds. `tests/api/renewed.spec.ts` leaves 18 kinds of mess
 and looks for them in the four tests behind each.
 
-`isolation: 'strict'` in the config's `use` gives every test a new context, as Playwright does. WebKit and Firefox always
-work that way. Flashwright did this first, and we took the name of its option so that a config fits both.
+`isolation: 'strict'` in the config's `use` gives every test a new context, as Playwright does. Flashwright did this
+first, and we took the name of its option so that a config fits both.
+
+## WebKit and Firefox pass a context on too, 27 December 2026
+
+Up to 0.4.7 every test there got a new context. A new tab is a new process, about 0.1 s in WebKit and 0.3 s in Firefox,
+and that was most of what a small test cost. Flashwright was ahead in both for that reason.
+
+Neither browser has a command that clears a site, as Chromium does. So the last page of a test goes back to each site it
+visited, where a route answers with an empty page, and has the site delete what it kept (`forget` in `src/page/keep.ts`, `Page._goBack`).
+Then that page opens the next test's tab with `window.open`, which puts the new tab in the process that is already running
+(`clearsByPage` in `src/engine/driver.ts`). Cookies and the cache go through the browser.
+
+Things we got wrong first, each of them a test in `tests/api/renewed.spec.ts` or `tests/api/early.spec.ts` now:
+
+- **A beacon outlives its page.** So does a `fetch` with `keepalive`. The answer can bring a cookie half a second later, in the middle of
+  another test. WebKit says such a request was cancelled when its page goes, and sends it all the same. A context with one of those
+  in the air ends with its test (`Page._outlived`). Of the requests we tried, plain fetches, XHRs and pictures are really cut off, and Chromium
+  drops the cookie of a late answer by itself.
+- **A site inside another one can't be reached.** A page from the outside gets a different store than the same site in an iframe. Such a
+  context isn't passed on.
+- **`Playwright.clearMemoryCache` takes 3 seconds to answer** in WebKit while a process is on its way out. The browser does things in the order it gets
+  them, so Bonker sends it and doesn't wait.
+- **A question nobody answered kept a failing check alive.** A leftover timer of 500 ms and one open command made Bonker believe that something could still
+  happen, so checks that fail took their whole timeout.
+- **One page that hung ended the passing on for a whole worker.** Now it takes two in a row, because here it may be the page that is slow.
+
+In a worker with fewer than 12 tests one context goes from test to test, and above that two take turns, as in Chromium. Firefox always keeps to one,
+because it hands out input from the process that closes the page before.
 
 ## A click takes a transition to its end, 26 December 2026
 

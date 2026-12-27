@@ -152,6 +152,13 @@ export async function fill({ localStorage: items = [], indexedDB: databases = []
   await Promise.all(databases.map(writeDatabase))
   if (opfs.length) await writeFiles(await filesOf(), opfs)
 }
+/** Makes the site forget everything. Fails when that can't be done for certain. */
+export async function forget() {
+  // A worker of the site may answer for it at any time, also after it is told to go.
+  if ((await navigator.serviceWorker?.getRegistrations())?.length) throw new Error('The site has a service worker')
+  sessionStorage.clear()
+  await Promise.all([restore(), (async () => { for (const name of await globalThis.caches?.keys() ?? []) await caches.delete(name) })()])
+}
 /** Leaves the site with this and nothing else. */
 export async function restore(kept: Partial<Kept> = {}) {
   localStorage.clear()
