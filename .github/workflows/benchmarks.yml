@@ -9,7 +9,7 @@ on:
         description: How often each tool runs each suite
         default: '15'
       only:
-        description: Leave empty for everything, or write films for the videos alone, or browsers for WebKit and Firefox alone
+        description: Leave empty for everything, or tools for the ten tools alone, films for the videos alone, or browsers for WebKit and Firefox alone
         default: ''
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
         with: { name: 'matrix-${{ matrix.scenarios.name }}', path: 'matrix-*.json' }
 
   frameworks:
-    if: inputs.only == ''
+    if: inputs.only == '' || inputs.only == 'tools'
     name: ten tools, ${{ matrix.layout }}, ${{ matrix.workers }}
     runs-on: ubuntu-24.04
     timeout-minutes: 180

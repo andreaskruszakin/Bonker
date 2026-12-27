@@ -198,7 +198,8 @@ ${frameworksTable(races)}
 
 - "Seven files" keeps the tests of a feature together, as most people do. "A file per test" is how Playwright's example is laid out. Tools that
   open a browser for each file lose there.
-- Cypress runs one file at a time without Cypress Cloud, so four workers don't help it.
+- Each Cypress worker is a whole Cypress process with a browser of its own. The flag is new in 16.7.0, and until 27 December 2026 this
+  table had Cypress running one file at a time.
 - \`Bun.WebView\` has no checks of its own. Its port waits with a helper of 40 lines.
 
 ## The same test files in three tools
