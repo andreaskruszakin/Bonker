@@ -156,7 +156,7 @@ const web: Record<string, Web> = {
   async toPass(fn, options) {
     const outer = state.expect.toPass ?? {}
     const timeout = options?.timeout ?? outer.timeout ?? 0
-    const intervals: number[] = options?.intervals ?? outer.intervals ?? quick
+    const intervals: number[] = options?.intervals ?? outer.intervals ?? steps
     const start = performance.now()
     for (let turn = 0; ; turn++) {
       let failure: Error | undefined
@@ -170,9 +170,9 @@ const web: Record<string, Web> = {
     }
   },
 }
-// Playwright waits 100, 250, 500, then 1000 ms between looks. A look costs well under a millisecond
-// here, so Bonker looks sooner and the test moves on sooner.
-const quick = [10, 20, 40, 60, 100]
+// Playwright's own steps, and it documents them. Bonker looked after 10, 20 and 40 ms until 0.4.5, and a suite that
+// polls until an animation is over then clicked within the third of a second in which its page ignores a second click.
+const steps = [100, 250, 500, 1000]
 
 // ---- the expect function
 
@@ -240,7 +240,7 @@ function matchers(received: any, config: Config, isNot: boolean, poll?: { timeou
 async function pollFor(fn: () => unknown, name: string, matcher: Plain, args: any[], meta: Meta, { timeout, intervals }: { timeout?: number; intervals?: number[] }, trace: Error) {
   const outer = state.expect.poll ?? {}
   const limit = timeout ?? outer.timeout ?? meta.config.timeout ?? state.expect.timeout
-  const waits = intervals ?? outer.intervals ?? quick
+  const waits = intervals ?? outer.intervals ?? steps
   const start = performance.now()
   for (let turn = 0; ; turn++) {
     let result: Result | undefined

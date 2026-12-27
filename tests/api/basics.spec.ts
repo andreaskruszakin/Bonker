@@ -293,3 +293,10 @@ for (const answer of ['continue', 'fulfill', 'abort'] as const) test(`${answer} 
   expect(name).toBe('AbortError')
   await answered
 })
+test('scrolls to what is deep in elements without a box of their own', async ({ page }) => {
+  await page.setContent('<div style="height:3000px"></div><section style="display:contents"><i hidden>none</i><span style="display:contents"><button>Inside</button></span></section><div style="height:3000px"></div>')
+  await page.locator('section').scrollIntoViewIfNeeded()
+  const top = await page.getByRole('button').evaluate((button) => button.getBoundingClientRect().top)
+  expect(top).toBeGreaterThan(0)
+  expect(top).toBeLessThan(720)
+})

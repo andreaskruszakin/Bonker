@@ -481,10 +481,14 @@ export class Page extends LocatorOwner implements PageHost {
     const patience = deadline(limit.end === Infinity ? 30_000 : limit.left(), 30_000)
     await Promise.all(leaving.map((frame) => frame._until(() => !frame._leaving || frame._detached, patience, () => 'Timed out waiting for the navigation this action started').catch((error) => { if (error instanceof TimeoutError) return; if (!this.isGone) throw error })))
   }
+  /** What the test has asked the page so far comes before what it does next.
+   * @internal */
+  async _inOrder() { await Promise.all([...this.frameMap.values()].filter((frame) => frame._asked.size).map((frame) => frame._looked())) }
   /** `own` is for input to an element of the page itself, which has no frame to wait for.
    * @internal */
   async beforeInput(own = false) {
     await this.driver.use?.()
+    await this._inOrder()
     await this.main._shown(own)
     if (this._unseen) { this._unseen = false; await this.main._appeared(50) }
   }
@@ -533,6 +537,7 @@ export class Page extends LocatorOwner implements PageHost {
   }
   /** How long the next look may wait for a frame, in milliseconds. @internal */ _stale = 0
   private answering = 0
+  /** Whether something the test has asked for may still wait for its frame. @internal */ _waited() { return this.answering > 0 }
   /** The test has asked for another page, and this is still the old one. @internal */ _goingTo = false
   /** Whether the look that is about to happen has to wait for the page's next frame. Call the result once it has happened.
    *  @internal */
@@ -684,8 +689,9 @@ export class Page extends LocatorOwner implements PageHost {
   // ---- setting it up
 
   viewportSize(): Size | null { return this._emulation.viewport }
-  async setViewportSize(viewport: Size) { this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']); this._stale = 500 }
+  async setViewportSize(viewport: Size) { await this._inOrder(); this._emulation = { ...this._emulation, viewport: { width: viewport.width, height: viewport.height }, screen: undefined }; await this.driver.emulate(this._emulation, ['viewport']); this._stale = 500 }
   async emulateMedia(options: MediaOptions) {
+    await this._inOrder()
     const next = { ...this._emulation }
     // null goes back to what the browser would do by itself.
     for (const key of ['media', 'colorScheme', 'reducedMotion', 'forcedColors', 'contrast'] as const) if (options[key] !== undefined) (next as any)[key] = options[key] === null && key !== 'colorScheme' ? undefined : options[key]

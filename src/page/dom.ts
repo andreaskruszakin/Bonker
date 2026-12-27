@@ -33,7 +33,7 @@ export const styleOf = (element: Element) => {
   return style
 }
 
-const visibleTextNode = (node: Node) => {
+export const visibleTextNode = (node: Node) => {
   const range = node.ownerDocument!.createRange()
   range.selectNode(node)
   const rect = range.getBoundingClientRect()

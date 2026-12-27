@@ -148,6 +148,7 @@ export class Route {
     // A mocked answer to another origin would otherwise be refused by the page's own CORS check.
     const origin = this._paused.headers.origin
     if (origin && !all['access-control-allow-origin'] && !response) { try { if (new URL(this._paused.url).origin !== origin) { all['access-control-allow-origin'] = origin; all['access-control-allow-credentials'] = 'true'; all.vary = 'Origin' } } catch { /* no usable origin */ } }
+    await this._page._inOrder()
     await this.finish(this._page.driver.fulfill(this._paused, { status: status ?? 200, headers: Object.entries(all).flatMap(([name, value]) => (name === 'set-cookie' ? value.split('\n') : [value]).map((part) => ({ name, value: part }))), body: content, fallbackType: Buffer.isBuffer(body) ? 'application/octet-stream' : 'text/plain' }))
   }
   /** A page that was on its way to one address goes to another, as if the server had sent it there.
@@ -158,13 +159,13 @@ export class Route {
     await this._page._moveOn(this._request, url)
     this._handled?.('done')
   }
-  async abort(reason = 'failed') { this.claim(); await this.finish(this._page.driver.abort(this._paused, reason)) }
+  async abort(reason = 'failed') { this.claim(); await this._page._inOrder(); await this.finish(this._page.driver.abort(this._paused, reason)) }
   private merged(options: ContinueOptions) {
     const all = { ...this.changes, ...options }
     const postData = all.postData === undefined ? undefined : Buffer.isBuffer(all.postData) ? all.postData : Buffer.from(typeof all.postData === 'string' ? all.postData : JSON.stringify(all.postData))
     return { url: all.url, method: all.method, headers: all.headers, postData }
   }
-  async continue(options: ContinueOptions = {}) { this.claim(); await this.finish(this._page.driver.proceed(this._paused, this.merged(options))) }
+  async continue(options: ContinueOptions = {}) { this.claim(); await this._page._inOrder(); await this.finish(this._page.driver.proceed(this._paused, this.merged(options))) }
   async fallback(options: ContinueOptions = {}) {
     if (this.answered) throw new Error('Route is already handled!')
     this.changes = { ...this.changes, ...options }

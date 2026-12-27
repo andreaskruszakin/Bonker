@@ -2,6 +2,7 @@
 // comes in, one answer goes back the moment the page is ready, and nothing polls across the pipe.
 import {
   cached, checkedState, descriptionOf, isAriaHidden, isDisabled, isReadOnly, isVisible, nameOf, parentOf, roleOf, squash, styleOf, textOf,
+  visibleTextNode,
 } from './dom.ts'
 import { query, refOf, shadowRoots, toRegExp, type Step } from './select.ts'
 import { snapshot, type SnapshotOptions } from './snapshot.ts'
@@ -334,6 +335,28 @@ function centreIfNeeded(element: Element) {
     box.scrollBy({ left: box.scrollLeft === left ? 0 : x + width / 2 - middleX, top: box.scrollTop === top ? 0 : y + height / 2 - middleY, behavior: 'instant' })
   }
 }
+/** An element with `display: contents` has no box, and what a person sees of it is what it holds: the first element
+ *  in it that has one, or its words. */
+function held(element: Element): Element | Range | undefined {
+  for (const child of element.childNodes) {
+    if (child.nodeType === 3 && visibleTextNode(child)) { const words = document.createRange(); words.selectNodeContents(child); return words }
+    if (!(child instanceof Element)) continue
+    const found = styleOf(child).display === 'contents' ? held(child) : child.getClientRects().length ? child : undefined
+    if (found) return found
+  }
+  return undefined
+}
+/** Nothing scrolls to words by itself, so every box around them that doesn't show them is moved. */
+function scrollToWords(words: Range) {
+  for (let box = words.startContainer.parentElement as Element | undefined; box; box = parentOf(box)) {
+    const page = box === document.scrollingElement
+    if (!page && getComputedStyle(box).overflowY === 'visible') continue
+    const { x, y, width, height } = words.getBoundingClientRect()
+    const frame = page ? new DOMRect(0, 0, innerWidth, innerHeight) : box.getBoundingClientRect()
+    if (y >= frame.top && y + height <= frame.bottom && x >= frame.left && x + width <= frame.right) continue
+    box.scrollBy({ left: x + width / 2 - (frame.x + frame.width / 2), top: y + height / 2 - (frame.y + frame.height / 2), behavior: 'instant' })
+  }
+}
 function scrollTo(element: Element, attempt: number) {
   const scrollers: HTMLElement[] = []
   for (let node: Element | undefined = element; node; node = parentOf(node)) if (getComputedStyle(node).scrollBehavior === 'smooth') scrollers.push(node as HTMLElement)
@@ -347,6 +370,11 @@ function scrollTo(element: Element, attempt: number) {
 }
 /** The same, and the page counts as busy until it has heard of the scroll, if there was one. */
 function bring(element: Element, attempt: number) {
+  if (styleOf(element).display === 'contents') {
+    const inside = held(element)
+    if (inside instanceof Range) return work ? work.scroll(() => { scrollToWords(inside); return true }) : scrollToWords(inside)
+    element = inside ?? element
+  }
   if (!work) return scrollTo(element, attempt)
   work.scroll(() => {
     const { x, y } = element.getBoundingClientRect()
@@ -518,7 +546,7 @@ class Engine extends Values {
         })
         if (!('done' in ready)) return { failed: ready.failed, log: [log, ready.log].filter(Boolean).join('\n'), windows: ready.windows }
         const element = ready.done!
-        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting()) && !(await still(element, end, options.arrive ? () => this.arrive(element) : undefined))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log, windows: stillness.windows } }
+        if (options.stable !== false && !options.force && !this.atRest() && !(await this.resting(element)) && !(await still(element, end, options.arrive ? () => this.arrive(element) : undefined))) { log = 'element is not stable'; const late = over(); if (!late) continue; return { failed: late, log, windows: stillness.windows } }
         if (options.point === false) return { done: { x: 0, y: 0, text: describe(element) } }
         if (options.scroll !== 'none') bring(element, options.force ? 0 : attempt)
         const point = clickablePoint(element, options.position)
@@ -567,9 +595,15 @@ class Engine extends Values {
   }
   /** Whether the page has nothing left to do that could move something. The answer that has just put an element
    *  there counts as dealt with a few turns later, which is sooner than the two frames of looking at it. */
-  private async resting() {
+  private async resting(element: Element) {
     for (let round = 0; round < 4 && !quiet(20); round++) { if (!work || document.getAnimations().some(moving)) return false; await this.turns(20) }
-    return quiet(20)
+    if (!quiet(20)) return false
+    if (!work!.watching) return true
+    // It hears that something has another size only in its next frame, and may move the element because of that.
+    const before = placed(element)
+    await frame()
+    await this.turns(20)
+    return element.isConnected && placed(element) === before && quiet(20)
   }
   /** Takes an element that is on its way in to where it is going. The page hears that the movement is over, as it
    *  would a moment later. Left alone is whatever may go with more than the movement: a page that has set a timer
@@ -680,6 +714,9 @@ class Engine extends Values {
    *  has nothing to do in that frame is looked at right away. */
   async inFrame<T>(look: () => T, most: number, own = true): Promise<T> {
     this.typed?.end()
+    let begun!: () => void
+    const looking = new Promise<void>((resolve) => { begun = resolve })
+    this.looks.add(looking)
     const clock = real()
     // The page is known to hear something in that frame, so a late one is worth its wait. Not while something
     // moves: a slow machine would then look at the end of the animation instead of its start.
@@ -703,8 +740,14 @@ class Engine extends Values {
     const late = clock.now() + 500
     await this.turns(20, () => clock.now() > late)
     if (always || !done(16, own ? moving : running)) await frame
+    this.looks.delete(looking)
+    begun()
     return look()
   }
+  /** The looks that still wait for their frame. */
+  private readonly looks = new Set<Promise<void>>()
+  /** Every look that was asked for before this has begun. */
+  async looked() { await Promise.all(this.looks); return true }
   /** Waits until this document is on the screen and the browser draws it at a steady pace, two frames
    *  in a row within 40 ms. No person could press sooner, and a short animation that such a press starts is
    *  over before anyone has seen a frame of it. Null when a press into a frame would still have to wait. */
@@ -1067,11 +1110,12 @@ export function deepActive() {
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement
   return active
 }
+const placed = (element: Element) => { const { x, y, width, height } = element.getBoundingClientRect(); return `${x},${y},${width},${height}` }
 /** Still means the same box on two looks, with a frame of the page between them and whatever its timers owed it in 12 ms.
  *  A slow machine draws several frames before it gets to a timer, and a box that a timer moves stands still in all of
  *  them. Timers run in the order they are due, so one of ours is behind the page's. `arrive` may take the element to where it is going. */
 async function still(element: Element, end: number, arrive?: () => Promise<boolean>) {
-  const look = () => { const { x, y, width, height } = element.getBoundingClientRect(); return `${x},${y},${width},${height}` }
+  const look = () => placed(element)
   const clock = real()
   const time = () => document.timeline.currentTime
   let before = look()
@@ -1082,6 +1126,8 @@ async function still(element: Element, end: number, arrive?: () => Promise<boole
     // Asked again on every frame: a page that is busy as the element sets off may have finished before it gets there.
     if (await arrive?.()) { before = look(); drawn = time() }
     await Promise.all([frame(), new Promise((resolve) => clock.setTimeout(resolve, 12))])
+    // That is the start of the frame. The page hears of a new size at its end, and moves things a turn or two later.
+    if (work?.watching !== false) await turns(20)
     if (!element.isConnected) return false
     const after = look()
     const now = clock.now()
