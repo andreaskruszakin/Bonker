@@ -2,6 +2,9 @@
 
 ## 27-12-2026
 
+- The README says how often a test fails at random, and `bench/README.md` has the counts for Bonker and Playwright side by side. A tool that is only fast doesn't replace anything.
+- `bench/films` records one movement with every tool here that can make a video, and the Benchmarks workflow runs it on GitHub's machines. We had only measured against Playwright.
+- `bench/report.mjs` writes the table of what an agent reads. It stood in `docs/BENCHMARKS.md` by hand, and the next run of the script would have removed it.
 - Version 0.4.5. Seven fixes, six of them from running a real suite of 2,151 tests on Bonker and on Playwright with nothing in it changed. Eight of its tests passed on Playwright and failed here, and every one of the eight was our fault. What they showed is in `tests/api/design-system.parity.spec.ts`, which Playwright passes too, and in `tests/api/order.spec.ts`.
 - What a test asks the page comes before what it does next (`Page._inOrder` in `src/api/page.ts`, `Frame._looked` in `src/api/frame.ts`). `const heard = page.evaluate(listenForClick)` without an `await`, and then a click: the click could get there first, and the page never heard it. Clicks, keys, the mouse, the wheel, a new window size and the answer to a held request all wait their turn now.
 - A click waits a frame longer on a page that listens for sizes (`Engine.resting` in `src/page/engine.ts`). A `ResizeObserver` reports at the end of a frame, so the page could still move the button under the pointer after Bonker had seen it stand still. WebKit then drops the click. The test that lost one now ran 100 times without losing any.

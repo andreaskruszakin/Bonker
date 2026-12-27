@@ -109,7 +109,7 @@ node bench/suites/tables.mjs
 
 Or without your own machine: fork the repository, open Actions, pick Benchmarks and press "Run workflow". The tables appear on the page of the run.
 [bench/suites](../bench/suites/README.md) says what each suite and each port does, and [bench](../bench/README.md) how the numbers about
-agents, broken tests and motion were made.
+agents, broken tests, films and reliability were made.
 
 A port that its users would write differently, or a setting that makes a tool faster? Please [open an
 issue](https://github.com/andreaskruszakin/Bonker/issues/new/choose).

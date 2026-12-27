@@ -6,8 +6,8 @@ const asset = (name) => new URL(`../assets/${name}`, import.meta.url)
 const inline = (name, type) => `data:${type};base64,${readFileSync(asset(name)).toString('base64')}`
 const insideOf = (name) => { const [, box, body] = /viewBox="([^"]+)"[^>]*>([\s\S]*)<\/svg>/.exec(readFileSync(asset(name), 'utf8')); return { box, body: body.replace(/<title>.*?<\/title>/, '').trim() } }
 
-/** The colours each project gives its own logo. Bun's is black, so it turns light on a dark page. */
-const painted = { bun: 'ink', selenium: '#43b02a', puppeteer: '#40b5a4', webdriverio: '#ea5906', cypress: '#69d3a7', testcafe: '#36b6e5' }
+/** The colours each project gives its own logo. Bun's and Vercel's are black, so they turn light on a dark page. */
+const painted = { bun: 'ink', 'agent-browser': 'ink', selenium: '#43b02a', puppeteer: '#40b5a4', webdriverio: '#ea5906', cypress: '#69d3a7', testcafe: '#36b6e5' }
 const pictures = new Set(['nightwatch', 'flashwright'])
 function symbol(tool) {
   if (pictures.has(tool)) return `<symbol id="logo-${tool}" viewBox="0 0 24 24"><image href="${inline(`logos/${tool}.webp`, 'image/webp')}" width="24" height="24"/></symbol>`

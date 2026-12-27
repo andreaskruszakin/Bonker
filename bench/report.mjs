@@ -33,7 +33,7 @@ const thinking = stepsWith(1000)
 const suites = existsSync(here('suites.json')) ? JSON.parse(readFileSync(here('suites.json'), 'utf8')) : []
 
 /** Bars in groups, ours in blue, the longest one as wide as the page allows. */
-function chart(title, groups, unit, names = 116) {
+function chart(title, groups, unit, names = 116, tools = ['bonker', 'playwright']) {
   const left = 290 + names
   const most = Math.max(...groups.flatMap(({ bars }) => bars.map(({ value }) => value)))
   let y = 54
@@ -47,7 +47,7 @@ function chart(title, groups, unit, names = 116) {
     y += bars.length * 28 + 22
     return `<text x="0" y="${top + 14}" class="name">${name}</text>${drawn}`
   }).join('')
-  return picture(title, y - 14, ['bonker', 'playwright'], body)
+  return picture(title, y - 14, tools, body)
 }
 const seconds = (ms) => `${(ms / 1000).toFixed(2)} s`
 const save = (name, svg) => writeFileSync(here(`../assets/${name}.svg`), svg)
@@ -89,12 +89,19 @@ save('motion', chart('How far off each recording is, at worst', Object.keys(engi
   bars: [['bonker film', 'Bonker film'], ['playwright video 60 fps', 'Playwright video, 60 fps'], ['playwright video', 'Playwright video, default'], ['bonker track', 'Bonker track'], ['playwright boundingBox', 'Playwright boundingBox()']].map(([way, label]) => ({ by: way.split(' ')[0], label, value: miss(way, engine).px })),
 })), (px) => `${px < 1 ? px.toFixed(2) : px.toFixed(0)} px`, 220))
 
+/** Each tool's film of one movement, the worst of ten. `films/films.mjs` records them. */
+const films = rows('films/films.jsonl')
+const filmed = Object.fromEntries([...new Set(films.map(({ way }) => way))].map((way) => { const px = films.filter((row) => row.way === way).map((row) => row.px); return [way, { px: median(px), worst: Math.max(...px) }] }))
+const names = { bonker: 'Bonker', flashwright: 'Flashwright', playwright: 'Playwright', puppeteer: 'Puppeteer', 'agent-browser': 'agent-browser' }
+save('films', chart('How far off a film at 60 frames a second is, the worst of ten', [{ name: 'Chromium', bars: Object.entries(names).map(([by, label]) => ({ by, label, value: filmed[`${by}, 60 fps`].worst })) }], (px) => `${px < 10 ? px.toFixed(px < 1 ? 2 : 1) : px.toFixed(0)} px`, 130, Object.keys(names)))
+
 const summary = {
   jobs: Object.fromEntries(Object.keys(flows).map((flow) => [flow, Object.fromEntries(Object.keys(engines).map((engine) => {
     const pair = job(flow, engine)
     return [engine, { ...pair, less: { ms: less(pair.bonker.ms, pair.playwright.ms), cpu: less(pair.bonker.cpu, pair.playwright.cpu), memory: less(pair.bonker.memory, pair.playwright.memory) }, ...ahead(flow, engine) }]
   }))])),
   motion: Object.fromEntries([...new Set(motion.map(({ way }) => way))].map((way) => [way, Object.fromEntries(Object.keys(engines).map((engine) => [engine, miss(way, engine)]))])),
+  films: filmed,
   steps: { seconds: { bonker: steps.bonker.ms / 1000, playwright: steps.playwright.ms / 1000 }, read: { bonker: steps.bonker.read, playwright: steps.playwright.read }, less: less(steps.bonker.ms, steps.playwright.ms) },
   mistakes: { tests: broken[0].failed, seconds: { bonker: Math.round(mistakes.bonker), playwright: Math.round(mistakes.playwright) }, less: less(mistakes.bonker, mistakes.playwright) },
   suites: suites.map(({ name, tests, bonker, playwright }) => ({ name, tests, seconds: { bonker: Math.round(median(bonker)), playwright: Math.round(median(playwright)) }, less: less(median(bonker), median(playwright)) })),
@@ -197,6 +204,21 @@ ${matrixTable(matrix)}
 ${suitesSay} These are geometric means, so a long suite counts as much as a short one.
 The small suites hold a single file, and a file runs in one worker, so they aren't run with four.
 
+## What an agent reads
+
+Four whole web pages read to the end, in tokens, and four commands in a row, open, fill, click and close.
+
+| Tool | Version | Tokens | Time |
+| --- | --- | ---: | ---: |
+| FlashBrowse | 1.14.1 | 35,200 | 2.35 s |
+| Bonker | 0.4.2 | 35,303 | **0.50 s** |
+| agent-browser | 0.45.1 | 56,487 | 0.57 s |
+| Playwright CLI | 0.1.27 | 81,018 | 3.67 s |
+
+FlashBrowse and Bonker tie on tokens. After a click Bonker says a few words more than FlashBrowse and agent-browser, 91
+tokens against 69 and 74, and Playwright CLI says 214. [bench/agents](../bench/agents/README.md) has the scripts, every
+round and what is counted.
+
 ## Where the difference comes from
 
 - Bonker passes a cleared context on to the next test in Chromium, and so does Flashwright. Playwright makes a new one. That is a real difference
@@ -226,7 +248,7 @@ node bench/suites/tables.mjs
 
 Or without your own machine: fork the repository, open Actions, pick Benchmarks and press "Run workflow". The tables appear on the page of the run.
 [bench/suites](../bench/suites/README.md) says what each suite and each port does, and [bench](../bench/README.md) how the numbers about
-agents, broken tests and motion were made.
+agents, broken tests, films and reliability were made.
 
 A port that its users would write differently, or a setting that makes a tool faster? Please [open an
 issue](https://github.com/andreaskruszakin/Bonker/issues/new/choose).
