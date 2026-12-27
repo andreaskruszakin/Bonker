@@ -194,13 +194,23 @@ const slowly = process.platform === 'win32'
 test.describe('six tests in a row', () => {
   test.skip(({ channel }) => slowly && Boolean(channel), 'a whole Chrome on Windows may take a new context')
   const seen: string[] = []
+  /** How often a context wasn't cleared in time. The next test gets a new one then, and from there on two take turns. A miss at once is a fault. */
+  let late = 0
   for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context, browser, browserName }) => {
     seen.push((context as any)._driver.id)
     test.skip((browser as any)._slowToPass > 1, 'this machine takes too long to pass one on')
+    const renew = (context as any)._renew.bind(context)
+    ;(context as any)._renew = async () => {
+      const began = performance.now()
+      const next = await renew()
+      if (!next && performance.now() - began >= 500) late++
+      return next
+    }
     if (nth < 6) return
+    const used = new Set(seen).size
+    expect(used).toBeLessThanOrEqual(late ? 2 + late : contexts)
     // Firefox keeps to one until a test before these has left it in a state that can't be cleared.
-    if (browserName === 'firefox') expect(new Set(seen).size).toBeLessThanOrEqual(contexts)
-    else expect(new Set(seen).size).toBe(contexts)
+    if (browserName !== 'firefox') expect(used).toBeGreaterThanOrEqual(contexts)
   })
 })
 
