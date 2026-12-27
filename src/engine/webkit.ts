@@ -172,7 +172,12 @@ class WebKitContext implements ContextDriver {
     await next.setGeolocation()
     return next
   }
-  async sweep() { await Promise.all([this.clearCookies(), this.send('clearMemoryCache')]) }
+  async sweep() {
+    // The browser tells every process at once and then waits 3 s for one that is on its way out. A process still
+    // empties its cache before it opens the next page, because it gets the two messages in that order.
+    this.send('clearMemoryCache').catch(() => {})
+    await this.clearCookies()
+  }
   async newPage() {
     const { before } = this
     this.before = undefined

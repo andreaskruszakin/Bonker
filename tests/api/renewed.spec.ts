@@ -138,9 +138,11 @@ test.describe('a site that asks who it is', () => {
 test.describe('a file the browser may keep', () => {
   for (const nth of [1, 2, 3, 4]) test(`is asked for in every test, ${nth}`, async ({ page, site }) => {
     const from = site.asked.length
-    await page.goto(`${site.url}/styled`)
-    await expect(page.locator('p')).toHaveCSS('color', 'rgb(1, 2, 3)')
-    expect(site.asked.slice(from).filter(({ path }) => path === '/kept.css')).toHaveLength(1)
+    for (const url of [site.url, site.other]) {
+      await page.goto(`${url}/styled`)
+      await expect(page.locator('p')).toHaveCSS('color', 'rgb(1, 2, 3)')
+    }
+    expect(site.asked.slice(from).filter(({ path }) => path === '/kept.css')).toHaveLength(2)
   })
 })
 test('a context is passed on, and one with doubts about it is not', async ({ page, context, browser, site }) => {
