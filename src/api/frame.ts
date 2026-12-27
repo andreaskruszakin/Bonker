@@ -1,7 +1,7 @@
 import ENGINE from 'injected:index'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import type { Step } from '../page/select.ts'
-import { deadline, functionText, isGone, WorldGone, pack, patience, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
+import { atMost, deadline, functionText, isGone, WorldGone, pack, patience, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
 import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
 import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
 import type { Page } from './page.ts'
@@ -103,7 +103,9 @@ export class Frame extends LocatorOwner implements Realm {
   async _answers(ms: number): Promise<boolean> {
     const world = this._live()
     if (!world) return true
-    return Promise.race([this._page.driver.evaluate(world.id, '1').then(() => true, () => true), world.gone.catch(() => true), sleep(ms).then(() => false)])
+    let answered = false
+    await atMost(Promise.race([this._page.driver.evaluate(world.id, '1').catch(() => {}), world.gone.catch(() => {})]).then(() => { answered = true }), ms)
+    return answered
   }
   /** @internal */ _setWorld(world: World) { this.world?.destroy('Execution context was destroyed, most likely because of a navigation'); this.world = world; this._changed() }
   /** @internal */ _dropWorld(match: (world: World) => boolean, reason = 'Execution context was destroyed, most likely because of a navigation') { if (this.world && match(this.world)) { this.world.destroy(reason); this.world = undefined } }
@@ -168,7 +170,7 @@ export class Frame extends LocatorOwner implements Realm {
     if (!this._live() || this.arriving || !this._page._waited()) return
     const asked = [...this._asked]
     // A page that is stuck in one of them, on a request that the test holds back for instance, can't say so.
-    await Promise.race([this._send('function() { return this.looked() }', [], true, deadline(3000, 3000)).catch(() => {}), sleep(3000)])
+    await atMost(this._send('function() { return this.looked() }', [], true, deadline(3000, 3000)).catch(() => {}), 3000)
     for (const call of asked) this._asked.delete(call)
   }
   /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }

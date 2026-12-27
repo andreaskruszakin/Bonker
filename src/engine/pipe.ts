@@ -110,6 +110,9 @@ export class Pipe {
     return promise
   }
 
+  /** Sends a command whose answer nobody waits for. While `send` has one open, a failing check can't end ahead of time. */
+  tell(method: string, params: Json = {}) { if (!this.closed) this.out.write(JSON.stringify({ id: ++this.nextId, method, params }) + '\0') }
+
   /** A closed tab never answers what it was asked, so its open commands fail here. */
   abandon(owner: string) {
     for (const [id, pending] of this.pending) if (pending.owner === owner) { this.pending.delete(id); pending.reject(new ProtocolError(pending.method, 'Target page, context or browser has been closed')) }
