@@ -174,6 +174,10 @@ export class Frame extends LocatorOwner implements Realm {
     for (const call of asked) this._asked.delete(call)
   }
   /** @internal */ async _film(call: 'begin' | 'seek' | 'end', t: number) { await this._call(`function(t) { return this.film.${call}(t) }`, [{ value: t }], true, deadline(60_000, 60_000)) }
+  /** Forgets the page that opened this one, and says whether there was one. Our engine stays out of the page, because
+   *  the next test may first register a selector of its own.
+   * @internal */
+  async _unlink() { return (await this._page.driver.evaluate((await this._world(deadline(undefined, this._page._timeout()))).id, 'Boolean(window.opener) && !(window.opener = null)')).value as boolean }
   /** Runs init scripts in a document that missed them. No script of ours is in there yet, so it finds what they leave.
    * @internal */
   async _catchUp(scripts: string[]) {

@@ -187,7 +187,7 @@ export class BrowserContext implements ContextHost {
       // Opened while the old tab is still there, because the process ends with the last one in it.
       const page = await next.newPage()
       // A tab that a page opened has that page's site for a home, until it goes somewhere itself.
-      if (byPage && await page.evaluate('Boolean(window.opener) && !(window.opener = null)')) await page.goto('about:blank')
+      if (byPage && await page.mainFrame()._unlink()) await page.goto('about:blank')
       await old[0]?.close()
       await next._driver.sweep!(page.driver, [...this.visited])
       if ((await next._driver.cookies()).length) throw new Error('A cookie came back')

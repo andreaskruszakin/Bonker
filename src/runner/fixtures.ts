@@ -54,12 +54,16 @@ type Prepared = { key: string; ready: Promise<Ready | undefined> }
 let spare: Prepared | undefined
 /** The context of the test before, on its way to the next one or the one after that. */
 let renewed: Prepared | undefined
-/** Whether two contexts take turns, so one is made ready while a test runs in the other. The second one has to start
- *  cold: its process compiles the site's scripts once more, which takes longer than it saves in a worker with few
- *  tests. There one context goes from test to test, until a test leaves it in a state that can't be cleared. */
-let turns = true
+/** Whether one context goes from test to test. Otherwise two take turns, so one is made ready while a test runs in the
+ *  other. The second one has to start cold: its process compiles the site's scripts once more, which takes longer than
+ *  it saves in a worker with few tests. Firefox has one in any case, because the next test waits there until the last
+ *  one's page is closed. */
+const single = (browser: Browser) => !uncleared && !clearsSlowly() && (few || browser.browserType().name() === 'firefox')
+let few = false
+/** Set once a test left the only context in a state that can't be cleared. */
+let uncleared = false
 /** Tells a worker about how many tests it will run. */
-export function expectTests(share: number) { turns = share >= 12 }
+export function expectTests(share: number) { few = share < 12 }
 /** The first time a whole Chrome on Windows empties its cache, it takes up to two seconds. With two contexts that happens
  *  while a test runs in the other one. */
 const clearsSlowly = () => process.platform === 'win32' && Boolean(ambient.launchOptions?.channel || ambient.launchOptions?.headless === false)
@@ -112,7 +116,7 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
     await use(options)
     ambient.contextOptions = ambient.opened = undefined
   }, { auto: true, deps: [...contextKeys, 'contextOptions', 'baseURL', 'actionTimeout', 'navigationTimeout', 'testIdAttribute'] }],
-  /** `strict` gives every test a context the browser has just made. Otherwise Chromium passes one on after clearing it. */
+  /** `strict` gives every test a context the browser has just made. Otherwise a test may get the one before it, cleared. */
   isolation: ['auto', { scope: 'worker', option: true }],
   _pair: [async ({ browser, video, isolation, _options }: { browser: Browser; video: any; isolation: string; _options: ContextOptions }, use: Uses, info: TestInfoImpl) => {
     const mode = videoMode(video)
@@ -128,13 +132,13 @@ const builtIn: Record<string, [unknown, FixtureOptions]> = {
       return
     }
     const key = keyOf(_options)
-    const alone = !turns && !clearsSlowly() && isolation !== 'strict' && browser.browserType().name() === 'chromium'
+    const alone = single(browser) && isolation !== 'strict'
     const passed = alone && renewed?.key === key
     if (alone) { drop(spare); spare = renewed; renewed = undefined }
     const ready = await takeSpare(browser, key)
-    if (passed && !ready) turns = true
+    if (passed && !ready) uncleared = true
     const context = ready ? browser._claim(ready.context) : await browser.newContext()
-    if (key !== undefined && !(alone && !turns)) {
+    if (key !== undefined && !(alone && !uncleared)) {
       const fresh = () => quietly(() => browser._spare(_options).then(async (next) => ({ context: next, page: await next.newPage() })))
       const before = renewed
       renewed = undefined

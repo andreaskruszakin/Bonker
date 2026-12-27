@@ -1,5 +1,5 @@
-// Chromium passes a context on from one test to the next after clearing it, because its process has compiled
-// the site's scripts by then. Two contexts take turns, so what a test leaves behind would show up in the test
+// A context is passed on from one test to the next after it is cleared, because its process has compiled the site's
+// scripts by then. Two contexts take turns, so what a test leaves behind would show up in the test
 // after the next. Each group here makes one kind of mess, and then looks for it in the four tests behind it.
 // A worker with few tests has one context for all of them, so the last tests here run the groups again in twos.
 import { execFile } from 'node:child_process'
@@ -178,10 +178,13 @@ const slowly = process.platform === 'win32'
 test.describe('six tests in a row', () => {
   test.skip(({ channel }) => slowly && Boolean(channel), 'a whole Chrome on Windows may take a new context')
   const seen: string[] = []
-  for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context, browser }) => {
+  for (const nth of [1, 2, 3, 4, 5, 6]) test(`share the contexts of the ones before them, ${nth}`, async ({ context, browser, browserName }) => {
     seen.push((context as any)._driver.id)
     test.skip((browser as any)._slowToPass, 'this machine takes too long to pass one on')
-    if (nth === 6) expect(new Set(seen).size).toBe(contexts)
+    if (nth < 6) return
+    // Firefox keeps to one until a test before these has left it in a state that can't be cleared.
+    if (browserName === 'firefox') expect(new Set(seen).size).toBeLessThanOrEqual(contexts)
+    else expect(new Set(seen).size).toBe(contexts)
   })
 })
 
@@ -202,5 +205,5 @@ if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
     const two = names.slice(at, at + 2)
     test(`one context for a test that ${two.join(', and one that ')}`, ({ browserName }) => again(two.map((name) => `after a test that ${name}`), browserName))
   }
-  for (const project of slowly ? ['chromium'] : ['chromium', 'whole-chrome']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
+  for (const project of slowly ? ['chromium', 'webkit', 'firefox'] : ['chromium', 'whole-chrome', 'webkit', 'firefox']) test(`few tests share one context in ${project}`, () => again(['six tests in a row'], project))
 })
