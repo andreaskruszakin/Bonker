@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromium, expect, test as base, webkit, type BrowserContext, type Page } from 'bonker-browser/test'
+import { chromium, expect, firefox, test as base, webkit, type BrowserContext, type Page } from 'bonker-browser/test'
 
 type Site = { url: string; other: string; asked: { path: string; headers: IncomingHttpHeaders }[]; slow: (() => void)[] }
 const test = base.extend<{}, { site: Site }>({
@@ -36,7 +36,6 @@ const test = base.extend<{}, { site: Site }>({
 test.describe.configure({ mode: 'default' })
 /** How many contexts a worker is expected to use. The runs that the last tests start say so. */
 const contexts = Number(process.env.CONTEXTS ?? 2)
-test.skip(({ browserName }) => browserName === 'firefox', 'Firefox gets a new context for every test')
 
 /** Everything a page can find out about the tests before it. */
 async function traces(page: Page, context: BrowserContext, site: Site) {
@@ -60,7 +59,8 @@ async function traces(page: Page, context: BrowserContext, site: Site) {
 const nothing = {
   cookie: '', local: {}, session: {}, name: '', length: 'short', referrer: '', databases: [], caches: [], workers: 0, files: [], location: 'prompt', online: true, ours: ['undefined', 'undefined'], width: 1280, dark: false, zone: Intl.DateTimeFormat().resolvedOptions().timeZone, year: true,
 }
-const first = { url: 'about:blank', pages: 1, workers: 0, cookies: [], seen: [nothing, { ...nothing, length: 'long' }], headers: [] }
+/** The empty page a tab starts with counts as a step back, except in Firefox. */
+const first = (browserName: string) => ({ url: 'about:blank', pages: 1, workers: 0, cookies: [], seen: [nothing, { ...nothing, length: browserName === 'firefox' ? 'short' : 'long' }], headers: [] })
 
 const messes: Record<string, (page: Page, context: BrowserContext, site: Site) => Promise<unknown>> = {
   'fills every kind of storage on two sites': async (page, context, { url, other }) => {
@@ -127,7 +127,7 @@ const messes: Record<string, (page: Page, context: BrowserContext, site: Site) =
 }
 for (const [name, make] of Object.entries(messes)) test.describe(`after a test that ${name}`, () => {
   test('the mess', async ({ page, context, site }) => { await make(page, context, site) })
-  for (const nth of [1, 2, 3, 4]) test(`test ${nth} sees a new context`, async ({ page, context, site }) => { expect(await traces(page, context, site)).toEqual(first) })
+  for (const nth of [1, 2, 3, 4]) test(`test ${nth} sees a new context`, async ({ page, context, site, browserName }) => { expect(await traces(page, context, site)).toEqual(first(browserName)) })
 })
 
 test.describe('a site that asks who it is', () => {
@@ -161,7 +161,7 @@ test('a context is passed on, and one with doubts about it is not', async ({ pag
 })
 
 test('a browser that was too slow to pass a context on is not asked again', async ({ browserName, channel }) => {
-  const slow = await (browserName === 'webkit' ? webkit : chromium).launch({ channel })
+  const slow = await ({ chromium, firefox, webkit })[browserName as 'chromium'].launch({ channel })
   const [one, two] = [await slow.newContext(), await slow.newContext()]
   ;(one as any)._driver.passOn = () => new Promise(() => {})
   expect(await (one as any)._renew()).toBeUndefined()

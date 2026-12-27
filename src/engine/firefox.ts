@@ -45,10 +45,13 @@ export class FirefoxBrowser implements BrowserDriver {
   private attached(sessionId: string, { targetId, browserContextId, openerId }: Json) {
     const context = this.contexts.get(browserContextId)
     if (!context) return
-    const page = new FirefoxPage(this, context, sessionId, targetId, openerId)
+    const { heir } = context
+    context.heir = undefined
+    const page = new FirefoxPage(this, context, sessionId, targetId, heir ? undefined : openerId)
     this.pages.set(targetId, page)
     this.sessions.set(sessionId, page)
     page.host = context.host.pageCreated(page)
+    heir?.(page)
   }
   private detached(sessionId: string, targetId: string) {
     const page = this.pages.get(targetId)
@@ -76,6 +79,11 @@ export class FirefoxBrowser implements BrowserDriver {
     await context.setUp()
     return context
   }
+  /** Tabs that open in its browser context from now on are its own. Gives the last page of the owner before. */
+  adopt(context: FirefoxContext) {
+    this.contexts.set(context.id, context)
+    return [...this.pages.values()].find((page) => page.context.id === context.id)
+  }
   forget(id: string) { this.contexts.delete(id) }
   async close() { await this.pipe.kill() }
   kill() { void this.pipe.kill() }
@@ -99,15 +107,20 @@ class FirefoxContext implements ContextDriver {
   private bound = false
   private routing = false
   private headers?: Record<string, string>
+  readonly clearsByPage = true
+  /** The last page of the owner before, until it has opened our first. */
+  private before?: FirefoxPage
+  /** Takes the tab that opens next, which the page before opens for us. */
+  heir?: (page: FirefoxPage) => void
   constructor(readonly browser: FirefoxBrowser, readonly id: string, readonly options: ContextDriverOptions) {}
   send(method: string, params: Json = {}) { return this.browser.pipe.send(`Browser.${method}`, { ...params, browserContextId: this.id }) }
 
   /** Settings live on the context, so a popup has them before its first document. */
   async setUp() {
-    const { emulation, proxy, login, acceptDownloads, downloadsPath } = this.options
+    const { emulation, proxy, login } = this.options
     const { viewport, screen, deviceScaleFactor, isMobile, hasTouch, userAgent, bypassCSP, ignoreHTTPSErrors, javaScriptEnabled, locale, timezoneId, headers, credentials, offline } = emulation
     const { colorScheme, reducedMotion, forcedColors, contrast } = emulation
-    const jobs = [this.send('setDownloadOptions', { downloadOptions: { behavior: acceptDownloads ? 'saveToDisk' : 'cancel', downloadsDir: downloadsPath } })]
+    const jobs = [this.setDownloads()]
     if (viewport) jobs.push(this.send('setDefaultViewport', { viewport: { viewportSize: viewport, screenSize: screen ?? viewport, deviceScaleFactor: deviceScaleFactor ?? 1, isMobile: Boolean(isMobile) } }))
     if (hasTouch) jobs.push(this.send('setTouchOverride', { hasTouch: true }))
     if (userAgent) jobs.push(this.send('setUserAgentOverride', { userAgent }))
@@ -124,6 +137,7 @@ class FirefoxContext implements ContextDriver {
     jobs.push(this.send('setReducedMotion', { reducedMotion: reducedMotion ?? 'no-preference' }), this.send('setForcedColors', { forcedColors: forcedColors ?? 'none' }), this.send('setContrast', { contrast: contrast ?? 'no-preference' }))
     await Promise.all(jobs)
   }
+  private setDownloads() { return this.send('setDownloadOptions', { downloadOptions: { behavior: this.options.acceptDownloads ? 'saveToDisk' : 'cancel', downloadsDir: this.options.downloadsPath } }) }
   setCredentials(credentials: Emulation['credentials']) { return this.send('setHTTPCredentials', { credentials: credentials?.length ? credentials.map(({ username, password, origin }) => ({ username, password, origin })) : null }) }
   setOffline(offline: boolean) { return this.send('setOnlineOverride', { override: offline ? 'offline' : 'online' }) }
 
@@ -144,9 +158,29 @@ class FirefoxContext implements ContextDriver {
     }
     await Promise.all(jobs)
   }
+  async passOn(options: ContextDriverOptions) {
+    const next = new FirefoxContext(this.browser, this.id, options)
+    // The browser can't be asked what it holds, and it never gives up a binding.
+    next.scripts = this.scripts
+    next.bound = this.bound
+    next.routing = this.routing
+    next.headers = this.headers
+    next.before = this.browser.adopt(next)
+    await Promise.all([next.setDownloads(), next.setGeolocation()])
+    return next
+  }
+  /** Firefox has one cache for all contexts. The others only lose time by that. */
+  async sweep() { await Promise.all([this.clearCookies(), this.browser.pipe.send('Browser.clearCache')]) }
+  /** A tab that a page opens is there in a third of the time, because a new one gets a window of its own. */
+  private async inherit(before: FirefoxPage) {
+    const opened = new Promise<FirefoxPage>((resolve) => { this.heir = resolve })
+    await before.open()
+    return opened
+  }
   async newPage() {
-    const { targetId } = await this.send('newPage')
-    const page = this.browser.page(targetId)!
+    const { before } = this
+    this.before = undefined
+    const page = before ? await this.inherit(before) : this.browser.page((await this.send('newPage')).targetId)!
     try { await page.ready; return page } catch (error) { if (page.crashed) this.browser.drop(page); throw error }
   }
   async cookies() {
@@ -429,6 +463,13 @@ class FirefoxPage implements PageDriver {
   release(objectId: string) {
     const realm = this.bySerial.get(objectId.split('|')[0]!)
     if (realm) this.post('Runtime.disposeObject', { executionContextId: realm.id, objectId: idOf(objectId) })
+  }
+
+  /** Opens a tab that knows nothing of this page. */
+  async open() {
+    const main = [...this.realms.values()].find((realm) => realm.frameId === this.mainFrameId)
+    if (!main) throw new Error(destroyed)
+    await this.evaluate(main, `window.open('about:blank', '_blank', 'noopener')`)
   }
 
   async navigate(frameId: string, url: string, referer?: string) {
