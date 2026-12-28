@@ -199,3 +199,27 @@ test('a message into a frame comes from the page around it', async ({ page }) =>
   // A page may put its own function there.
   expect(await page.evaluate(() => { const own = () => 'own'; window.postMessage = own; return window.postMessage === own })).toBe(true)
 })
+
+// A page can draw a frame larger, smaller, turned or flipped, as a design tool does with what it shows.
+const drawn: Record<string, [around: string, own: string]> = {
+  'as it is': ['', ''],
+  'twice as large': ['transform: scale(2); transform-origin: 0 0', ''],
+  'twice as large by itself': ['', 'transform: scale(2); transform-origin: 0 0'],
+  'at another width than height': ['', 'transform: scale(1.5, 0.8)'],
+  'moved and half as large': ['transform: translate(120px, 40px) scale(0.5)', 'margin: 7px'],
+  'turned': ['transform: rotate(20deg)', 'scale: 1.2'],
+  'flipped': ['', 'transform: scaleX(-1)'],
+}
+for (const [name, [around, own]] of Object.entries(drawn)) test(`a click and a box in a frame that is drawn ${name}`, async ({ page }) => {
+  await page.setContent(`<div style="width: 300px; height: 200px; margin: 60px; ${around}"><iframe style="border: 4px solid; padding: 3px; width: 200px; height: 100px; ${own}" srcdoc="<body style='margin: 0'><button style='position: absolute; left: 20px; top: 30px; width: 50px; height: 20px; padding: 0; border: 0'>Buy</button><script>addEventListener('mousedown', (event) => { document.title = event.target.tagName + ' ' + Math.round(event.clientX) + ' ' + Math.round(event.clientY) })</script>"></iframe></div>`)
+  const button = page.frameLocator('iframe').getByRole('button')
+  await button.click()
+  expect(await page.frames()[1]!.title()).toMatch(/^BUTTON 4[456] (39|40|41)$/)
+  // The middle of the box is the middle of the button, whichever way it is turned.
+  const box = (await button.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  expect(await page.frames()[1]!.title()).toMatch(/^BUTTON 4[456] (39|40|41)$/)
+  const size = { 'as it is': [50, 20], 'twice as large': [100, 40], 'twice as large by itself': [100, 40], 'at another width than height': [75, 16], 'moved and half as large': [25, 10], turned: [64.6, 43.1], flipped: [50, 20] }[name]!
+  expect(Math.abs(box.width - size[0]!)).toBeLessThan(0.6)
+  expect(Math.abs(box.height - size[1]!)).toBeLessThan(0.6)
+})

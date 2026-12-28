@@ -10,6 +10,7 @@ import { filmControl, track } from './motion.ts'
 import { Values } from './values.ts'
 import { named, naming } from './naming.ts'
 import { nearest } from './nearest.ts'
+import { asIs, placeOf, within, type Place } from './place.ts'
 import type { Work } from './work.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
@@ -558,29 +559,21 @@ class Engine extends Values {
     return !readOnly && !isDisabled(target)
   }
   allTexts(steps: Step[], handles: Element[], inner: boolean) { return query(steps, document, handles).map((element) => (inner ? (element as HTMLElement).innerText : element.textContent ?? '')) }
-  /** Where this frame's viewport sits in the top page, when it may look. */
-  frameOffset() {
-    let x = 0
-    let y = 0
+  /** How the top page draws this frame's content, as far up as this frame may look. */
+  framePlace(): { place: Place; partial: boolean } {
+    let place = asIs
     let current: Window = window
     try {
       while (current !== current.parent) {
         const holder = current.frameElement
-        if (!holder) return { x, y, partial: true }
-        const inset = this.frameInset(holder)
-        x += inset.x
-        y += inset.y
+        if (!holder) return { place, partial: true }
+        place = within(placeOf(holder), place)
         current = current.parent
       }
-    } catch { return { x, y, partial: true } }
-    return { x, y, partial: false }
+    } catch { return { place, partial: true } }
+    return { place, partial: false }
   }
-  frameInset(holder: Element) {
-    const rect = holder.getBoundingClientRect()
-    const style = getComputedStyle(holder)
-    const inset = (side: string) => parseFloat((style as any)[`border${side}Width`]) + parseFloat((style as any)[`padding${side}`])
-    return { x: rect.left + inset('Left'), y: rect.top + inset('Top') }
-  }
+  placeOf(holder: Element) { return placeOf(holder) }
 
   /**
    * Gets an element ready to be acted on: there, visible, enabled, still, scrolled into view and
