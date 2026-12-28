@@ -1051,15 +1051,30 @@ class Engine extends Values {
 
   snapshot(options: SnapshotOptions) { return cached(() => snapshot(document.body ?? document.documentElement, options)) }
   refFor(steps: Step[], handles: Element[]) { const element = one(steps, handles, true); return element ? refOf(element) : null }
-  hideCaret(on: boolean, css = '', stopMotion = false) {
-    document.getElementById('__bonker_shot')?.remove()
-    this.restoreMotion?.()
-    this.restoreMotion = undefined
+  /**
+   * Gets the page ready for a picture, and puts it back. A rule for every element would hide the caret too, but
+   * taking it away again makes Chromium draw parts of the page anew, and a curve comes out a shade different. So the
+   * first picture of a still page didn't match the second. Only what can hold a caret is touched.
+   */
+  dress(on: boolean, css = '', caret = false, stopMotion = false) {
+    for (const undo of this.undress.splice(0)) undo()
     if (!on) return
-    const style = document.createElement('style')
-    style.id = '__bonker_shot'
-    style.textContent = css
-    document.documentElement.append(style)
+    const roots: (Document | ShadowRoot)[] = [document]
+    for (const root of roots) for (const element of root.querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot)
+    for (const root of roots) {
+      if (css) {
+        const style = document.createElement('style')
+        style.textContent = css
+        ;(root === document ? document.documentElement : root).append(style)
+        this.undress.push(() => style.remove())
+      }
+      if (caret) for (const field of root.querySelectorAll<HTMLElement>('input,textarea,[contenteditable]')) {
+        const bare = !field.hasAttribute('style')
+        const [value, priority] = [field.style.getPropertyValue('caret-color'), field.style.getPropertyPriority('caret-color')]
+        field.style.setProperty('caret-color', 'transparent', 'important')
+        this.undress.push(() => { field.style.setProperty('caret-color', value, priority); if (bare && !field.style.length) field.removeAttribute('style') })
+      }
+    }
     if (stopMotion) {
       const paused: Animation[] = []
       for (const animation of document.getAnimations()) {
@@ -1068,10 +1083,10 @@ class Engine extends Values {
         if (animation.playbackRate && animation.effect && Number.isFinite(animation.effect.getComputedTiming().endTime as number)) { try { animation.finish() } catch { animation.cancel() } }
         else { paused.push(animation); animation.pause(); animation.currentTime = 0 }
       }
-      this.restoreMotion = () => { for (const animation of paused) if (animation.playState === 'paused') animation.play() }
+      this.undress.push(() => { for (const animation of paused) if (animation.playState === 'paused') animation.play() })
     }
   }
-  private restoreMotion?: () => void
+  private undress: (() => void)[] = []
   /** Jumps every finite animation to its last frame. */
   finishMotion() { let count = 0; for (const animation of document.getAnimations()) if (animation.playState === 'running' && animation.playbackRate && Number.isFinite(animation.effect?.getComputedTiming().endTime as number)) { try { animation.finish(); count++ } catch {} } return count }
   /** The engine draws a fresh frame for a picture by itself, so only fonts are worth a wait. */

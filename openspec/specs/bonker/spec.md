@@ -631,6 +631,16 @@ A command that acts SHALL answer with what changed on the page, console errors a
 - **WHEN** the folder does not allow writing
 - **THEN** the command fails with the reason and an older picture stays as it was
 
+#### Scenario: Two pictures of a page that stands still
+
+- **WHEN** a page has finished drawing and a test takes two pictures of it
+- **THEN** both files hold the same bytes, and a page without a field sees no change to its elements
+
+#### Scenario: A style for the picture and a shadow root
+
+- **WHEN** a test asks for a screenshot with `style` and the page has an open shadow root
+- **THEN** the style counts inside it too, and is gone after the picture
+
 ### Requirement: Before and after pictures match in size and state
 
 `bonker proof after` SHALL repeat the widths, themes and steps that `bonker proof before` recorded, and save each pair side by side.

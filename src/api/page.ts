@@ -782,10 +782,9 @@ export class Page extends LocatorOwner implements PageHost {
     await this.main._arrived()
     const type = options.type ?? (/\.jpe?g$/i.test(options.path ?? '') ? 'jpeg' : /\.webp$/i.test(options.path ?? '') ? 'webp' : 'png')
     const still = options.animations === 'disabled'
-    const css = [options.caret === 'initial' ? '' : '*:not(#bonker-a#bonker-b){caret-color:transparent!important}', options.style ?? ''].join('\n')
     const limit = deadline(options.timeout, this._timeout() || 30_000)
     const frames = this.frames()
-    const dress = (on: boolean) => Promise.all(frames.map((frame) => frame._call('function(on, css, still) { this.hideCaret(on, css, still); return on ? this.painted() : true }', [{ value: on }, { value: css }, { value: still }], true, deadline(5000, 5000)).catch(() => {})))
+    const dress = (on: boolean) => Promise.all(frames.map((frame) => frame._call('function(on, css, caret, still) { this.dress(on, css, caret, still); return on ? this.painted() : true }', [{ value: on }, { value: options.style ?? '' }, { value: options.caret !== 'initial' }, { value: still }], true, deadline(5000, 5000)).catch(() => {})))
     const work = async () => {
       await dress(true)
       const covers = options.mask?.length ? await this.cover(options.mask, options.maskColor ?? '#FF00FF') : undefined
