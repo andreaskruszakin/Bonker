@@ -34,5 +34,8 @@ test('a project is read from its own paths, and a failure points at the line', a
   expect(text).toMatch(/at .*specs\/shop\/cart\.check\.ts:7:\d+/)
   expect(text).not.toContain('file:')
   expect(code).toBe(1)
-  expect((await bonker(`${join('specs', 'shop', 'cart.check.ts')}:5`)).text).toContain('1 passed')
+  // The place it prints is written from where the command ran, so it can be opened, and given back to run that test alone.
+  const place = `${join('specs', 'shop', 'cart.check.ts')}:5:1`
+  expect(text).toContain(`${place} › adds up`)
+  expect((await bonker(place)).text).toContain('1 passed')
 })

@@ -111,6 +111,17 @@ A page SHALL be able to read files and blobs while a test routes its requests.
 - **WHEN** the joined browser keeps that frame in a process of its own
 - **THEN** a test finds, fills and clicks controls in it as in any other frame
 
+#### Scenario: A busy frame with a process of its own
+
+- **GIVEN** a page and a frame of another origin in Chromium, both sent with the header `Origin-Agent-Cluster: ?1`
+- **WHEN** a script keeps the frame busy for 400 ms at a time
+- **THEN** the timers of the page around it go on
+
+#### Scenario: A window of another origin
+
+- **WHEN** `page.evaluate` returns the window of a frame from another origin, by itself, in a list or in an object
+- **THEN** an empty object stands in its place, and nothing is thrown
+
 #### Scenario: A press on a frame that draws late
 
 - **WHEN** a click, a press or a tap goes to a point, and a frame from another site lies there that has not drawn anything yet
@@ -342,6 +353,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 
 - **WHEN** the element is inside something `inert`, or has `pointer-events: none`
 - **THEN** the error names the element that carries it
+
+#### Scenario: The place of a failing test
+
+- **WHEN** a config keeps its tests in `e2e` and one of them fails
+- **THEN** the terminal names it as `e2e/cart.spec.ts:7:1`, from the folder the command ran in, and `bonker test e2e/cart.spec.ts:7:1` runs it alone
 
 #### Scenario: The same failure in another browser
 

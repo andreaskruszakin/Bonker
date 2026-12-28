@@ -83,8 +83,8 @@ const chromiumArgs = (options: StartOptions) => [
   '--disable-client-side-phishing-detection', '--disable-component-extensions-with-background-pages', '--disable-component-update',
   '--disable-default-apps', '--disable-dev-shm-usage', '--disable-extensions', '--disable-hang-monitor', '--disable-ipc-flooding-protection',
   '--disable-popup-blocking', '--disable-prompt-on-repost', '--disable-search-engine-choice-screen', '--disable-infobars', '--allow-pre-commit-input',
-  // One process per tab: every frame answers on the page's own session.
-  '--disable-site-isolation-trials',
+  // Without `site-per-process` a page's frames share its process and answer on its session. One that asks for a process
+  // of its own, with the header `Origin-Agent-Cluster: ?1`, still gets it, and can be as busy as it likes.
   // DeferRendererTasksAfterInput holds a page's timers and messages back after every click and key until a frame
   // is on the screen. Nobody watches this screen, and each click cost 16 ms.
   '--disable-features=AcceptCHFrame,AvoidUnnecessaryBeforeUnloadCheckSync,DeferRendererTasksAfterInput,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,IsolateOrigins,site-per-process,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,Translate,AutoDeElevate,OptimizationHints,RenderDocument,AvoidCorsURLLoaderRestartOnRedirect,TcpPortRandomizationWin,HttpsFirstBalancedModeAutoEnable',
