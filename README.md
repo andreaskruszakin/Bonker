@@ -70,6 +70,7 @@ That test had 30 seconds. Bonker stopped as soon as nothing was left that could 
 
 We read a month of our own agents' logs before writing this part. They had waited 79 hours for tests, half of that on runs that failed, and half of the runs repeated the file that had just run. Four commands came out of it:
 
+- **`bonker run record.mjs`** runs a script written for Playwright as it is, wherever it imports Playwright from.
 - **`bonker test --only-changed`** runs the tests your change can touch. Edit the cart and it runs the tests that opened the cart, because Bonker remembers which source files each test's page loaded. That needs a server that sends every file on its own, as Vite does in development. Playwright's switch of the same name looks at the imports of the test files alone.
 - **`bonker test --warm`** keeps your dev server up between runs. It goes away after 10 minutes without a run or a visitor, or when the config or a dependency changes.
 - **`bonker test --hold`** leaves the page of the first failed test open. `bonker look`, `click` and `shot` then work on it, right where the test stopped.

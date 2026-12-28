@@ -42,6 +42,7 @@ Every action answers with what changed, console errors and failed requests.
   bonker sessions                   what is open
 
   bonker test [files...]            run a project's tests, Playwright files included. bonker test --help
+  bonker run <script> [arguments]   a script written for Playwright, as it is, on Bonker
   bonker trace <trace.zip>          what a recorded test did and where it failed, as text
   bonker flaky <file:line>          why a test only sometimes passes: alone, on a slow machine, next to others
       --times 30  --project webkit      10 times each way without it, and it stops once it knows

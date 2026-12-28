@@ -41,6 +41,20 @@ for an agent typing commands and for a suite of test files.
 - **WHEN** a page or `page.evaluate` posts a message into a frame of that page
 - **THEN** the frame hears it from the page, with the page as `event.source`
 
+### Requirement: Playwright scripts run unchanged
+
+`bonker run` SHALL run a script that imports Playwright, by name or by the place it is installed at, on Bonker.
+
+#### Scenario: A script outside any project
+
+- **WHEN** a script imports `/work/app/node_modules/playwright/index.mjs` and someone types `bonker run` with its name
+- **THEN** Bonker drives the browser and the script needs no change
+
+#### Scenario: Arguments and exit code
+
+- **WHEN** someone types `bonker run say.mjs --help` and the script ends with 3
+- **THEN** the script reads `--help` as its own argument, and the command exits with 3
+
 ### Requirement: Traffic can be recorded and played back
 
 `recordHar` SHALL write the requests of a context to a `.har` or `.zip` file, and `routeFromHAR` SHALL answer a page or a context from one.
