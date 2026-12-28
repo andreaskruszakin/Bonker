@@ -63,3 +63,35 @@ test('a page can draw with WebGL, with or without a graphics card, and the pictu
   const saved = Buffer.from(encodePng({ width: 40, height: 40, data: new Uint8Array(6400).map((_, i) => [0, 153, 0, 255][i % 4]!) }))
   expect(compare(saved, await page.locator('canvas').screenshot({ scale: 'css' }))).toBe(0)
 })
+test('a picture leaves a page without fields as it was', async ({ page }) => {
+  await page.setContent('<main style="width:200px;height:80px">Still</main>')
+  await page.evaluate(() => {
+    const seen = (window as any).seen = [] as string[]
+    new MutationObserver((changes) => { for (const { type, target } of changes) seen.push(`${type} ${target.nodeName}`) }).observe(document, { attributes: true, childList: true, subtree: true })
+  })
+  for (const animations of ['allow', 'disabled'] as const) await page.locator('main').screenshot({ animations })
+  // Playwright wakes WebKit's animations with an empty style in the head, which draws nothing.
+  expect(await page.evaluate(() => (window as any).seen.filter((line: string) => !line.endsWith(' HEAD')))).toEqual([])
+})
+test('a picture hides the caret in a field and gives the field its own back', async ({ page }) => {
+  await page.setContent('<input id="own" style="caret-color:red" autofocus><input id="bare"><div id="host"></div>')
+  await page.evaluate(() => {
+    document.querySelector('#host')!.attachShadow({ mode: 'open' }).innerHTML = '<style>input{caret-color:lime}</style><input>'
+    const seen = (window as any).seen = new Set<string>()
+    const look = () => { for (const field of [...document.querySelectorAll('input'), document.querySelector('#host')!.shadowRoot!.querySelector('input')!]) seen.add(`${field.id || 'inside'} ${getComputedStyle(field).caretColor}`) }
+    for (const root of [document, document.querySelector('#host')!.shadowRoot!]) new MutationObserver(look).observe(root, { attributes: true, childList: true, subtree: true })
+  })
+  await page.screenshot()
+  expect(await page.evaluate(() => [...(window as any).seen].filter((line: string) => line.endsWith('rgba(0, 0, 0, 0)')).sort())).toEqual(['bare rgba(0, 0, 0, 0)', 'inside rgba(0, 0, 0, 0)', 'own rgba(0, 0, 0, 0)'])
+  await expect(page.locator('#own')).toHaveCSS('caret-color', 'rgb(255, 0, 0)')
+  await expect(page.locator('#host input')).toHaveCSS('caret-color', 'rgb(0, 255, 0)')
+  expect(await page.locator('#bare').evaluate((field) => (field as HTMLElement).style.length)).toBe(0)
+})
+test('the style of a picture reaches into a shadow root', async ({ page }) => {
+  await page.setContent('<div id="host"></div>')
+  await page.evaluate(() => { document.querySelector('#host')!.attachShadow({ mode: 'open' }).innerHTML = '<style>p{margin:0;width:60px;height:40px;background:red}</style><p></p>' })
+  const plain = await page.locator('#host').screenshot()
+  const styled = await page.locator('#host').screenshot({ style: 'p{background:blue}' })
+  expect(styled.equals(plain)).toBe(false)
+  expect((await page.locator('#host').screenshot()).equals(plain)).toBe(true)
+})
