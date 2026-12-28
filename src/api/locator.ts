@@ -5,6 +5,7 @@ import type { MouseButton, Rect } from '../engine/driver.ts'
 import { scratch } from '../engine/scratch.ts'
 import type { RoleQuery, Step } from '../page/select.ts'
 import type { Expectation, TargetOptions } from '../page/engine.ts'
+import { boxOnPage, onPage } from '../page/place.ts'
 import type { TrackRequest, MotionSample, Declared } from '../page/motion.ts'
 import { deadline, functionText, isGone, isRegExp, packMatch, sleep, TimeoutError, type Deadline, type Pattern } from './util.ts'
 import { payloadOf, type FilePayload } from './network.ts'
@@ -292,8 +293,7 @@ export class Locator extends LocatorOwner {
     const limit = this.limit(options.timeout)
     const { done, frame } = await this.must<Rect | null>('locator.boundingBox', 'read', (left) => ['box', undefined, left], limit)
     if (!done || !frame._parent) return done
-    const { x, y } = await frame._offset()
-    return { ...done, x: done.x + x, y: done.y + y }
+    return boxOnPage(await frame._place(), done)
   }
   private async evaluateSteps(fn: any, arg: any, all: boolean, limit: Deadline) {
     if (typeof fn === 'string') fn = new Function('element', `const value = (${fn}); return typeof value === 'function' ? value(element) : value`)
@@ -398,9 +398,9 @@ export class Locator extends LocatorOwner {
         const own = done.own && !frame._parent
         if (!own && (await Promise.all([page.mainFrame()._shown(), frame._parent && frame._shown()])).some(Boolean)) continue
         if (options.trial) { await frame._ask('landed', [], () => []).catch(() => {}); return }
-        const offset = frame._parent ? await this.offset(frame, done, limit) : { x: 0, y: 0 }
+        const spot = frame._parent ? await this.spot(frame, done, limit) : done
         if (page._slowMo) await sleep(page._slowMo)
-        await act(done.x + offset.x, done.y + offset.y, own)
+        await act(spot.x, spot.y, own)
         if (options.force) break
         const landed = await frame[target.guard === 'hover' ? '_call' : '_send']('function() { return this.landed() }', [], true, deadline(5000, 5000)).then(({ value }) => value, (error) => { if (isGone(error) || frame._detached || error instanceof TimeoutError) return true; throw error })
         if (landed === true) break
@@ -410,13 +410,13 @@ export class Locator extends LocatorOwner {
     } finally { if (before) await page.keyboard.hold(before) }
     if (!options.noWaitAfter) await page._afterAction(limit)
   }
-  /** Where the frame is once the point can be seen. A frame in another process has to ask its parent to scroll, and that takes a moment. */
-  private async offset(frame: Frame, { x, y }: { x: number; y: number }, limit: Deadline) {
+  /** Where a point in a frame is on the page, once it can be seen. A frame in another process has to ask its parent to scroll, and that takes a moment. */
+  private async spot(frame: Frame, point: { x: number; y: number }, limit: Deadline) {
     const page = this.page()
     const { width, height } = page.viewportSize() ?? await page.mainFrame().evaluate(() => ({ width: innerWidth, height: innerHeight }))
     for (let look = 0; ; look++) {
-      const at = await frame._offset()
-      if ((x + at.x >= 0 && y + at.y >= 0 && x + at.x <= width && y + at.y <= height) || look === 50 || limit.over()) return at
+      const at = onPage(await frame._place(), point)
+      if ((at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height) || look === 50 || limit.over()) return at
       await sleep(20)
     }
   }

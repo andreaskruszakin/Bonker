@@ -2,7 +2,7 @@
 
 ## 29-12-2026
 
-- Version 0.4.12. `bonker run` starts a Playwright script on Bonker, and four differences from Playwright are gone. They came up while two of our websites moved their tests over.
+- Version 0.4.12. `bonker run` starts a Playwright script on Bonker, and five differences from Playwright are gone. They came up while two of our websites moved their tests over.
 - A request that a route lets through goes to the server. In Chromium Bonker keeps the cache on while a route exists, so `route.continue()` could hand the page an answer from the cache that was up to `max-age` old, where Playwright asks the server each time. A test that waits for a number to change waited in vain. The request now carries `cache-control: no-cache`, as it does when the browser's cache is off, and files that no route matches still come from the cache (`proceed` in `src/engine/chromium.ts`).
 - The first picture of a page matches the next one. Bonker hid the caret with a rule for every element, and taking that rule away made Chromium draw parts of the page anew, where a curve could come out a shade different. A test that compares two pictures byte for byte failed 6 of 6 times on Bonker and never on Playwright. The caret is hidden in the fields themselves now, those in a shadow root included, and a page without a field stays untouched (`dress` in `src/page/engine.ts`).
 - `style` in a screenshot reaches into shadow roots, as it does in Playwright.
@@ -11,6 +11,7 @@
 - A script that imports Playwright by the file it is installed at, such as `/work/app/node_modules/playwright/index.mjs`, gets Bonker too. Agents write such scripts outside a project, where the name alone finds nothing (`byPath` in `src/runner/loader.ts`).
 - The test that waits for a slow clearing allows for GitHub's slowest Windows machine (`tests/api/early.spec.ts`). Closing one page took more than ten seconds there, and the test failed although Bonker did what it should.
 - Playwright gets three more tries at a test in the run that asks whether it behaves as Bonker's tests say (`tests/playwright.config.ts`). On GitHub's slow machines it crashed once and took one picture too early, and each held up a release of ours.
+- Clicks and boxes are right in a frame that the page draws larger, smaller, turned or flipped, as a design tool does with the pages it shows. Bonker added the frame's corner to the point and left the scale out, so a click in a frame at twice its size missed, and `boundingBox()` gave the size from before the scale. The place of a frame now holds every transform and zoom around it (`placeOf` in `src/page/place.ts`).
 
 ## 28-12-2026
 

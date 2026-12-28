@@ -216,6 +216,11 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** a new page sends a request before the browser has reported the page itself, as Firefox does now and then
 - **THEN** the request counts as on its way until its answer is there
 
+#### Scenario: A frame drawn at another size
+
+- **WHEN** a page draws a frame scaled, turned or flipped and a test clicks a button in it
+- **THEN** the press lands on the button, and `boundingBox()` gives the box as the page shows it
+
 #### Scenario: A control that arrives late
 
 - **WHEN** a test clicks a button that appears after 300 ms
