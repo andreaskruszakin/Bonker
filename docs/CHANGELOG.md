@@ -1,5 +1,11 @@
 # Changelog
 
+## 28-12-2026
+
+- Version 0.4.10. Something that is just moving in no longer counts as still before it has moved.
+- A browser starts an animation a frame or more after the element is there, and later still while the page is busy. Until then the element stands at the first position of its animation, and Bonker took that for standing still. `scrollIntoViewIfNeeded` and a picture of an element came too early: with a panel that grows in over 220 ms, 45 of 200 times in Chromium and 14 of 200 in Firefox, and a picture could show the panel at 96% of its size. Playwright was right every time. A movement that the browser hasn't started now counts as movement (`still` in `src/page/engine.ts`). Clicks and hovers were right before, because they wait for the end of the movement. A test of our design system found this, and `tests/api/entrance.parity.spec.ts` fails on 0.4.9.
+- The browser of a worker that was killed ends with it (`browsers` in `src/engine/pipe.ts`, `Worker` in `src/runner/run.ts`). It was left to end by itself, and one that hangs never did. A slow Firefox went on writing for seconds, so a folder of it could stay in the temp folder although 0.4.8 waits for that. The run knows every worker's browsers now and ends them.
+
 ## 27-12-2026
 
 - Version 0.4.9. A check that can't pass no longer sits out its whole timeout on a slow machine.

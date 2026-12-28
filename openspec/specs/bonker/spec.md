@@ -206,6 +206,11 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** the click waits for a movement and the machine draws two frames with the same time on them
 - **THEN** those two frames don't count as standing still, and the click waits on
 
+#### Scenario: A movement the browser hasn't started
+
+- **WHEN** an element has just appeared with an entrance animation, the browser hasn't drawn its first step, and a test scrolls to the element or takes its picture
+- **THEN** the element counts as moving, and the picture shows it where the animation ends
+
 #### Scenario: A control under something else
 
 - **WHEN** another element covers the button until the timeout
@@ -705,6 +710,11 @@ Every browser, background session and web server that Bonker starts SHALL end wi
 
 - **WHEN** someone presses Ctrl+C while a test has a page open and a web server is up
 - **THEN** the run exits with 130, and its browsers and web servers are gone
+
+#### Scenario: A worker that is killed
+
+- **WHEN** a worker of a run gets a SIGKILL, and its browser hangs or is slow to close
+- **THEN** the run ends that browser, and nothing of it stays in the temp folder
 
 #### Scenario: A run that is killed
 

@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { globToRegExp } from '../api/util.ts'
 import { scratch } from '../engine/scratch.ts'
+import { endGroup } from '../engine/tree.ts'
 import { findConfig, loadConfig, type FullConfig, type FullProject, type Overrides } from './config.ts'
 import { wants } from './fixtures.ts'
 import type { Annotation, Attachment, Status, StepRecord, TestError } from './info.ts'
@@ -26,6 +27,8 @@ export type FromWorker =
   | { kind: 'done'; broken: boolean }
   | { kind: 'held'; session?: string }
   | { kind: 'fatal'; error: TestError }
+/** A browser of the worker's that has started or ended. */
+export type BrowserNews = { kind: 'browser'; pid: number; alive: boolean }
 
 export type Result = { retry: number; workerIndex: number; parallelIndex: number; status: Status; duration: number; startTime: number; errors: TestError[]; attachments: Attachment[]; stdout: string[]; stderr: string[]; annotations: Annotation[]; steps: StepRecord[] }
 /** One test in one project. */
@@ -455,6 +458,7 @@ class Worker {
   private readonly inbox: FromWorker[] = []
   private waiting?: (message: FromWorker) => void
   private ended = false
+  private readonly browsers = new Set<number>()
   private readonly exited: Promise<void>
   constructor(readonly index: number, readonly parallelIndex: number, readonly project: number, detached = false) {
     this.child = fork(fileURLToPath(new URL('./worker.js', import.meta.url)), [], {
@@ -462,9 +466,15 @@ class Worker {
     })
     this.child.stdout!.on('data', (data) => this.onOutput('stdout', String(data)))
     this.child.stderr!.on('data', (data) => this.onOutput('stderr', String(data)))
-    this.child.on('message', (message: FromWorker) => this.deliver(message))
+    this.child.on('message', (message: FromWorker | BrowserNews) => { if (message.kind === 'browser') this.browsers[message.alive ? 'add' : 'delete'](message.pid); else this.deliver(message) })
     this.child.on('error', () => {})
-    this.exited = new Promise((done) => this.child.once('exit', (code, signal) => { this.gone = true; if (!this.ended) this.deliver({ kind: 'fatal', error: { message: `Error: worker process exited unexpectedly (code=${code}, signal=${signal})` } }); done() }))
+    this.exited = new Promise((done) => this.child.once('exit', (code, signal) => {
+      this.gone = true
+      // A browser whose worker was killed ends by itself, and a slow one writes to its folder for seconds until then.
+      if (signal) for (const pid of this.browsers) endGroup(pid)
+      if (!this.ended) this.deliver({ kind: 'fatal', error: { message: `Error: worker process exited unexpectedly (code=${code}, signal=${signal})` } })
+      done()
+    }))
   }
   private deliver(message: FromWorker) { if (this.waiting) { const next = this.waiting; this.waiting = undefined; next(message) } else this.inbox.push(message) }
   next(): Promise<FromWorker> { const message = this.inbox.shift(); return message ? Promise.resolve(message) : new Promise((done) => { this.waiting = done }) }

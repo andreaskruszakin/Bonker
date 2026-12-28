@@ -215,7 +215,8 @@ test.describe('six tests in a row', () => {
 })
 
 if (!process.env.CONTEXTS) test.describe('in a run of its own', () => {
-  test.describe.configure({ mode: 'parallel' })
+  // Each is a whole run with a browser to start. On GitHub's Windows machines Firefox needs 20 s for one, and sometimes 30.
+  test.describe.configure({ mode: 'parallel', timeout: 90_000 })
   test.skip(({ channel }) => Boolean(channel), 'these start the whole Chrome themselves')
   const again = async (titles: string[], project: string) => {
     const folder = mkdtempSync(join(tmpdir(), 'bonker-renewed-'))
