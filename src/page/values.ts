@@ -54,8 +54,10 @@ export class Values {
       }
       seen.set(value, seen.size)
       if (Array.isArray(value)) return value.map(write)
-      const keys = Object.keys(value)
-      if (!keys.length && typeof value.toJSON === 'function') { try { return write(value.toJSON()) } catch { /* fall through to an empty object */ } }
+      let keys: string[]
+      try { keys = Object.keys(value) } catch { return { $b: 'u' } }
+      // The window of a frame from another origin lets nobody ask what it has, so it ends up as an empty object.
+      if (!keys.length) try { if (typeof value.toJSON === 'function') return write(value.toJSON()) } catch { /* an empty object */ }
       const out: any = {}
       for (const key of keys) { let item; try { item = value[key] } catch { continue } out[key] = write(item) }
       return out
