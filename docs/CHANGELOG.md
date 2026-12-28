@@ -5,6 +5,8 @@
 - `bonker run record.mjs` runs a script written for Playwright on Bonker, as it is, with its arguments, its input and its exit code. It took `node --import` and the full path of a file in Bonker's package until now (`runScript` in `src/runner/script.ts`).
 - A script that imports Playwright by the file it is installed at, such as `/work/app/node_modules/playwright/index.mjs`, gets Bonker too. Agents write such scripts outside a project, where the name alone finds nothing (`byPath` in `src/runner/loader.ts`).
 
+- A page opened right after a resize is read without a wait for its next frame (`travel` in `src/api/frame.ts` and `src/api/page.ts`). The wait is for what a page does about its new size, and it carried over to the next page, which has that size from the start. A page with a heavy 3D scene can take seconds to its next frame. A test of one of our projects that opens a page at seven widths ran about 15% faster.
+
 ## 28-12-2026
 
 - Version 0.4.11. Two faults with frames of another origin, both found by running the browser checks of Everytake, our board of screens, on Bonker. They are 209 checks written for Playwright as a library, and only the import line was changed.

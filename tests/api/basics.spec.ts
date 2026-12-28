@@ -138,6 +138,30 @@ test('the next look after a resize or a wheel sees what the page did about it', 
   await page.mouse.wheel(0, 200)
   expect(await page.locator('p').textContent()).toBe('wheeled')
 })
+// A new page is laid out at the new size from the start, and a heavy one can take seconds to its next frame.
+for (const [name, go] of [['goto', (page) => page.goto('http://size.test/next')], ['reload', (page) => page.reload()]] as [string, (page: Page) => Promise<unknown>][]) test(`a look after a resize and a ${name} waits for no frame`, async ({ page }) => {
+  await page.route('http://size.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<p>Hello</p>' }))
+  await page.goto('http://size.test/')
+  const { driver } = page as any
+  const call = driver.call.bind(driver)
+  /** What Bonker asked the page in its next frame, its own look at whether the page has settled included. */
+  let inFrame = 0
+  driver.call = (helper: unknown, declaration: string, ...rest: unknown[]) => { if (declaration.includes('this.inFrame(')) inFrame++; return call(helper, declaration, ...rest) }
+  await page.setViewportSize({ width: 390, height: 800 })
+  await go(page)
+  expect(await page.evaluate(() => innerWidth)).toBe(390)
+  expect(inFrame).toBe(0)
+  await page.setViewportSize({ width: 500, height: 800 })
+  expect(await page.evaluate(() => innerWidth)).toBe(500)
+  expect(inFrame).toBe(1)
+})
+test('a look after a resize and a goto to a part of the same page still sees what the page did about the size', async ({ page }) => {
+  await page.route('http://size.test/', (route) => route.fulfill({ contentType: 'text/html', body: `<p id="part">wide</p><script>addEventListener('resize', () => requestAnimationFrame(() => { document.querySelector('p').textContent = 'narrow' }))</script>` }))
+  await page.goto('http://size.test/')
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.goto('http://size.test/#part')
+  expect(await page.locator('p').textContent()).toBe('narrow')
+})
 test('focusing something off screen is over once the page has scrolled to it', async ({ page }) => {
   await page.setContent(`<main style="height:400px;overflow:auto"><button>Top</button><div style="height:3000px"></div><button>Far</button></main>`)
   const top = () => page.evaluate(() => document.querySelector('main')!.scrollTop)

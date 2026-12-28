@@ -526,12 +526,17 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 
 ### Requirement: A look at the page sees the last action's result
 
-After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting. When the page is known to hear something in that frame, Bonker waits up to 2 seconds for it, and otherwise 20 ms. An assertion SHALL look at once and keep looking.
+After a click, a key, a wheel or a resize, Bonker SHALL read the page inside its next frame, after the page's own frame callbacks and before painting. When the page is known to hear something in that frame, Bonker waits up to 2 seconds for it, and otherwise 20 ms. An assertion SHALL look at once and keep looking. A `goto` or a reload that brings a new document ends the wait for a frame, because that document has the new size from the start.
 
 #### Scenario: Reading right after a click
 
 - **WHEN** a test clicks a tab and reads the panel's text on the next line
 - **THEN** the text is the one the click brought up
+
+#### Scenario: Reading a page that was opened after a resize
+
+- **WHEN** a test sets the size of the window, goes to another page and reads something there
+- **THEN** Bonker asks the page without waiting for its next frame
 
 ### Requirement: A page that is gone says so
 
