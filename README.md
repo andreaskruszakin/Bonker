@@ -214,7 +214,7 @@ Your tests can notice these:
 | A check that can't pass | Waits for the whole timeout | Fails when nothing is left to wait for | `--patient` |
 | A check that passes, such as `toBeVisible` | Looks again after 100, 250 and 500 ms | Passes in the frame it becomes true | Not possible |
 | Order with several workers | As in the files | The longest test goes first | `--workers 1` |
-| A page that a test routes, Chromium | Turns the browser's cache off | Keeps it, and the route still sees every request it matches | Not possible |
+| A page that a test routes, Chromium | Turns the browser's cache off | Keeps it for everything else. A request the route matches reaches the route and then the server | Not possible |
 
 The first three don't apply in a window you can see, or in a browser Bonker didn't start.
 

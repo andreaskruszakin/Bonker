@@ -1,5 +1,9 @@
 # Changelog
 
+## 29-12-2026
+
+- A request that a route lets through goes to the server. In Chromium Bonker keeps the cache on while a route exists, so `route.continue()` could hand the page an answer from the cache that was up to `max-age` old, where Playwright asks the server each time. A test that waits for a number to change waited in vain. The request now carries `cache-control: no-cache`, as it does when the browser's cache is off, and files that no route matches still come from the cache (`proceed` in `src/engine/chromium.ts`).
+
 ## 28-12-2026
 
 - Version 0.4.11. Two faults with frames of another origin, both found by running the browser checks of Everytake, our board of screens, on Bonker. They are 209 checks written for Playwright as a library, and only the import line was changed.
