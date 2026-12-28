@@ -20,7 +20,7 @@
 #endif
 
 /* These have no open page to talk to, or do more than one thing. */
-static const char *const elsewhere[] = {"test", "help", "mcp", "doctor", "trace", "flaky", "servers", "sessions", "do", "proof", NULL};
+static const char *const elsewhere[] = {"test", "run", "help", "mcp", "doctor", "trace", "flaky", "servers", "sessions", "do", "proof", NULL};
 
 static int starts(const char *text, const char *with) { return !strncmp(text, with, strlen(with)); }
 

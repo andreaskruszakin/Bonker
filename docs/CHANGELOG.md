@@ -1,5 +1,10 @@
 # Changelog
 
+## 29-12-2026
+
+- `bonker run record.mjs` runs a script written for Playwright on Bonker, as it is, with its arguments, its input and its exit code. It took `node --import` and the full path of a file in Bonker's package until now (`runScript` in `src/runner/script.ts`).
+- A script that imports Playwright by the file it is installed at, such as `/work/app/node_modules/playwright/index.mjs`, gets Bonker too. Agents write such scripts outside a project, where the name alone finds nothing (`byPath` in `src/runner/loader.ts`).
+
 ## 28-12-2026
 
 - Version 0.4.11. Two faults with frames of another origin, both found by running the browser checks of Everytake, our board of screens, on Bonker. They are 209 checks written for Playwright as a library, and only the import line was changed.

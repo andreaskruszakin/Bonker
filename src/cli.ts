@@ -53,6 +53,8 @@ async function main() {
     const { runTests } = await import('./runner/run.ts')
     return runTests(parseTest(rest), new URL('./shim.js', import.meta.url).href)
   }
+  // What follows the script belongs to the script, --help included.
+  if (command === 'run' && rest[0] !== '--help') return (await import('./runner/script.ts')).runScript(rest)
   if (!command || ['help', '--help', '-h'].includes(command) || rest.includes('--help')) { const { help, helpFor } = await import('./help.ts'); const about = command === 'help' ? rest[0] : command; process.stdout.write((about && helpFor(about)) ?? help); return 0 }
   if (command === '--version' || command === '-v') { process.stdout.write(`${await version()}\n`); return 0 }
   if (command === 'mcp') { const { mcp } = await import('./agent/mcp.ts'); await mcp(await version()); return 0 }
