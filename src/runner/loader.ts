@@ -6,6 +6,8 @@ import { dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ours = new Set(['@playwright/test', 'playwright/test', 'playwright', 'playwright-core', 'bonker', 'bonker/test', 'bonker-browser', 'bonker-browser/test'])
+// A script outside a project often names Playwright by where it is installed.
+const byPath = /[\\/]node_modules[\\/](?:@playwright[\\/]test|playwright|playwright-core)(?:[\\/](?:(?:index|test)(?:\.m?js)?)?)?(?:\?.*)?$/
 const extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts', '.cjs', '.cts', '.json']
 const swaps: Record<string, string[]> = { '.js': ['.ts', '.tsx', '.jsx'], '.mjs': ['.mts'], '.cjs': ['.cts'], '.jsx': ['.tsx'] }
 const isFile = (path: string) => { try { return statSync(path).isFile() } catch { return false } }
@@ -117,7 +119,7 @@ export function installLoader(entry: string) {
   try { module.enableCompileCache?.() } catch { /* only a speed-up */ }
   module.registerHooks({
     resolve(specifier, context, next) {
-      if (ours.has(specifier)) return { url: entry, shortCircuit: true }
+      if (ours.has(specifier) || byPath.test(specifier)) return { url: entry, shortCircuit: true }
       const from = context.parentURL?.startsWith('file:') ? fileURLToPath(context.parentURL.replace(/\?.*$/, '')) : undefined
       if (from && !context.parentURL!.includes('/node_modules/')) {
         const relative = specifier.startsWith('./') || specifier.startsWith('../') || specifier === '.' || specifier === '..'

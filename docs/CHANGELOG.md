@@ -3,6 +3,11 @@
 ## 29-12-2026
 
 - A request that a route lets through goes to the server. In Chromium Bonker keeps the cache on while a route exists, so `route.continue()` could hand the page an answer from the cache that was up to `max-age` old, where Playwright asks the server each time. A test that waits for a number to change waited in vain. The request now carries `cache-control: no-cache`, as it does when the browser's cache is off, and files that no route matches still come from the cache (`proceed` in `src/engine/chromium.ts`).
+- The first picture of a page matches the next one. Bonker hid the caret with a rule for every element, and taking that rule away made Chromium draw parts of the page anew, where a curve could come out a shade different. A test that compares two pictures byte for byte failed 6 of 6 times on Bonker and never on Playwright. The caret is hidden in the fields themselves now, those in a shadow root included, and a page without a field stays untouched (`dress` in `src/page/engine.ts`).
+- `style` in a screenshot reaches into shadow roots, as it does in Playwright.
+- `toMatchSnapshot` compares a JPEG by its pixels, with the test's own tolerance (`decodeJpeg` in `src/media/jpeg.ts`). It compared the bytes, so a picture that was packed by another version of an encoder failed however much it was allowed to differ, and the error printed the bytes. Any other file that differs now gives both sizes.
+- `bonker run record.mjs` runs a script written for Playwright on Bonker, as it is, with its arguments, its input and its exit code. It took `node --import` and the full path of a file in Bonker's package until now (`runScript` in `src/runner/script.ts`).
+- A script that imports Playwright by the file it is installed at, such as `/work/app/node_modules/playwright/index.mjs`, gets Bonker too. Agents write such scripts outside a project, where the name alone finds nothing (`byPath` in `src/runner/loader.ts`).
 
 ## 28-12-2026
 
