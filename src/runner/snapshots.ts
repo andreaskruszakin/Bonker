@@ -1,7 +1,8 @@
 // Pictures and outlines compared with a saved copy.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join } from 'node:path'
-import { comparePngFiles, encodePng, type Verdict } from '../media/png.ts'
+import { decodeJpeg, isJpeg } from '../media/jpeg.ts'
+import { comparePng, comparePngFiles, encodePng, type Verdict } from '../media/png.ts'
 import { Locator } from '../api/locator.ts'
 import type { Page, ScreenshotOptions } from '../api/page.ts'
 import { sleep } from '../api/util.ts'
@@ -35,9 +36,10 @@ function store(path: string, data: Buffer) { mkdirSync(dirname(path), { recursiv
 /** What a failure leaves: the saved picture, the new one, and where they differ. */
 function leave(info: TestInfoImpl, label: string, saved: Buffer, picture: Buffer, { diff }: Verdict) {
   for (const [kind, data] of [['expected', saved], ['actual', picture], ['diff', diff && encodePng(diff)]] as const) if (data) {
-    const path = info.outputPath(`${label}-${kind}.png`)
+    const [extension, contentType] = isJpeg(data) ? ['.jpg', 'image/jpeg'] : ['.png', 'image/png']
+    const path = info.outputPath(`${label}-${kind}${extension}`)
     store(path, data)
-    info.attachments.push({ name: `${label}-${kind}.png`, path, contentType: 'image/png' })
+    info.attachments.push({ name: `${label}-${kind}${extension}`, path, contentType })
   }
 }
 
@@ -79,11 +81,21 @@ export async function matchScreenshot(target: Page | Locator, args: any[], isNot
   return { pass: verdict!.pass, message: () => `expect(${target instanceof Locator ? 'locator' : 'page'})${isNot ? '.not' : ''}.toHaveScreenshot(expected) failed\n\n${verdict!.reason}\n\nExpected: ${path}` }
 }
 
+/** Compares a file with the saved one: a picture by its pixels, text by its lines, anything else byte by byte. */
+function compareFiles(saved: Buffer, data: Buffer, text: boolean, options: object): Verdict | { pass: boolean; reason: string } {
+  if (saved.equals(data)) return { pass: true, reason: '' }
+  if (isPng(data)) return comparePngFiles(saved, data, options)
+  if (isJpeg(data)) return comparePng(decodeJpeg(saved), decodeJpeg(data), options)
+  if (!text) return { pass: false, reason: `The files differ. The saved one has ${saved.length} bytes, the new one ${data.length}.` }
+  return { pass: false, reason: diff(saved.toString(), data.toString()) ?? `Expected: ${saved}\nReceived: ${data}` }
+}
+const isPng = (file: Buffer) => file.toString('latin1', 1, 4) === 'PNG'
+
 export function matchSnapshot(received: Buffer | string, args: any[], isNot: boolean): Result {
   if (state.expect.ignoreSnapshots) return { pass: !isNot, message: () => '' }
-  const image = Buffer.isBuffer(received) && received.toString('latin1', 1, 4) === 'PNG'
-  const { options, path, label, info } = place(args, image ? '.png' : '.txt')
   const data = Buffer.from(received as string)
+  const text = typeof received === 'string'
+  const { options, path, label, info } = place(args, text ? '.txt' : isPng(data) ? '.png' : isJpeg(data) ? '.jpg' : '.dat')
   if (!existsSync(path) || info._updateSnapshots === 'all') {
     if (info._updateSnapshots === 'none') return { pass: isNot, message: () => `A snapshot doesn't exist at ${path}.` }
     const missing = !existsSync(path)
@@ -92,9 +104,9 @@ export function matchSnapshot(received: Buffer | string, args: any[], isNot: boo
     return { pass: !isNot, message: () => '' }
   }
   const saved = readFileSync(path)
-  const verdict = image ? comparePngFiles(saved, data, { ...state.expect.toMatchSnapshot, ...options }) : { pass: saved.equals(data), reason: diff(saved.toString(), data.toString()) ?? `Expected: ${saved}\nReceived: ${data}` }
+  const verdict = compareFiles(saved, data, text || extname(path) === '.txt', { ...state.expect.toMatchSnapshot, ...options })
   if (!verdict.pass && info._updateSnapshots === 'changed') { store(path, data); return { pass: !isNot, message: () => '' } }
-  if (image && !verdict.pass && !isNot) leave(info, label, saved, data, verdict as Verdict)
+  if ('count' in verdict && !verdict.pass && !isNot) leave(info, label, saved, data, verdict)
   return { pass: verdict.pass, message: () => `expect(value)${isNot ? '.not' : ''}.toMatchSnapshot(expected) failed\n\n${verdict.reason}\n\nExpected: ${path}` }
 }
 
