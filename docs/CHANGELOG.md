@@ -2,6 +2,9 @@
 
 ## 27-12-2026
 
+- Version 0.4.9. A check that can't pass no longer sits out its whole timeout on a slow machine.
+- The runner clears up after a test while the next one runs, and a failing check read that as something the test had going. When it took more than about 3.4 s, the check stopped asking and waited its full time: 9 s where it takes 0.1 s otherwise. The check goes on asking now, and what the runner does to other tests no longer slows that down (`onTheSide` in `src/engine/alone.ts`, `_ask` in `src/api/frame.ts`, `src/runner/fixtures.ts`). It ends as soon as the clearing is over.
+- The same goes for something of the test's own, such as a timer of five seconds. The check fails within 1.6 s of the end of it.
 - Cypress gets its four workers in the benchmark, and all ten tools ran again (`bench/suites/frameworks/cypress/adapter.mjs`, `bench/suites/frameworks.json`, 15 rounds on GitHub's machines). Our table ran Cypress one file at a time and said it can't do more without Cypress Cloud. Version 16.7.0, the one we measured, came out on 22 December with `--workers`. That was our mistake. With a file per test the workers bring Cypress from 43.60 s to 34.94 s, and with seven files they change little. The order of the first four tools is the same.
 - The Benchmarks workflow can run the ten tools alone (`only: tools` in `.github/workflows/benchmarks.yml`).
 - Version 0.4.8. WebKit and Firefox are faster, and three faults are gone.

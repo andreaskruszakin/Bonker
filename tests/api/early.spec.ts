@@ -213,6 +213,28 @@ test('gives up at once when all that is left comes after the limit', async ({ pa
   await page.evaluate(() => { setTimeout((window as any).add, 60_000) })
   expect((await timed(expect(page.locator('#late')).toBeVisible({ timeout: 9000 }))).message).toContain('cut short')
 })
+test('gives up soon after the test is done with something of its own', async ({ page }) => {
+  setTimeout(() => {}, 5000)
+  const { ms, message } = await timed(expect(page.locator('h1')).toHaveText('Bye', { timeout: 15_000 }))
+  expect(message).toContain('cut short')
+  expect(ms).toBeGreaterThan(4500)
+  expect(ms).toBeLessThan(10_000)
+})
+// Two contexts take turns in a worker with many tests. On a busy Windows the last one took seconds to close, and a
+// check in the next test read that as something of its own.
+test.describe('while the page of the test before is still being closed', () => {
+  test('a test that is slow to clear up after', async ({ context }) => {
+    const driver = (context as any)._driver
+    const close = driver.close.bind(driver)
+    driver.passOn = async () => { throw new Error('no') }
+    driver.close = async () => { await nap(5000); await close() }
+  })
+  test('the next one gives up once that is over', async ({ page }) => {
+    const { ms, message } = await timed(expect(page.locator('h1')).toHaveText('Bye', { timeout: 15_000 }))
+    expect(message).toContain('cut short')
+    expect(ms).toBeLessThan(10_000)
+  })
+})
 // One left behind reads as something the test has going, and every wait in the worker's later tests runs its full time.
 test('leaves no timer of its own behind when a page closes', async ({ context }) => {
   const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length

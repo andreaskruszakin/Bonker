@@ -13,6 +13,12 @@ import { Socket } from 'node:net'
 let doing = 0
 export async function going<T>(work: Promise<T>): Promise<T> { doing++; try { return await work } finally { doing-- } }
 
+/** What the runner does to the contexts of other tests: clearing the last one, opening the next one. It can't touch the
+ *  page of this test, but the commands it has open look like the program's until it is done. */
+let aside = 0
+export async function onTheSide<T>(work: Promise<T>): Promise<T> { aside++; try { return await work } finally { aside-- } }
+export const busyOnTheSide = () => aside > 0
+
 /** Timers that only end a test which takes too long. */
 const limits = new Set<NodeJS.Timeout>()
 export function limitTimer(run: () => void, ms: number): NodeJS.Timeout {
