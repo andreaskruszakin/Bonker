@@ -206,6 +206,11 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** the click waits for a movement and the machine draws two frames with the same time on them
 - **THEN** those two frames don't count as standing still, and the click waits on
 
+#### Scenario: A movement the browser hasn't started
+
+- **WHEN** an element has just appeared with an entrance animation, the browser hasn't drawn its first step, and a test scrolls to the element or takes its picture
+- **THEN** the element counts as moving, and the picture shows it where the animation ends
+
 #### Scenario: A control under something else
 
 - **WHEN** another element covers the button until the timeout

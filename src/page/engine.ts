@@ -1189,6 +1189,7 @@ async function still(element: Element, end: number, arrive?: () => Promise<boole
   const look = () => placed(element)
   const clock = real()
   const time = () => document.timeline.currentTime
+  const began = clock.now()
   let before = look()
   let drawn = time()
   let moved = -Infinity
@@ -1203,7 +1204,9 @@ async function still(element: Element, end: number, arrive?: () => Promise<boole
     const after = look()
     const now = clock.now()
     // A machine that falls behind can draw two frames with the same time on them, and in those a movement stands still.
-    const same = after === before && time() === drawn && document.getAnimations().some(moving)
+    // So does one that the browser hasn't started yet. It does that a frame or more after the element is there, and
+    // never in a frame inside the page that isn't drawn, so that is waited for a second at most.
+    const same = after === before && document.getAnimations().some((animation) => moving(animation) && (time() === drawn || (animation.pending && now - began < 1000)))
     drawn = time()
     if (same && now < end) continue
     // A box that scrolls can pause between two steps, and says when it has arrived.
