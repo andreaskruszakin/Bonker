@@ -21,7 +21,8 @@ const yellow = paint(33)
 const dim = paint(2)
 const time = (ms: number) => (ms < 1000 ? `${Math.round(ms)}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${(ms / 60_000).toFixed(1)}m`)
 const isGood = (job: Job, result: Result) => result.status === job.expectedStatus || result.status === 'skipped'
-export const nameOf = (job: Job, config: FullConfig) => `${job.project.name ? `[${job.project.name}] › ` : ''}${relative(config.rootDir, job.test.location.file)}:${job.test.location.line}:${job.test.location.column} › ${job.test.titlePath().slice(1).join(' › ')}`
+/** Names the file from the folder the command ran in, so the line can be opened or given back to `bonker test`. */
+const nameOf = (job: Job, folder: string) => `${job.project.name ? `[${job.project.name}] › ` : ''}${relative(folder, job.test.location.file)}:${job.test.location.line}:${job.test.location.column} › ${job.test.titlePath().slice(1).join(' › ')}`
 const indent = (text: string, by = 4) => text.split('\n').map((line) => (line ? ' '.repeat(by) + line : line)).join('\n')
 const errorText = (error: TestError, folder: string) => {
   const trace = (error.stack ?? '').split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 6).map((line) => line.replace(`${pathToFileURL(folder).href}/`, '').replace('file://', '').replace(`${folder}${sep}`, ''))
@@ -30,8 +31,8 @@ const errorText = (error: TestError, folder: string) => {
 /** What went wrong in a test, without the lengths of time and the names that differ per browser. */
 const samenessOf = (job: Job) => JSON.stringify([job.test.id, job.results.map(({ errors, status }) => [status, errors.map(({ message, location }) => [message.replace(/\d+(\.\d+)? ?m?s\b/g, 'N'), location?.line])])])
 /** `like` is the number of a failure that reads the same, in another browser. */
-function failureText(job: Job, config: FullConfig, folder: string, like?: number): string {
-  const parts = [`${red(`${nameOf(job, config)}`)}`]
+function failureText(job: Job, folder: string, like?: number): string {
+  const parts = [`${red(`${nameOf(job, folder)}`)}`]
   if (like) parts.push(`Fails the same way as ${like}.`)
   for (const result of job.results.filter((entry) => !isGood(job, entry))) {
     if (result.retry && !like) parts.push(dim(`Retry #${result.retry}`))
@@ -45,7 +46,7 @@ function failureText(job: Job, config: FullConfig, folder: string, like?: number
   }
   return parts.map((part) => indent(part)).join('\n\n')
 }
-export function summary({ jobs, errors, duration, config, folder }: Run, withFailures = true): string {
+export function summary({ jobs, errors, duration, folder }: Run, withFailures = true): string {
   const count = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 }
   let interrupted = 0
   for (const job of jobs) { if (job.results.length && job.results.every((result) => result.status === 'interrupted')) { interrupted++; continue } count[outcome(job)]++ }
@@ -55,13 +56,13 @@ export function summary({ jobs, errors, duration, config, folder }: Run, withFai
   const told = new Map<string, number>()
   if (withFailures) for (const [index, job] of [...bad, ...flaky].entries()) {
     const same = samenessOf(job)
-    lines.push(`  ${index + 1}) ${failureText(job, config, folder, told.get(same)).trimStart()}`, '')
+    lines.push(`  ${index + 1}) ${failureText(job, folder, told.get(same)).trimStart()}`, '')
     if (!told.has(same)) told.set(same, index + 1)
   }
   for (const error of errors) lines.push(red(error.stack ?? error.message), '')
-  if (bad.length) lines.push(red(`  ${bad.length} failed`), ...bad.map((job) => `    ${nameOf(job, config)}`))
+  if (bad.length) lines.push(red(`  ${bad.length} failed`), ...bad.map((job) => `    ${nameOf(job, folder)}`))
   if (interrupted) lines.push(yellow(`  ${interrupted} interrupted`))
-  if (flaky.length) lines.push(yellow(`  ${flaky.length} flaky`), ...flaky.map((job) => `    ${nameOf(job, config)}`))
+  if (flaky.length) lines.push(yellow(`  ${flaky.length} flaky`), ...flaky.map((job) => `    ${nameOf(job, folder)}`))
   if (count.skipped) lines.push(yellow(`  ${count.skipped} skipped`))
   if (count.expected) lines.push(green(`  ${count.expected} passed`) + dim(` (${time(duration)})`))
   return lines.join('\n')
@@ -75,7 +76,7 @@ function listReporter(): Reporter {
     begin(next) { run = next; if (run.jobs.length) process.stdout.write(greeting(run)) },
     testEnd(job, result) {
       const mark = result.status === 'skipped' ? yellow('-') : isGood(job, result) ? green('✓') : red('✘')
-      process.stdout.write(`  ${mark}  ${String(++index).padStart(String(run.jobs.length).length)} ${nameOf(job, run.config)}${result.retry ? yellow(` (retry #${result.retry})`) : ''}${result.status === 'skipped' ? '' : dim(` (${time(result.duration)})`)}\n`)
+      process.stdout.write(`  ${mark}  ${String(++index).padStart(String(run.jobs.length).length)} ${nameOf(job, run.folder)}${result.retry ? yellow(` (retry #${result.retry})`) : ''}${result.status === 'skipped' ? '' : dim(` (${time(result.duration)})`)}\n`)
     },
     output(stream, text) { process[stream].write(text) },
     end(done) { process.stdout.write(`\n${summary(done)}\n`) },
@@ -88,8 +89,8 @@ function lineReporter(): Reporter {
     begin(next) { run = next; if (run.jobs.length) process.stdout.write(greeting(run)) },
     testEnd(job, result) {
       index++
-      if (process.stdout.isTTY) process.stdout.write(`\x1b[1A\x1b[2K[${index}/${run.jobs.length}] ${nameOf(job, run.config)}\n`)
-      if (!isGood(job, result) && job.results.length > job.retries) process.stdout.write(`${failureText(job, run.config, run.folder)}\n\n`)
+      if (process.stdout.isTTY) process.stdout.write(`\x1b[1A\x1b[2K[${index}/${run.jobs.length}] ${nameOf(job, run.folder)}\n`)
+      if (!isGood(job, result) && job.results.length > job.retries) process.stdout.write(`${failureText(job, run.folder)}\n\n`)
     },
     output(stream, text) { process[stream].write(text) },
     end(done) { process.stdout.write(`${summary(done, false)}\n`) },
@@ -145,14 +146,14 @@ const junitReporter = (options: any): Reporter => ({
     for (const job of run.jobs) { const key = `${job.project.name}\0${job.file}`; byFile.set(key, [...(byFile.get(key) ?? []), job]) }
     const total = (list: Job[], kind: string) => list.filter((job) => outcome(job) === kind).length
     const seconds = (list: Job[]) => (list.reduce((sum, job) => sum + job.results.reduce((all, result) => all + result.duration, 0), 0) / 1000).toFixed(3)
-    const suites = [...byFile.values()].map((list) => `<testsuite name="${xml(relative(run.config.rootDir, list[0]!.file))}" hostname="${xml(list[0]!.project.name)}" tests="${list.length}" failures="${total(list, 'unexpected')}" skipped="${total(list, 'skipped')}" time="${seconds(list)}" errors="0">\n${list.map((job) => `<testcase name="${xml(job.test.titlePath().slice(1).join(' › '))}" classname="${xml(relative(run.config.rootDir, job.file))}" time="${seconds([job])}">${outcome(job) === 'skipped' ? '<skipped></skipped>' : outcome(job) === 'unexpected' ? `<failure message="${xml(job.results.at(-1)!.errors[0]?.message.split('\n')[0] ?? 'failed')}" type="FAILURE">${xml(failureText(job, run.config, run.folder))}</failure>` : ''}</testcase>`).join('\n')}\n</testsuite>`)
+    const suites = [...byFile.values()].map((list) => `<testsuite name="${xml(relative(run.config.rootDir, list[0]!.file))}" hostname="${xml(list[0]!.project.name)}" tests="${list.length}" failures="${total(list, 'unexpected')}" skipped="${total(list, 'skipped')}" time="${seconds(list)}" errors="0">\n${list.map((job) => `<testcase name="${xml(job.test.titlePath().slice(1).join(' › '))}" classname="${xml(relative(run.config.rootDir, job.file))}" time="${seconds([job])}">${outcome(job) === 'skipped' ? '<skipped></skipped>' : outcome(job) === 'unexpected' ? `<failure message="${xml(job.results.at(-1)!.errors[0]?.message.split('\n')[0] ?? 'failed')}" type="FAILURE">${xml(failureText(job, run.folder))}</failure>` : ''}</testcase>`).join('\n')}\n</testsuite>`)
     save(process.env.PLAYWRIGHT_JUNIT_OUTPUT_NAME ?? options?.outputFile, `<testsuites tests="${run.jobs.length}" failures="${total(run.jobs, 'unexpected')}" skipped="${total(run.jobs, 'skipped')}" errors="${run.errors.length}" time="${(run.duration / 1000).toFixed(3)}">\n${suites.join('\n')}\n</testsuites>`, run)
   },
 })
 const githubReporter = (): Reporter => ({
   end(run) {
     const safe = (text: string) => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
-    for (const job of run.jobs.filter((entry) => outcome(entry) === 'unexpected')) for (const error of job.results.at(-1)!.errors) process.stdout.write(`::error file=${relative(run.folder, error.location?.file ?? job.file).replaceAll(sep, '/')},line=${error.location?.line ?? job.test.location.line},title=${safe(nameOf(job, run.config))}::${safe(errorText(error, run.folder))}\n`)
+    for (const job of run.jobs.filter((entry) => outcome(entry) === 'unexpected')) for (const error of job.results.at(-1)!.errors) process.stdout.write(`::error file=${relative(run.folder, error.location?.file ?? job.file).replaceAll(sep, '/')},line=${error.location?.line ?? job.test.location.line},title=${safe(nameOf(job, run.folder))}::${safe(errorText(error, run.folder))}\n`)
   },
 })
 /** Reporters written for Playwright get the few calls almost all of them use. */
