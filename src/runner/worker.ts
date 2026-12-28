@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises'
 import { relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { atMost } from '../api/util.ts'
+import { browsers } from '../engine/pipe.ts'
 import { ambient } from '../api/ambient.ts'
 import { freeName, sessionName } from '../agent/remote.ts'
 import { serve } from '../agent/serve.ts'
@@ -13,13 +14,14 @@ import { loadConfig, type FullConfig, type FullProject } from './config.ts'
 import { expectTests, FixtureSet, poolFor, wants } from './fixtures.ts'
 import { OutOfTime, SkipSignal, Slot, TestInfoImpl, type TestError } from './info.ts'
 import { installLoader } from './loader.ts'
-import type { FromWorker, ToWorker } from './run.ts'
+import type { BrowserNews, FromWorker, ToWorker } from './run.ts'
 import { state } from './state.ts'
 import { readTrace, records } from '../trace/modes.ts'
 import { sourcePaths } from './loads.ts'
 import { own, readFile, Suite, TestTypeImpl, type FixtureTable, type Hook, type TestCase } from './suite.ts'
 
 const send = (message: FromWorker) => new Promise<void>((done) => { process.send!(message, undefined, undefined, () => done()) })
+browsers.changed = (pid, alive) => { if (process.connected) process.send!({ kind: 'browser', pid, alive } satisfies BrowserNews, undefined, undefined, () => {}) }
 
 let config: FullConfig
 let project: FullProject

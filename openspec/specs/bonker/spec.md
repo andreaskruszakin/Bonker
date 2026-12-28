@@ -711,6 +711,11 @@ Every browser, background session and web server that Bonker starts SHALL end wi
 - **WHEN** someone presses Ctrl+C while a test has a page open and a web server is up
 - **THEN** the run exits with 130, and its browsers and web servers are gone
 
+#### Scenario: A worker that is killed
+
+- **WHEN** a worker of a run gets a SIGKILL, and its browser hangs or is slow to close
+- **THEN** the run ends that browser, and nothing of it stays in the temp folder
+
 #### Scenario: A run that is killed
 
 - **WHEN** the run's process is killed in a way it can't answer, such as `kill -9`

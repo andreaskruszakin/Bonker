@@ -63,6 +63,29 @@ test('killed', async ({ page }) => { await page.setContent('<h1>Hi</h1>'); proce
   await expect.poll(left).toEqual([])
 })
 
+// A browser that has stopped answering stands in for a slow one, which goes on writing after its worker is gone.
+test('the browser of a worker that was killed ends with it, one that hangs too', async ({ browserName, playwright }, info) => {
+  test.skip(process.platform === 'win32', 'Windows ends it with the worker')
+  const folder = info.outputPath('project')
+  await mkdir(folder, { recursive: true })
+  const note = join(folder, 'pid')
+  const wrapped = join(folder, 'browser.sh')
+  await writeFile(wrapped, `#!/bin/sh\necho $$ > '${note}'\nexec '${playwright[browserName].executablePath()}' "$@"\n`)
+  await chmod(wrapped, 0o755)
+  await writeFile(join(folder, 'page.spec.mjs'), `import { readFileSync } from 'node:fs'
+import { test } from '@playwright/test'
+test.use({ launchOptions: { executablePath: ${JSON.stringify(wrapped)} } })
+test('killed', async ({ page }) => {
+  await page.setContent('<h1>Hi</h1>')
+  process.kill(-Number(readFileSync(${JSON.stringify(note)}, 'utf8')), 'SIGSTOP')
+  process.kill(process.pid, 'SIGKILL')
+})`)
+  const cli = fileURLToPath(new URL('../../dist/cli.js', import.meta.url))
+  await new Promise((resolve) => spawn(process.execPath, [cli, 'test', '--browser', browserName], { cwd: folder }).once('exit', resolve))
+  const pid = Number(await readFile(note, 'utf8'))
+  try { await expect.poll(() => alive(pid)).toBe(false) } finally { if (alive(pid)) process.kill(-pid, 'SIGKILL') }
+})
+
 // Here the real browser's own words are held back after a page is there, and the crash is ours.
 test('a Firefox page that dies while it starts fails at once, and nobody waits for it', async ({ browserName, playwright }) => {
   test.skip(browserName !== 'firefox', 'only Firefox says so in this way')

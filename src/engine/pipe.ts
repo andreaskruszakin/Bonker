@@ -32,6 +32,10 @@ function watchForTheEnd() {
 }
 let watching = false
 
+/** Hears of every browser this process starts and of its end. A worker of a run passes that on, so the run can end what
+ *  the worker leaves when it is killed. */
+export const browsers: { changed?: (pid: number, alive: boolean) => void } = {}
+
 /**
  * One browser process and the private pipe to it. Both engines speak JSON messages that end in
  * a zero byte, on file descriptors 3 and 4, so nothing listens on a port.
@@ -62,6 +66,8 @@ export class Pipe {
     // WebKit does that on a Mac when nobody is signed in on the screen. Windows ends it for us.
     if (!windows) this.silent = setTimeout(() => endWithUs(this.process), 1000).unref()
     live.add(this)
+    const { pid } = this.process
+    if (pid) browsers.changed?.(pid, true)
     this.out = this.process.stdio[3] as Writable
     const input = this.process.stdio[4] as Readable
     input.on('data', (data: Buffer) => this.read(data))
@@ -69,7 +75,7 @@ export class Pipe {
     input.on('error', () => {})
     this.process.stderr!.on('data', (data: Buffer) => { this.stderr = (this.stderr + data).slice(-4000) })
     this.exited = new Promise((resolve) => {
-      const end = () => { clearTimeout(this.silent); live.delete(this); this.end(); resolve() }
+      const end = () => { clearTimeout(this.silent); live.delete(this); if (pid) browsers.changed?.(pid, false); this.end(); resolve() }
       this.process.once('exit', end)
       this.process.once('error', (error) => { this.stderr += error.message; end() })
     })

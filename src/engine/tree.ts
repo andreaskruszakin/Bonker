@@ -15,6 +15,9 @@ export function endTree(child: ChildProcess, now = false) {
   else spawn('taskkill', command, { stdio: 'ignore', windowsHide: true }).once('error', () => child.kill())
 }
 
+/** Ends a group whose leader another process of ours started, by the leader's number. */
+export function endGroup(pid: number) { if (!windows) try { process.kill(-pid, 'SIGKILL') } catch { /* it has ended already */ } }
+
 /**
  * Ends the group even when this process gets no chance to, after `kill -9` or a closed terminal. A
  * tiny shell waits on a pipe that only this process holds, and the pipe closes when this process does.
