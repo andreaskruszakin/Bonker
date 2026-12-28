@@ -354,6 +354,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** the element is inside something `inert`, or has `pointer-events: none`
 - **THEN** the error names the element that carries it
 
+#### Scenario: The place of a failing test
+
+- **WHEN** a config keeps its tests in `e2e` and one of them fails
+- **THEN** the terminal names it as `e2e/cart.spec.ts:7:1`, from the folder the command ran in, and `bonker test e2e/cart.spec.ts:7:1` runs it alone
+
 #### Scenario: The same failure in another browser
 
 - **WHEN** a test fails in WebKit with the same message as in Chromium
