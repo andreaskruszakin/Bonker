@@ -17,6 +17,7 @@ test.beforeAll(async () => {
     if (pathname === '/app.css') return send('text/css', 'h1 { color: rgb(255, 0, 0) }')
     if (pathname === '/pixel.png') return send('image/png', pixel)
     if (pathname === '/data.json') return send('application/json', '{"from":"server"}')
+    if (pathname === '/count.json') return send('application/json', JSON.stringify({ count: hits.filter((hit) => hit === pathname).length, method: request.method, cookie: request.headers.cookie, mark: request.headers['x-mark'], referer: request.headers.referer }), { ...keep, 'access-control-allow-origin': '*' })
     if (pathname === '/old.js') return send('text/plain', '', { ...keep, location: '/moved/new.js' }, 301)
     if (pathname === '/moved/new.js') return send('text/javascript', 'window.moved = "server"')
     send('text/html', `<title>Shop</title><link rel="stylesheet" href="/app.css"><h1>Shop</h1><img src="/pixel.png"><script src="/app.js"></script>${pathname === '/moving' ? '<script src="/old.js"></script>' : ''}`, {})
@@ -82,6 +83,34 @@ test('calls made by the page are seen each time, and it reads what the server sa
   expect(await ask()).toEqual(['public, max-age=3600', 'server'])
   expect(await ask()).toEqual(['public, max-age=3600', 'server'])
   expect(seen).toBe(2)
+})
+
+test('a request that a route lets through is answered by the server, not by the cache', async ({ page }) => {
+  await visit(page)
+  await page.context().addCookies([{ name: 'who', value: 'me', url: base }])
+  const ask = (from: string, mark?: string) => page.evaluate(async ([url, mark]) => (await fetch(url!, mark ? { headers: { 'x-mark': mark } } : {})).json(), [`${from}/count.json`, mark])
+  expect((await ask(base)).count).toBe(1)
+  await page.route('**/count.json', (route) => route.continue())
+  expect(await ask(base)).toEqual({ count: 2, method: 'GET', cookie: 'who=me', referer: `${base}/` })
+  expect(await ask(base, 'blue')).toEqual({ count: 3, method: 'GET', cookie: 'who=me', referer: `${base}/`, mark: 'blue' })
+  // Another site's answer, which the page may only read when that site allows it.
+  const other = base.replace('127.0.0.1', 'localhost')
+  expect((await ask(other)).count).toBe(4)
+  expect((await ask(other)).count).toBe(5)
+})
+
+test('a script that a route lets through comes from the server each time', async ({ page }) => {
+  await visit(page)
+  await page.route('**/app.js', (route) => route.continue())
+  hits = []
+  await visit(page, '/two')
+  await visit(page, '/three')
+  expect(hits.filter((hit) => hit === '/app.js')).toHaveLength(2)
+  // A script and a picture from another site need nobody's permission, and still don't.
+  await page.route('**/pixel.png', (route) => route.continue())
+  const other = base.replace('127.0.0.1', 'localhost')
+  await page.addScriptTag({ url: `${other}/app.js` })
+  expect(await page.evaluate((src) => new Promise((done) => { const image = new Image(); image.onload = () => done(image.width); image.onerror = () => done('failed'); image.src = src }), `${other}/pixel.png`)).toBe(1)
 })
 
 test('an answer shows the headers the server sent', async ({ page }) => {

@@ -723,7 +723,10 @@ class ChromiumPage implements PageDriver {
     if (this.forgets && remembered.has(resourceType)) headers = this.keepOut(requestId, headers)
     await (from as Session).send('Fetch.fulfillRequest', { requestId: id, responseCode: status, responseHeaders: headers, body: body.toString('base64') }).catch(released)
   }
-  async proceed({ id, resourceType, from }: Paused, { url, method, headers, postData }: ContinueInfo) {
+  async proceed({ id, resourceType, from, method: asked, headers: sent }: Paused, { url, method, headers, postData }: ContinueInfo) {
+    // The cache is on, and a request that a test lets through still goes to the server. These two are what the
+    // browser itself sends when its cache is off, and with them the cache doesn't answer.
+    if (this.forgets && (method ?? asked) === 'GET') headers = { 'cache-control': 'no-cache', pragma: 'no-cache', ...(headers ?? sent) }
     await (from as Session).send('Fetch.continueRequest', { requestId: id, ...(this.forgets && remembered.has(resourceType) && { interceptResponse: true }), url, method, headers: headers && Object.entries(headers).map(([name, value]) => ({ name, value: String(value) })), postData: postData?.toString('base64') }).catch(released)
   }
   async abort({ id, from }: Paused, reason: string) { await (from as Session).send('Fetch.failRequest', { requestId: id, errorReason: abortReasons[reason] ?? 'Failed' }).catch(released) }

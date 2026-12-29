@@ -230,9 +230,11 @@ test.describe('while the page of the test before is still being closed', () => {
     driver.close = async () => { await nap(5000); await close() }
   })
   test('the next one gives up once that is over', async ({ page }) => {
-    const { ms, message } = await timed(expect(page.locator('h1')).toHaveText('Bye', { timeout: 15_000 }))
+    test.setTimeout(60_000)
+    // GitHub's Windows machines have needed more than ten seconds to close it, on top of the nap.
+    const { ms, message } = await timed(expect(page.locator('h1')).toHaveText('Bye', { timeout: 40_000 }))
     expect(message).toContain('cut short')
-    expect(ms).toBeLessThan(10_000)
+    expect(ms).toBeLessThan(35_000)
   })
 })
 // WebKit never answers a `goto` whose tab is closed right behind it. Left open, it read as something the test has going, and every

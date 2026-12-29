@@ -559,7 +559,9 @@ export class Page extends LocatorOwner implements PageHost {
     if (!this._stale || this._dialogs || this.isGone || this.main._leaving) return
     await this.main._send('function(t) { return this.answered(t) }', [{ value: 500 }], true, deadline(1000, 1000)).catch(() => {})
   }
-  /** How long the next look may wait for a frame, in milliseconds. @internal */ _stale = 0
+  /** How long the next look may wait for a frame, in milliseconds. A `goto` or a reload to a new document ends that: it
+   *  has the new size from the start, and a heavy page can take seconds to its next frame. @internal */
+  _stale = 0
   private answering = 0
   /** Whether something the test has asked for may still wait for its frame. @internal */ _waited() { return this.answering > 0 }
   /** The test has asked for another page, and this is still the old one. @internal */ _goingTo = false
@@ -638,6 +640,8 @@ export class Page extends LocatorOwner implements PageHost {
     if (!(await start())) return null
     const state = options.waitUntil ?? 'load'
     await this.main._until(() => this.main._moves !== before && (state === 'commit' || this.main._events.has(state)), limit, () => `page.${name}: Timeout ${limit.limit}ms exceeded.`)
+    // Going back can bring a page out of the browser's memory, and that one still has to hear of a new size.
+    if (name === 'reload') this._stale = 0
     if (state === 'load') this.main._arrive()
     return this.main._loaderId === old ? null : this._documents.get(this.main._loaderId ?? '')?.request._response ?? null
   }

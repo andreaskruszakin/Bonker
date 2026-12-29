@@ -310,6 +310,7 @@ export class Frame extends LocatorOwner implements Realm {
         if (page._documents.get(loaderId)?._superseded) throw new Error(`page.goto: Navigation to "${target}" is interrupted by another navigation`)
         return false
       }, limit, late)
+      if (!this._parent) page._stale = 0
     }
     await this._until(() => until === 'commit' || this._events.has(until), limit, late)
     if (until === 'load' && loaderId) this._arrive()

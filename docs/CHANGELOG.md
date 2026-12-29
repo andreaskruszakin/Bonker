@@ -2,10 +2,19 @@
 
 ## 29-12-2026
 
+- Version 0.4.12. `bonker run` starts a Playwright script on Bonker, and five differences from Playwright are gone. They came up while two of our websites moved their tests over.
+- A request that a route lets through goes to the server. In Chromium Bonker keeps the cache on while a route exists, so `route.continue()` could hand the page an answer from the cache that was up to `max-age` old, where Playwright asks the server each time. A test that waits for a number to change waited in vain. The request now carries `cache-control: no-cache`, as it does when the browser's cache is off, and files that no route matches still come from the cache (`proceed` in `src/engine/chromium.ts`).
+- The first picture of a page matches the next one. Bonker hid the caret with a rule for every element, and taking that rule away made Chromium draw parts of the page anew, where a curve could come out a shade different. A test that compares two pictures byte for byte failed 6 of 6 times on Bonker and never on Playwright. The caret is hidden in the fields themselves now, those in a shadow root included, and a page without a field stays untouched (`dress` in `src/page/engine.ts`).
+- `style` in a screenshot reaches into shadow roots, as it does in Playwright.
+- `toMatchSnapshot` compares a JPEG by its pixels, with the test's own tolerance (`decodeJpeg` in `src/media/jpeg.ts`). It compared the bytes, so a picture that was packed by another version of an encoder failed however much it was allowed to differ, and the error printed the bytes. Any other file that differs now gives both sizes.
 - `bonker run record.mjs` runs a script written for Playwright on Bonker, as it is, with its arguments, its input and its exit code. It took `node --import` and the full path of a file in Bonker's package until now (`runScript` in `src/runner/script.ts`).
 - A script that imports Playwright by the file it is installed at, such as `/work/app/node_modules/playwright/index.mjs`, gets Bonker too. Agents write such scripts outside a project, where the name alone finds nothing (`byPath` in `src/runner/loader.ts`).
+- The test that waits for a slow clearing allows for GitHub's slowest Windows machine (`tests/api/early.spec.ts`). Closing one page took more than ten seconds there, and the test failed although Bonker did what it should. So does the wait for a frame in a process of its own (`tests/api/attach.spec.ts`).
+- Playwright gets three more tries at a test in the run that asks whether it behaves as Bonker's tests say (`tests/playwright.config.ts`). On GitHub's slow machines it crashed once and took one picture too early, and each held up a release of ours.
 - Clicks and boxes are right in a frame that the page draws larger, smaller, turned or flipped, as a design tool does with the pages it shows. Bonker added the frame's corner to the point and left the scale out, so a click in a frame at twice its size missed, and `boundingBox()` gave the size from before the scale. The place of a frame now holds every transform and zoom around it (`placeOf` in `src/page/place.ts`).
 - A tab that is closed right behind its `goto` no longer slows down the rest of a WebKit run (`navigate` and `destroyed` in `src/engine/webkit.ts`). WebKit never answers that `goto`, and Bonker took it for something the test still had going. From then on every check that couldn't pass waited its whole timeout. It showed up as a test on GitHub's Windows machines that took 9 seconds now and then, where it takes 0.6.
+
+- A page opened right after a resize is read without a wait for its next frame (`travel` in `src/api/frame.ts` and `src/api/page.ts`). The wait is for what a page does about its new size, and it carried over to the next page, which has that size from the start. A page with a heavy 3D scene can take seconds to its next frame. A test of one of our projects that opens a page at seven widths ran about 15% faster.
 
 ## 28-12-2026
 
