@@ -223,3 +223,81 @@ for (const [name, [around, own]] of Object.entries(drawn)) test(`a click and a b
   expect(Math.abs(box.width - size[0]!)).toBeLessThan(0.6)
   expect(Math.abs(box.height - size[1]!)).toBeLessThan(0.6)
 })
+
+test.describe('a page that puts its own functions in place of the browser\'s', () => {
+  const nothing = (names: string[]) => { for (const name of names) for (const { prototype } of [Element, HTMLElement, SVGElement, HTMLInputElement, HTMLTextAreaElement] as any[]) if (Object.hasOwn(prototype, name)) prototype[name] = () => {} }
+
+  test('still has its fields and buttons focused', async ({ page }) => {
+    await page.setContent('<input id="a"><input id="b" value="old"><button onkeydown="this.textContent = event.key">Go</button><svg tabindex="0" width="20" height="20"><rect width="20" height="20"/></svg><div contenteditable>Words</div>')
+    await page.evaluate(nothing, ['focus', 'blur', 'select'])
+    await page.locator('button').focus()
+    await expect(page.locator('button')).toBeFocused()
+    await page.locator('#a').press('x')
+    await expect(page.locator('#a')).toHaveValue('x')
+    await page.locator('#b').fill('new')
+    await expect(page.locator('#b')).toHaveValue('new')
+    await page.locator('#b').selectText()
+    await page.keyboard.type('typed')
+    await expect(page.locator('#b')).toHaveValue('typed')
+    await page.locator('#b').blur()
+    await expect(page.locator('#b')).not.toBeFocused()
+    await page.locator('svg').focus()
+    await expect(page.locator('svg')).toBeFocused()
+    await page.locator('div').fill('Other')
+    await expect(page.locator('div')).toHaveText('Other')
+    await page.locator('button').press('Enter')
+    await expect(page.locator('button')).toHaveText('Enter')
+  })
+
+  test('is still scrolled to what a test clicks', async ({ page }) => {
+    await page.setContent('<div style="height:3000px"></div><button onclick="this.textContent = \'Gone\'">Go</button>')
+    await page.evaluate(nothing, ['scrollIntoView', 'scrollIntoViewIfNeeded'])
+    await page.locator('button').click()
+    await expect(page.locator('button')).toHaveText('Gone')
+  })
+
+  test('hears of a date that a test fills in, as React does', async ({ page }) => {
+    await page.setContent('<input type="date"><input type="range" min="0" max="10" value="1"><output></output>')
+    // React notes the value on the field itself, and takes an event for news only when the value isn't the one it noted.
+    await page.evaluate(() => {
+      for (const field of document.querySelectorAll('input')) {
+        const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!
+        let noted = field.value
+        Object.defineProperty(field, 'value', { configurable: true, get() { return get!.call(this) }, set(value) { noted = String(value); set!.call(this, value) } })
+        field.addEventListener('input', () => { if (field.value !== noted) document.querySelector('output')!.textContent += `${noted = field.value} ` })
+      }
+    })
+    await page.locator('input').first().fill('2027-01-09')
+    await page.locator('input').last().fill('7')
+    await expect(page.locator('output')).toHaveText('2027-01-09 7')
+  })
+
+  test('has its own element focused as the browser would, whatever its focus() does', async ({ page }) => {
+    await page.setContent('<own-field tabindex="0"></own-field><input>')
+    await page.evaluate(() => customElements.define('own-field', class extends HTMLElement { override focus() { document.querySelector('input')!.focus() } }))
+    await page.locator('own-field').focus()
+    await expect(page.locator('own-field')).toBeFocused()
+  })
+
+  test('may have a Map, an Event and other names of its own', async ({ page }) => {
+    await page.setContent(`<script>
+      class Map {} class Node {} class URL {} class Element {} class Document {} class WeakMap {}
+      const Set = 1, CSS = 2, JSON = 3, Error = 4
+      let Range = 5, RegExp = 6, HTMLInputElement = 7
+      var Event = { observe() {} }
+      function MutationObserver() {}
+      window.Promise = class { static resolve() { return {} } then() { return this } }
+      window.getComputedStyle = () => ({})
+      EventTarget.prototype.dispatchEvent = () => true
+    </script>
+    <h1>Title</h1><input aria-label="Name"><input type="date" aria-label="Day" oninput="heard.value += this.value"><select aria-label="Pick" onchange="heard.value += this.value"><option>a</option><option>b</option></select>
+    <div style="height:3000px"></div><button onclick="heard.value += 'clicked'">Go</button><output id="heard"></output>`)
+    await page.getByLabel('Name').fill('Ada')
+    await page.getByLabel('Day').fill('2027-01-09')
+    await page.getByLabel('Pick').selectOption('b')
+    await page.getByRole('button', { name: 'Go' }).click()
+    await expect(page.locator('output')).toHaveText('2027-01-09bclicked')
+    await expect(page.getByLabel('Name')).toHaveValue('Ada')
+    await expect(page.getByRole('heading')).toHaveText('Title')
+  })
+})

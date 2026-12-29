@@ -29,7 +29,10 @@ export function cached<T>(work: () => T): T {
 export const styleOf = (element: Element) => {
   if (!depth) return getComputedStyle(element)
   let style = styles.get(element)
-  if (!style) styles.set(element, (style = (element.ownerDocument.defaultView ?? window).getComputedStyle(element)))
+  if (!style) {
+    const view = element.ownerDocument.defaultView
+    styles.set(element, (style = view && view !== window ? view.getComputedStyle(element) : getComputedStyle(element)))
+  }
   return style
 }
 

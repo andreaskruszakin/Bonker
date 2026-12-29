@@ -11,10 +11,17 @@ import { Values } from './values.ts'
 import { named, naming } from './naming.ts'
 import { nearest } from './nearest.ts'
 import { asIs, placeOf, within, type Place } from './place.ts'
-import type { Work } from './work.ts'
+import type { Method, Work } from './work.ts'
 
 type Real = { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout; requestAnimationFrame: typeof requestAnimationFrame; now: () => number }
 const work = (window as any).__bonkerWork as Work | undefined
+/** Has the browser itself do something with an element. A page can put its own function in the place of the browser's,
+ *  such as a `focus` that does nothing, and React does so with `value` on every field, to tell its own changes from a
+ *  person's: a date set through it would be no news to React. */
+const ask = (element: Element, name: Method, ...args: unknown[]) => {
+  const does = work?.own(element, name) ?? (name === 'value' ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set : (element as any)[name])
+  return does.apply(element, args)
+}
 const own: Real = {
   setTimeout: window.setTimeout.bind(window), clearTimeout: window.clearTimeout.bind(window), requestAnimationFrame: window.requestAnimationFrame.bind(window), ...work?.native, now: performance.now.bind(performance),
 }
@@ -386,7 +393,7 @@ function clickablePoint(element: Element, position?: { x: number; y: number }): 
 function centreIfNeeded(element: Element) {
   const boxes: { box: Element; top: number; left: number }[] = []
   for (let box = parentOf(element); box; box = parentOf(box)) boxes.push({ box, top: box.scrollTop, left: box.scrollLeft })
-  element.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+  ask(element, 'scrollIntoView', { block: 'nearest', inline: 'nearest', behavior: 'instant' })
   for (const { box, top, left } of boxes) {
     if (box.scrollTop === top && box.scrollLeft === left) continue
     const { x, y, width, height } = element.getBoundingClientRect()
@@ -425,9 +432,8 @@ function scrollTo(element: Element, attempt: number) {
   const before = scrollers.map((node) => node.style.scrollBehavior)
   for (const node of scrollers) node.style.scrollBehavior = 'auto'
   const blocks = ['end', 'center', 'start'] as const
-  const lined = element as Element & { scrollIntoViewIfNeeded?: (center: boolean) => void }
-  if (attempt % 4 === 0) { if (lined.scrollIntoViewIfNeeded) lined.scrollIntoViewIfNeeded(true); else centreIfNeeded(element) }
-  else element.scrollIntoView({ block: blocks[(attempt + 2) % 3 as 0 | 1 | 2], inline: blocks[(attempt + 2) % 3 as 0 | 1 | 2], behavior: 'instant' })
+  if (attempt % 4 === 0) { if ('scrollIntoViewIfNeeded' in element) ask(element, 'scrollIntoViewIfNeeded', true); else centreIfNeeded(element) }
+  else ask(element, 'scrollIntoView', { block: blocks[(attempt + 2) % 3 as 0 | 1 | 2], inline: blocks[(attempt + 2) % 3 as 0 | 1 | 2], behavior: 'instant' })
   scrollers.forEach((node, index) => { node.style.scrollBehavior = before[index]! })
 }
 /** The same, and the page counts as busy until it has heard of the scroll, if there was one. */
@@ -847,11 +853,11 @@ class Engine extends Values {
       if (type === 'number' && Number.isNaN(Number(value.trim()))) return { failed: 'error', log: 'Cannot type text into input[type=number]' }
       if (direct.includes(type)) {
         const text = value.trim()
-        element.focus()
-        element.value = text
+        ask(element, 'focus')
+        ask(element, 'value', text)
         if (element.value.toLowerCase() !== text.toLowerCase()) return { failed: 'error', log: 'Malformed value' }
-        element.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
-        element.dispatchEvent(new Event('change', { bubbles: true }))
+        ask(element, 'dispatchEvent', new Event('input', { bubbles: true, composed: true }))
+        ask(element, 'dispatchEvent', new Event('change', { bubbles: true }))
         return { done: 'set' }
       }
     }
@@ -860,13 +866,13 @@ class Engine extends Values {
     return { done: 'type' }
   }
   selectText(element: HTMLElement) {
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) { element.select(); element.focus(); return }
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) { ask(element, 'select'); ask(element, 'focus'); return }
     const range = document.createRange()
     range.selectNodeContents(element)
     const selection = getSelection()!
     selection.removeAllRanges()
     selection.addRange(range)
-    element.focus()
+    ask(element, 'focus')
   }
   async selectTextOf(steps: Step[], handles: Element[], options: TargetOptions) {
     const ready = await this.target(steps, handles, { ...options, stable: false, point: false })
@@ -892,8 +898,8 @@ class Engine extends Values {
       if (chosen.some(isDisabled)) return { wait: 'option being selected is not enabled' }
       if (select.multiple) for (const option of select.options) option.selected = false
       for (const option of chosen) option.selected = true
-      select.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
-      select.dispatchEvent(new Event('change', { bubbles: true }))
+      ask(select, 'dispatchEvent', new Event('input', { bubbles: true, composed: true }))
+      ask(select, 'dispatchEvent', new Event('change', { bubbles: true }))
       return { done: chosen.map((option) => option.value) }
     }))
   }
@@ -903,14 +909,14 @@ class Engine extends Values {
       const element = one(steps, handles, true) as HTMLElement | undefined
       if (!element) return { wait: '' }
       // Focusing what is focused would be a no-op, but typing must start in a live document.
-      if (!clear && deepActive() !== element) { element.focus(); moved = true }
+      if (!clear && deepActive() !== element) { ask(element, 'focus'); moved = true }
       this.listen(element)
       return { done: true }
     }))
     if (moved) await revealed()
     return result
   }
-  blur(steps: Step[], handles: Element[], timeout: Limit) { return this.settle(() => until(timeout, () => { const element = one(steps, handles, true) as HTMLElement | undefined; if (!element) return { wait: '' }; element.blur(); return { done: true } })) }
+  blur(steps: Step[], handles: Element[], timeout: Limit) { return this.settle(() => until(timeout, () => { const element = one(steps, handles, true) as HTMLElement | undefined; if (!element) return { wait: '' }; ask(element, 'blur'); return { done: true } })) }
   async scroll(steps: Step[], handles: Element[], timeout: Limit) {
     const ready = await this.target(steps, handles, { strict: true, timeout, point: false, enabled: false })
     if ('done' in ready) { const element = one(steps, handles, true); if (element) bring(element, 0) }

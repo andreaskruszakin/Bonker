@@ -1,4 +1,5 @@
 import ENGINE from 'injected:index'
+import { NAMES } from '../page/names.ts'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import { busyOnTheSide } from '../engine/alone.ts'
 import type { Step } from '../page/select.ts'
@@ -27,7 +28,7 @@ export class World {
     this.gone.catch(() => {})
   }
   helper() {
-    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {${ENGINE}; ${customEngineSource()}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
+    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {const { ${NAMES} } = window.__bonkerWork?.names ?? window; ${ENGINE}; ${customEngineSource()}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
     this.engine.catch(() => {})
     return this.engine
   }
