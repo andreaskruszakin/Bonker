@@ -15,6 +15,8 @@
 - The test for a look right after a click counts thirty of them and asks for 23 (`tests/api/idle.spec.ts`). Bonker waits 20 ms for the frame that shows a fade has begun, and a slow machine can be later than that, so one look proved nothing: it failed three times on GitHub's machines in Firefox with nothing wrong. With the wait 29 or 30 of 30 get the frame, and without it 22 at most.
 
 - A page opened right after a resize is read without a wait for its next frame (`travel` in `src/api/frame.ts` and `src/api/page.ts`). The wait is for what a page does about its new size, and it carried over to the next page, which has that size from the start. A page with a heavy 3D scene can take seconds to its next frame. A test of one of our projects that opens a page at seven widths ran about 15% faster.
+- A new tab is announced once its first address has begun to load, as in Playwright (`_addressed` in `src/api/page.ts`). The `page` and `popup` events came as soon as the tab was there, so `tab.url()` was empty in 37 of 40 tries in Chromium and WebKit, and a test that checks where a link leads failed. Firefox had it right.
+- A file that opens in a new tab is a download of the page with the link (`downloadStarted` in `src/api/context.ts`). WebKit gave it to the new tab, where a test that waits for `page.waitForEvent('download')` never saw it.
 
 ## 28-12-2026
 
