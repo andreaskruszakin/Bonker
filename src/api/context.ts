@@ -251,17 +251,24 @@ export class BrowserContext implements ContextHost {
         await page._start().catch(() => {})
         // newPage announces its own.
         if (driver.ours && !driver.openerId) return
-        // A popup is announced once it can be asked questions.
-        const opener = [...this.open].find((entry) => (entry.driver as any).targetId === driver.openerId || (entry.driver as any).id === driver.openerId)
+        // A popup is announced once it can be asked questions, where it is among them.
+        await page._addressed().catch(() => {})
+        const opener = this.openerOf(driver)
         this.events.emit('page', page)
         opener?.events.emit('popup', page)
       })
     }
     return page
   }
+  private openerOf(driver: PageDriver) {
+    return [...this.open].find((entry) => (entry.driver as any).targetId === driver.openerId || (entry.driver as any).id === driver.openerId)
+  }
   downloadStarted({ pageDriver, id, url, name }: { pageDriver?: PageDriver; id: string; url: string; name?: string }) {
     this._spoil('a download')
-    const page = (pageDriver && this.byDriver.get(pageDriver)) ?? [...this.open][0]
+    for (const waiting of this.open) waiting._gotFile()
+    const from = pageDriver && this.byDriver.get(pageDriver)
+    // A tab that opens only for a file never gets a document. Its opener asked for the file.
+    const page = (from && !from.mainFrame()?._url && this.openerOf(from.driver)) || from || [...this.open][0]
     if (!page) return
     const main = page.mainFrame()
     if (main._leaving) { main._leaving = undefined; main._changed() }

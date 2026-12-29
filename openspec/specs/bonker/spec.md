@@ -41,6 +41,22 @@ for an agent typing commands and for a suite of test files.
 - **WHEN** a page or `page.evaluate` posts a message into a frame of that page
 - **THEN** the frame hears it from the page, with the page as `event.source`
 
+### Requirement: A new tab is announced with its address
+
+When a page opens a tab, `page` and `popup` SHALL fire once the tab's first address has begun to load, so `url()` gives that
+address. A tab without an address, or whose address fails, is announced all the same. A tab that opens only for a file SHALL
+give the download to the page that opened it.
+
+#### Scenario: A link to another site in a new tab
+
+- **WHEN** a test clicks a link with `target="_blank"` and waits for the `page` event of the context
+- **THEN** `url()` of the new page is the address of the link
+
+#### Scenario: A file behind a link that opens a new tab
+
+- **WHEN** the address answers with `content-disposition: attachment`
+- **THEN** the page with the link gets the `download` event
+
 ### Requirement: Playwright scripts run unchanged
 
 `bonker run` SHALL run a script that imports Playwright, by name or by the place it is installed at, on Bonker.

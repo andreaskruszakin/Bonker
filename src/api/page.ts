@@ -591,6 +591,22 @@ export class Page extends LocatorOwner implements PageHost {
     this._slowMo = this._context.browser()?._slowMo ?? 0
     await this.driver.ready
   }
+  /** For a tab that another page opened: waits until its first address has begun to load, as Playwright does, so whoever
+   *  hears of the tab can ask where it is. An address that fails or turns out to be a file never begins.
+   * @internal */
+  async _addressed() {
+    const { main } = this
+    await main._until(() => Boolean(main._url) || main._failures.length > 0 || this.fileOnly, deadline(undefined, 30_000), () => '')
+  }
+  private fileOnly = false
+  /** A download has begun. A tab without a document may have been opened for it, and Chromium doesn't say which.
+   * @internal */
+  _gotFile() {
+    const main = this.main as Frame | undefined
+    if (main?._url) return
+    this.fileOnly = true
+    main?._changed()
+  }
   /** @internal */ _initScripts() { return [...this._context._scripts, ...this.scripts] }
   /** @internal */ async _syncScripts() { await this.driver.setInitScripts(this._initScripts()) }
   /** @internal */ async _syncRouting() { if (this.routingChanged()) await this.driver.setRouting(this._routing(), this.rules).catch((error) => { if (!this.isClosed()) throw error }) }
