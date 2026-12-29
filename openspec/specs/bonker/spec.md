@@ -342,6 +342,16 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** a test scrolls to an element with `display: contents`
 - **THEN** what the element holds comes into view
 
+#### Scenario: A date in a React form
+
+- **WHEN** a test calls `fill()` on a date, time, range or color field that React controls
+- **THEN** React's `onChange` runs with the new value
+
+#### Scenario: A page with its own version of a browser function
+
+- **WHEN** a page has replaced `focus`, `blur`, `select`, `scrollIntoView` or `dispatchEvent`, or has a `Map`, an `Event` or a `getComputedStyle` of its own
+- **THEN** clicks, typing and checks work as they do on any other page
+
 ### Requirement: The test's clock is the page's only clock
 
 `page.clock` SHALL move every clock that a page can read together, and SHALL run the page's timers in the order they are due.

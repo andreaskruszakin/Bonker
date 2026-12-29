@@ -35,6 +35,11 @@ Waiting less than Playwright broke real tests, so these rules hold:
 - A page that has set nothing for itself, no timer, frame, request, idle work or message, has nothing to wait for, so
   both of these waits fall away. `src/page/work.ts` runs before the page's own scripts and keeps the list. That took
   a click on a page at rest from 33 ms to 1 in Chromium and WebKit, and from 52 to 4 in Firefox.
+- Our code runs beside the page's, in the same world, where Playwright has a world of its own for most of what it does. That
+  is quicker, and it means a page can put its own function in the place of one we use. So `src/page/work.ts` also keeps the
+  browser's own names and the methods a test acts through, and `ask` calls those. React is why it matters: it has its own
+  `value` on every field, and a date set through that is no news to it. New code that has an element do something goes
+  through `ask`, and a new global name goes in `src/page/names.ts`.
 - Turns count work, so a slow machine has no more to wait for than a fast one. Two earlier rules got
   this wrong. One judged by the clock, and a busy machine always waited the full second. The other
   waited for two painted frames, which cost WebKit 100 ms on every page. A page that adds one piece per

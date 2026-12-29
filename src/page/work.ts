@@ -4,9 +4,15 @@
 //
 // The page sees the browser's own functions through a Proxy: same name, same text, same answer. Its
 // callbacks and promises are handed on untouched, so nothing of ours is in a stack trace.
+import { NAMES } from './names.ts'
+
 export type Work = {
   /** The browser's own functions, for waits of ours that must not count as the page's. */
   native: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout' | 'requestAnimationFrame'>
+  /** The browser's own classes and functions by name. A page may have a `class Map` or a `var Event` of its own. */
+  names: Record<string, any>
+  /** The browser's own method of an element, or its own setter for `value`, whatever the page has put in its place. */
+  own(element: Element, name: Method): ((...args: any[]) => any) | undefined
   /** Posts to a port of ours, and calls back once the browser has time. */
   post(port: MessagePort): void
   spare(run: () => void): void
@@ -38,8 +44,18 @@ export type Work = {
   scroll(run: () => boolean): void
 }
 
+/** What a test makes an element do through a method of it. */
+const methods = ['focus', 'blur', 'select', 'scrollIntoView', 'scrollIntoViewIfNeeded', 'dispatchEvent', 'value'] as const
+export type Method = (typeof methods)[number]
+
 const w = window as any
 if (!w.__bonkerWork && w.Proxy) {
+  const names = Object.fromEntries(NAMES.map((name) => [name, w[name]]))
+  const kinds = new Map<object, Map<Method, (...args: any[]) => any>>()
+  for (const kind of ['EventTarget', 'Element', 'HTMLElement', 'SVGElement', 'MathMLElement', 'HTMLInputElement', 'HTMLTextAreaElement']) {
+    const from = w[kind]?.prototype
+    if (from) kinds.set(from, new Map(methods.flatMap((name) => { const at = Object.getOwnPropertyDescriptor(from, name); const own = at?.value ?? at?.set; return own ? [[name, own]] : [] })))
+  }
   const now = performance.now.bind(performance)
   const native = { setTimeout: w.setTimeout.bind(w), clearTimeout: w.clearTimeout.bind(w), requestAnimationFrame: w.requestAnimationFrame.bind(w) }
   const idly = w.requestIdleCallback?.bind(w)
@@ -202,7 +218,11 @@ if (!w.__bonkerWork && w.Proxy) {
     }).observe({ type: 'resource' })
   } catch { answered = -Infinity }
   const work: Work = {
-    native, post, watching: false,
+    native, names, post, watching: false,
+    own(element, name) {
+      for (let kind = Object.getPrototypeOf(element); kind; kind = Object.getPrototypeOf(kind)) { const own = kinds.get(kind)?.get(name); if (own) return own }
+      return undefined
+    },
     spare: (run) => { if (idly) idly(run); else native.setTimeout(run, 0) },
     shut: () => !open && ![...pictures].some(({ loading }) => loading !== 'lazy') && now() - consulted > 30_000 && !navigator.serviceWorker?.controller,
     get marks() { return marks },
