@@ -13,7 +13,6 @@
 - Playwright gets three more tries at a test in the run that asks whether it behaves as Bonker's tests say (`tests/playwright.config.ts`). On GitHub's slow machines it crashed once and took one picture too early, and each held up a release of ours.
 - Clicks and boxes are right in a frame that the page draws larger, smaller, turned or flipped, as a design tool does with the pages it shows. Bonker added the frame's corner to the point and left the scale out, so a click in a frame at twice its size missed, and `boundingBox()` gave the size from before the scale. The place of a frame now holds every transform and zoom around it (`placeOf` in `src/page/place.ts`).
 - A tab that is closed right behind its `goto` no longer slows down the rest of a WebKit run (`navigate` and `destroyed` in `src/engine/webkit.ts`). WebKit never answers that `goto`, and Bonker took it for something the test still had going. From then on every check that couldn't pass waited its whole timeout. It showed up as a test on GitHub's Windows machines that took 9 seconds now and then, where it takes 0.6.
-
 - A page opened right after a resize is read without a wait for its next frame (`travel` in `src/api/frame.ts` and `src/api/page.ts`). The wait is for what a page does about its new size, and it carried over to the next page, which has that size from the start. A page with a heavy 3D scene can take seconds to its next frame. A test of one of our projects that opens a page at seven widths ran about 15% faster.
 
 ## 28-12-2026
