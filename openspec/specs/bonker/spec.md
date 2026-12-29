@@ -398,6 +398,11 @@ A locator that matches nothing SHALL name the closest things on the page. A wait
 - **WHEN** a check can't pass, and the test has something going or the runner is still clearing up after the test before
 - **THEN** the check fails within two seconds of the end of that, and doesn't take the time it was given
 
+#### Scenario: A tab that was closed right behind its goto
+
+- **WHEN** a tab is closed before the browser has answered its `goto`, and a later check in the same worker can't pass
+- **THEN** that check still ends early, because a closed tab leaves no command open
+
 #### Scenario: A page with frames
 
 - **WHEN** the page holds iframes of its own site and none of them has anything left to do either

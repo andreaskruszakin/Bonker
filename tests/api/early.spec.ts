@@ -237,6 +237,17 @@ test.describe('while the page of the test before is still being closed', () => {
     expect(ms).toBeLessThan(35_000)
   })
 })
+// WebKit never answers a `goto` whose tab is closed right behind it. Left open, it read as something the test has going, and every
+// wait in the worker's later tests ran its full time.
+test('gives up at once after a tab was closed right behind its goto', async ({ page, context }) => {
+  const other = await context.newPage()
+  const going = other.goto(base).then(() => 'it got there', () => 'closed')
+  await other.close()
+  expect(await going).toBe('closed')
+  const { ms, message } = await timed(expect(page.locator('h1')).toHaveText('Bye', { timeout: 9000 }))
+  expect(message).toContain('cut short')
+  expect(ms).toBeLessThan(5000)
+})
 // One left behind reads as something the test has going, and every wait in the worker's later tests runs its full time.
 test('leaves no timer of its own behind when a page closes', async ({ context }) => {
   const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length
