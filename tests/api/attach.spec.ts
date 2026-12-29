@@ -77,7 +77,8 @@ test('a frame from another site works in a tab that was open before we came', as
   const server = await chromium.launchServer({ args: ['--site-per-process'] })
   const door = `http://${new URL(server.wsEndpoint()).host}`
   await fetch(`${door}/json/new?http://127.0.0.1:${(other.address() as AddressInfo).port}/shop`, { method: 'PUT' })
-  await expect.poll(async () => ((await (await fetch(`${door}/json/list`)).json()) as { type: string; url: string }[]).filter(({ type, url }) => type === 'iframe' && url.endsWith('/pay')).length).toBe(1)
+  // The frame gets a process of its own, and starting one took GitHub's Windows machine more than five seconds.
+  await expect.poll(async () => ((await (await fetch(`${door}/json/list`)).json()) as { type: string; url: string }[]).filter(({ type, url }) => type === 'iframe' && url.endsWith('/pay')).length, { timeout: 20_000 }).toBe(1)
   const browser = await chromium.connectOverCDP(door)
   const page = browser.contexts()[0]!.pages().find((entry) => entry.url().endsWith('/shop'))!
   expect(page.frames().map((frame) => new URL(frame.url()).pathname)).toEqual(['/shop', '/pay'])

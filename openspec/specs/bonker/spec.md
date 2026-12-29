@@ -97,6 +97,11 @@ Bonker SHALL keep the browser's cache on in Chromium while a route exists, and a
 - **WHEN** a script matches a route and the page asks for it again on the next load
 - **THEN** the handler runs again
 
+#### Scenario: An answer that may be kept
+
+- **WHEN** a route calls `route.continue()` for an answer the page got before, sent with `cache-control: max-age=3600`
+- **THEN** the server is asked again and the page gets the new answer
+
 ### Requirement: A route leaves files alone
 
 A page SHALL be able to read files and blobs while a test routes its requests.
