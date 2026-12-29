@@ -28,7 +28,9 @@ export class World {
     this.gone.catch(() => {})
   }
   helper() {
-    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {const { ${NAMES} } = window.__bonkerWork?.names ?? window; ${ENGINE}; ${customEngineSource()}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
+    // Without our script in the page the names are those of the world we run in. Firefox has one beside the page when
+    // JavaScript is off, and the `Promise` of its `window` belongs to the page, where nothing ever runs.
+    this.engine ??= this.frame._page.driver.evaluate(this.id, `(() => {const { ${NAMES} } = window.__bonkerWork?.names ?? globalThis; ${ENGINE}; ${customEngineSource()}; return __bonkerModule.engine})()`).then((remote) => remote.objectId!)
     this.engine.catch(() => {})
     return this.engine
   }
