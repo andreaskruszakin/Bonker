@@ -5,6 +5,7 @@
 - `bonker run record.mjs` runs a script written for Playwright on Bonker, as it is, with its arguments, its input and its exit code. It took `node --import` and the full path of a file in Bonker's package until now (`runScript` in `src/runner/script.ts`).
 - A script that imports Playwright by the file it is installed at, such as `/work/app/node_modules/playwright/index.mjs`, gets Bonker too. Agents write such scripts outside a project, where the name alone finds nothing (`byPath` in `src/runner/loader.ts`).
 - Clicks and boxes are right in a frame that the page draws larger, smaller, turned or flipped, as a design tool does with the pages it shows. Bonker added the frame's corner to the point and left the scale out, so a click in a frame at twice its size missed, and `boundingBox()` gave the size from before the scale. The place of a frame now holds every transform and zoom around it (`placeOf` in `src/page/place.ts`).
+- A tab that is closed right behind its `goto` no longer slows down the rest of a WebKit run (`navigate` and `destroyed` in `src/engine/webkit.ts`). WebKit never answers that `goto`, and Bonker took it for something the test still had going. From then on every check that couldn't pass waited its whole timeout. It showed up as a test on GitHub's Windows machines that took 9 seconds now and then, where it takes 0.6.
 
 ## 28-12-2026
 

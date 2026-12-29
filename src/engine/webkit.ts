@@ -479,6 +479,8 @@ class WebKitPage implements PageDriver {
     for (const target of this.targets.values()) target.end()
     this.markReady?.()
     this.host.closed()
+    // WebKit forgets a navigation that the tab was closed right behind.
+    this.browser.pipe.abandon(this.id)
   }
 
   async evaluate(contextId: number, expression: string): Promise<Remote> {
@@ -502,7 +504,7 @@ class WebKitPage implements PageDriver {
   async navigate(frameId: string, url: string, referrer?: string) {
     await this.workersUp()
     try {
-      const { loaderId } = await this.browser.pipe.send('Playwright.navigate', { url, pageProxyId: this.id, frameId, referrer })
+      const { loaderId } = await this.browser.pipe.send('Playwright.navigate', { url, pageProxyId: this.id, frameId, referrer }, {}, this.id)
       return { loaderId: loaderId || undefined }
     } catch (error) { return { error: (error as Error).message.replace(/^Playwright\.navigate: /, '') } }
   }
