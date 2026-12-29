@@ -2,6 +2,7 @@ import ENGINE from 'injected:index'
 import type { PageHost, Remote, RemoteArg } from '../engine/driver.ts'
 import { busyOnTheSide } from '../engine/alone.ts'
 import type { Step } from '../page/select.ts'
+import { asIs, within as inside, type Place } from '../page/place.ts'
 import { atMost, deadline, functionText, isGone, WorldGone, pack, patience, sleep, TimeoutError, unpack, urlMatches, within, type Deadline, type Pattern, type UrlMatch } from './util.ts'
 import { ElementHandle, JSHandle, one, quote, type Realm } from './handle.ts'
 import { customEngineSource, FrameLocator, Locator, LocatorOwner, parseSelector, type ActionOptions, type DragOptions, type InputFiles, type KeyOptions, type OptionValues, type PointOptions, type ReadOptions } from './locator.ts'
@@ -495,16 +496,15 @@ export class Frame extends LocatorOwner implements Realm {
     for (const handle of await parent.locator('iframe, frame').elementHandles()) if ((await handle.contentFrame()) === this) return handle
     throw new Error('Frame has been detached.')
   }
-  /** Where this frame's content starts in the page's own viewport.
+  /** How the page draws this frame's content.
    * @internal */
-  async _offset(): Promise<{ x: number; y: number }> {
-    if (!this._parent) return { x: 0, y: 0 }
-    const { value } = await this._call('function() { return this.frameOffset() }', [], true, deadline(5000, 5000))
-    if (!value.partial) return value
+  async _place(): Promise<Place> {
+    if (!this._parent) return asIs
+    const { value } = await this._call('function() { return this.framePlace() }', [], true, deadline(5000, 5000))
+    if (!value.partial) return value.place
     const holder = await this.frameElement()
-    const { value: inset } = await this._parent._call('function(e) { return this.frameInset(e) }', [{ objectId: holder._objectId }], true, deadline(5000, 5000))
-    const above = await this._parent._offset()
-    return { x: inset.x + above.x, y: inset.y + above.y }
+    const { value: place } = await this._parent._call('function(e) { return this.placeOf(e) }', [{ objectId: holder._objectId }], true, deadline(5000, 5000))
+    return inside(await this._parent._place(), place)
   }
 }
 
