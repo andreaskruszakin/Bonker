@@ -356,6 +356,11 @@ Bonker SHALL press a control only once it is attached, visible, still, enabled a
 - **WHEN** a page sets a timer of 0 ms inside every timer, and the test calls `clock.runFor(1000)`
 - **THEN** the call ends, and each of those timers ran a millisecond after the one before
 
+#### Scenario: A timer the page is about to set
+
+- **WHEN** the pointer reaches an element, the page sets a timer for it a few turns later, as React does, and the test calls `clock.runFor(16)` right after the move
+- **THEN** the page sets that timer before the clock moves, and the timer runs
+
 ### Requirement: Polling keeps Playwright's steps
 
 `expect.poll` and `expect(...).toPass` SHALL ask again after 100, 250 and 500 ms and then once a second, unless the test names its own intervals.

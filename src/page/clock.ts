@@ -184,8 +184,12 @@ class PageClock {
   }
   private shift(ms: number) { this.epoch += ms; this.elapsed += ms }
 
+  /** What the page has already begun ends first. React draws what a pointer changed a few turns after it, and only
+   *  then sets the timer that the test is about to run. */
+  private async settle() { for (let i = 0; i < 5; i++) await turn() }
   /** Moves through `ms`, firing every timer at its own moment. */
-  async runFor(ms: number) {
+  async runFor(ms: number) { await this.settle(); await this.run(ms) }
+  private async run(ms: number) {
     this.sync()
     this.busy = true
     const end = this.elapsed + ms
@@ -201,18 +205,19 @@ class PageClock {
     this.schedule()
   }
   /** Jumps ahead like a laptop waking from sleep: what came due in between fires once, now that it has woken. */
-  async fastForward(ms: number) {
+  async fastForward(ms: number) { await this.settle(); await this.jump(ms) }
+  private async jump(ms: number) {
     this.sync()
     this.shift(ms)
     for (const timer of this.timers.values()) if (timer.at < this.elapsed) timer.at = this.elapsed
-    await this.runFor(0)
+    await this.run(0)
   }
   async pauseAt(time: number) {
     this.sync()
     this.running = false
     native.clearTimeout(this.wake)
     // Installing it at ten and pausing it at ten is a moment later, so a little back is no mistake.
-    if (time > this.epoch) await this.fastForward(time - this.epoch)
+    if (time > this.epoch) await this.jump(time - this.epoch)
     else this.epoch = time
   }
   resume() { this.sync(); this.fixed = undefined; this.running = true; this.realAt = this.reading(); this.schedule() }
@@ -247,7 +252,7 @@ class PageClock {
       if (!this.filming) this.film.begin()
       const target = this.filmStart + ms
       while (this.elapsed < target - 1e-6) {
-        await this.runFor(Math.min(1000 / 60, target - this.elapsed))
+        await this.run(Math.min(1000 / 60, target - this.elapsed))
         this.place()
         this.frames()
         this.hold(false)

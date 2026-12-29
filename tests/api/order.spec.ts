@@ -67,3 +67,24 @@ test('a wheel reaches a page that began to listen a moment ago', async ({ page }
     await expect.poll(() => page.locator('div').evaluate((box) => box.scrollTop), { timeout: 1000 }).toBeGreaterThan(0)
   }
 })
+
+// React draws what a pointer changed a few turns after it, and only then sets the timer that shows a label. The clock
+// used to be moved before that, so the label never came. Playwright misses it too, after three turns.
+for (const [name, move] of [['runFor', (page: Page) => page.clock.runFor(16)], ['fastForward', (page: Page) => page.clock.fastForward(16)]] as const)
+  test(`${name} runs a timer that the page is a few turns away from setting`, async ({ page }) => {
+    await page.clock.install()
+    await page.setContent(`<button>Archive</button><output></output><script>
+      const { port1, port2 } = new MessageChannel(); let left = 3, sum = 1
+      port1.onmessage = () => {
+        for (let i = 0; i < 4e6; i++) sum = Math.imul(sum, 31) + i
+        if (--left) port2.postMessage(sum)
+        else setTimeout(() => { document.querySelector('output').textContent = 'Archived' })
+      }
+      document.querySelector('button').onmouseenter = () => port2.postMessage(sum)
+    </script>`)
+    await page.clock.pauseAt(Date.now() + 10_000)
+    const { x, y } = (await page.getByRole('button').boundingBox())!
+    await page.mouse.move(x + 5, y + 5)
+    await move(page)
+    expect(await page.locator('output').textContent()).toBe('Archived')
+  })
