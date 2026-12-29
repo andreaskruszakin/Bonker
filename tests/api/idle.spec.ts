@@ -93,13 +93,19 @@ for (const [what, [html, script, answer]] of Object.entries(later)) {
     }
   })
 }
+// While something moves, a look waits 20 ms for that frame and no longer, and a slow machine can be later than that.
+// So most of the thirty get it. Without the wait about half do.
 test('test code that reads right after a click gets the next frame of a fade it started', async ({ page }) => {
-  await page.setContent(`<!doctype html><button style="color:rgb(0,0,0);transition:color 5s linear">fades</button><script>
-    const button = document.querySelector('button')
-    button.onclick = () => { button.style.color = 'rgb(255,255,255)'; button.dataset.at = document.timeline.currentTime }
-  </script>`)
-  await page.getByRole('button').click()
-  expect(await page.evaluate(() => Number(document.timeline.currentTime) - Number(document.querySelector('button')!.dataset.at))).toBeGreaterThan(0)
+  let next = 0
+  for (let round = 0; round < 30; round++) {
+    await page.setContent(`<!doctype html><button style="color:rgb(0,0,0);transition:color 5s linear">fades</button><script>{
+      const button = document.querySelector('button')
+      button.onclick = () => { button.style.color = 'rgb(255,255,255)'; button.dataset.at = document.timeline.currentTime }
+    }</script>`)
+    await page.getByRole('button').click()
+    if (await page.evaluate(() => Number(document.timeline.currentTime) - Number(document.querySelector('button')!.dataset.at)) > 0) next++
+  }
+  expect(next).toBeGreaterThan(22)
 })
 
 const clicks = async (page: Page, script: string) => {
