@@ -476,6 +476,16 @@ A test SHALL start with a page and a context that hold nothing of the tests befo
 - **WHEN** more pixels differ than the test allows
 - **THEN** the test fails with their number and leaves the saved picture, the new one and the difference
 
+#### Scenario: A saved JPEG
+
+- **WHEN** `toMatchSnapshot` gets a JPEG that shows the saved picture and is packed into other bytes
+- **THEN** the pixels are compared, with the test's own tolerance
+
+#### Scenario: A file that is neither a picture nor text
+
+- **WHEN** `toMatchSnapshot` gets a buffer that differs from the saved file
+- **THEN** the error gives both sizes and leaves the bytes out
+
 ### Requirement: Running one test again is quick
 
 `bonker test --warm` SHALL reuse the web servers of the run before it. `--hold` SHALL leave the first failed test's page open for the shell commands. `bonker flaky` SHALL say under which conditions a test fails.
