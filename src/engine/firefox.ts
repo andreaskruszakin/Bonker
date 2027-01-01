@@ -568,8 +568,9 @@ class FirefoxPage implements PageDriver {
 
 const gone = 'Target page, context or browser has been closed'
 const destroyed = 'Execution context was destroyed, most likely because of a navigation'
-/** Turning interception off lets every held request go, and a page that left takes its requests along. */
-const released = (error: Error) => { if (!/Cannot find request|has been closed/.test(error.message)) throw error }
+/** Turning interception off lets every held request go, and a page that left takes its requests along.
+ * The last two are what Firefox says while it is still taking the request away. */
+const released = (error: Error) => { if (!/Cannot find request|has been closed|NS_BINDING_ABORTED|_interceptedChannel is undefined/.test(error.message)) throw error }
 
 const headerList = (headers: Record<string, string>): Header[] => Object.entries(headers).map(([name, value]) => ({ name, value }))
 const flat = (headers: Header[]) => {

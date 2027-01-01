@@ -544,8 +544,15 @@ class ChromiumPage implements PageDriver {
     return { loaderId, error: isDownload ? 'Download is starting' : errorText }
   }
   async reload() { await this.client.send('Page.reload') }
+  /** The page says it has moved a moment before the browser's list does, and a step from the old place would end one page off.
+   * An error page never matches, so the wait has an end. */
   async history(delta: number) {
-    const { currentIndex, entries } = await this.client.send('Page.getNavigationHistory')
+    const { frameTree: { frame } } = await this.client.send('Page.getFrameTree')
+    let { currentIndex, entries } = await this.client.send('Page.getNavigationHistory')
+    for (let wait = 1; wait < 64 && entries[currentIndex]?.url !== frame.url + (frame.urlFragment ?? ''); wait *= 2) {
+      await new Promise((done) => setTimeout(done, wait))
+      ;({ currentIndex, entries } = await this.client.send('Page.getNavigationHistory'))
+    }
     const entry = entries[currentIndex + delta]
     if (!entry) return false
     await this.client.send('Page.navigateToHistoryEntry', { entryId: entry.id })
