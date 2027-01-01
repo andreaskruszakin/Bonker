@@ -1,5 +1,10 @@
 # Changelog
 
+## 01-01-2027
+
+- A page that moves on may drop requests while a route is on, in Firefox too (`released` in `src/engine/firefox.ts`). Firefox has four ways to say that a request is gone, and Bonker knew two of them, so a test failed with `NS_BINDING_ABORTED` or `_interceptedChannel is undefined` and nothing wrong in it. It came up in the tests of our SpaceX design system, where it stopped three pull requests in a row (#98).
+- `goBack()` and `goForward()` in Chromium start from the page that is there (`history` in `src/engine/chromium.ts`). Chromium says that a page has moved a moment before its list of visited pages does. A test that went back as soon as the address was there went one page too far, to `about:blank`, in 7 of 24 runs. Playwright passes the same test.
+
 ## 29-12-2026
 
 - Version 0.4.13. `fill()` on a date reaches a React app, and a page can no longer get in a test's way with functions of its own. Most of what follows came up while our own websites and Cheval, our design system, moved to 0.4.12.
